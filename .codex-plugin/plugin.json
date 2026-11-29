@@ -1,0 +1,11 @@
+{
+  "name": "tm-one",
+  "version": "0.1.1",
+  "description": "A light cube that shows what your agents are doing: blue while they think, amber when they need you, green when they're done.",
+  "hooks": "./hooks/codex.json",
+  "interface": {
+    "displayName": "TM-ONE",
+    "shortDescription": "See your agent's state on a light cube",
+    "category": "Productivity"
+  }
+}

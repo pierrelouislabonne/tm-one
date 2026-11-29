@@ -38,10 +38,10 @@ test('Claude Code plugin: manifest, marketplace and hooks are consistent', () =>
 });
 
 test('Codex plugin: manifest, marketplace and hooks are consistent', () => {
-  const m = read('plugin.json');
+  const m = read('.codex-plugin/plugin.json');
   assert.equal(m.name, 'tm-one');
   assert.equal(m.version, read('package.json').version);
-  const h = read(m.extensions['com.openai'].hooks);
+  const h = read(m.hooks);
   const known = ['SessionStart', 'SessionEnd', 'SubagentStart', 'SubagentStop', 'UserPromptSubmit', 'PreToolUse',
     'PermissionRequest', 'PostToolUse', 'PreCompact', 'PostCompact', 'PreModelRequest', 'PostModelRequest', 'Stop', 'Interrupt'];
   for (const [ev, groups] of Object.entries(h.hooks)) {

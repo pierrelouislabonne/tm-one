@@ -44,6 +44,8 @@ To remove TM-ONE: `/plugins` › **TM-ONE** › **Uninstall** (or **Disable**). 
 2. **Plugins** › **TM-ONE** › **Install**.
 3. **Approve the hooks**: **Settings › Hooks** (or **Review hooks** in the input area). In the Codex CLI: `/hooks`. Codex ignores a plugin's hooks until you approve them, and asks again after every update that changes them.
 
+> If you installed version 0.1.0 before this release, restart Codex after updating to 0.1.1. That version used an obsolete manifest location, so Codex installed the plugin but did not discover its hooks.
+
 Differences from Claude Code:
 - Codex has no HTTP hooks. Each event goes through `hooks/relay.js`, which forwards it to the cube.
 - Codex has no `Notification` event: amber lights up for permission requests, not for a question asked in the chat (the cube turns green instead).
@@ -74,7 +76,7 @@ Files:
 ```
 .claude-plugin/plugin.json        Claude Code manifest        → hooks/claude.json (HTTP hooks)
 .claude-plugin/marketplace.json   Claude Code marketplace
-plugin.json                       Codex manifest              → hooks/codex.json (commands → relay.js)
+.codex-plugin/plugin.json         Codex manifest              → hooks/codex.json (commands → relay.js)
 .agents/plugins/marketplace.json  Codex marketplace
 ```
 
