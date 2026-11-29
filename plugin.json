@@ -1,0 +1,12 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "tm-one",
+  "version": "0.1.0",
+  "description": "A light cube that shows what your agents are doing: blue while they think, amber when they need you, green when they're done.",
+  "extensions": {
+    "com.openai": {
+      "hooks": "./hooks/codex.json",
+      "interface": { "displayName": "TM-ONE" }
+    }
+  }
+}

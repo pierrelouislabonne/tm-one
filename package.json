@@ -1,0 +1,14 @@
+{
+  "name": "tm-one",
+  "version": "0.1.0",
+  "description": "TM-ONE — a light cube that shows the state of your AI agents. Simulator, Claude Code hooks and (soon) XIAO ESP32-S3 firmware.",
+  "license": "MIT",
+  "private": true,
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "start": "node simulator/server.js",
+    "test": "node --test test/*.test.js",
+    "hooks:install": "node hooks/installer.js",
+    "hooks:uninstall": "node hooks/installer.js --uninstall"
+  }
+}

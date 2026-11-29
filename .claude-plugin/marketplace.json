@@ -1,0 +1,14 @@
+{
+  "name": "tm-one",
+  "owner": {
+    "name": "TM-ONE"
+  },
+  "description": "TM-ONE: the light cube that shows the state of your AI agents.",
+  "plugins": [
+    {
+      "name": "tm-one",
+      "source": "./",
+      "description": "A light cube that shows what your AI agents are doing."
+    }
+  ]
+}

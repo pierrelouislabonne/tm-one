@@ -1,0 +1,198 @@
+'use strict';
+/**
+ * TM-ONE — multi-agent state logic.
+ *
+ * Receives events (Claude Code hooks or generic requests), keeps track of the
+ * state of each agent session, and computes what the cube should display.
+ * No dependencies: this file is the reference for the future firmware.
+ */
+
+const STATES = ['idle', 'thinking', 'done', 'waiting'];
+const PRIORITY = { idle: 0, thinking: 1, done: 2, waiting: 3 };
+
+// Claude Code and Codex events → state. `null` = ignored, 'end' = session over.
+const WAITING_NOTIFICATIONS = new Set(['permission_prompt', 'elicitation_dialog', 'elicitation_url_dialog', 'agent_needs_input']);
+
+function stateFromHook(ev) {
+  const name = ev.hook_event_name;
+  const isSubagent = Boolean(ev.agent_id);
+  switch (name) {
+    case 'SessionStart':
+    case 'Interrupt':                    // Codex: the user interrupted the turn, so they are already there
+      return 'idle';
+    case 'UserPromptSubmit':
+    case 'PreToolUse':
+    case 'PostToolUse':
+    case 'PostToolUseFailure':
+    case 'PostToolBatch':
+      return 'thinking';
+    case 'PermissionRequest':
+    case 'Elicitation':
+      return 'waiting';
+    case 'Notification':
+      if (WAITING_NOTIFICATIONS.has(ev.notification_type)) return 'waiting';
+      return null;                       // idle_prompt, auth_success…: nothing to change
+    case 'Stop':
+      return isSubagent ? null : 'done';
+    case 'StopFailure':
+      return isSubagent ? null : 'waiting'; // API error: the user has to step in
+    case 'SessionEnd':
+      return 'end';
+    default:
+      return null;                       // SubagentStop, PreCompact, etc.
+  }
+}
+
+const DEFAULTS = {
+  maxBands: 4,
+  thinkingTimeout: 20 * 60e3,  // no news for 20 min while "thinking" → idle
+  doneTimeout: 10 * 60e3,      // "done" turns itself off after 10 min
+  waitingTimeout: 30 * 60e3,   // unhandled "waiting" after 30 min → idle
+  forgetTimeout: 60 * 60e3,    // idle session with no event for 1 h → removed
+};
+
+function projectName(cwd) {
+  if (!cwd) return '';
+  const parts = String(cwd).replace(/[\\/]+$/, '').split(/[\\/]/);
+  return parts[parts.length - 1] || cwd;
+}
+
+class TmOne {
+  constructor(options = {}) {
+    this.opts = { ...DEFAULTS, ...options };
+    this.sessions = new Map();      // key "agent:session" → session
+    this.mode = options.mode || 'priority';       // 'priority' | 'bands'
+    this.rules = { ignore: [], ...(options.rules || {}) }; // ignored folder prefixes
+    this.choices = new Map(Object.entries(options.choices || {})); // key → true/false (checkbox)
+    this.order = 0;
+    this.listeners = new Set();
+  }
+
+  // ------------------------------------------------------------ inputs
+  /** Raw event from a Claude Code hook (JSON body of the HTTP hook). */
+  hook(ev, agent = 'claude', now = Date.now()) {
+    if (!ev || typeof ev !== 'object' || !ev.session_id) return null;
+    const state = stateFromHook(ev);
+    if (state === null) {
+      this._touch(agent, ev.session_id, ev.cwd, now);
+      return null;
+    }
+    return this.signal({ agent, session: ev.session_id, state, cwd: ev.cwd, source: ev.hook_event_name }, now);
+  }
+
+  /** Generic signal: { agent, session, state: idle|thinking|waiting|done|end, cwd } */
+  signal({ agent = 'other', session = 'default', state, cwd = '', source = '' }, now = Date.now()) {
+    if (state !== 'end' && !STATES.includes(state)) return null;
+    const key = `${agent}:${session}`;
+    const before = this.display(now);
+    if (state === 'end') {
+      this.sessions.delete(key);
+    } else {
+      const s = this._touch(agent, session, cwd, now);
+      if (s.state !== state) { s.state = state; s.since = now; }
+      s.source = source;
+    }
+    return this._notify(before, now);
+  }
+
+  _touch(agent, session, cwd, now) {
+    const key = `${agent}:${session}`;
+    let s = this.sessions.get(key);
+    if (!s) {
+      s = { key, agent, session, cwd: cwd || '', project: projectName(cwd), state: 'idle', since: now, updated: now, rank: this.order++ };
+      this.sessions.set(key, s);
+    }
+    if (cwd && cwd !== s.cwd) { s.cwd = cwd; s.project = projectName(cwd); }
+    s.updated = now;
+    return s;
+  }
+
+  // ------------------------------------------------------------ settings
+  isTracked(s) {
+    if (this.choices.has(s.key)) return this.choices.get(s.key);
+    return !this.rules.ignore.some((p) => p && s.cwd && s.cwd.startsWith(p));
+  }
+
+  setTracking(key, track, now = Date.now()) {
+    const before = this.display(now);
+    this.choices.set(key, Boolean(track));
+    return this._notify(before, now);
+  }
+
+  /** Always ignore (or track again) a project folder. */
+  setProjectRule(cwd, ignore, now = Date.now()) {
+    if (!cwd) return null;
+    const before = this.display(now);
+    const list = this.rules.ignore.filter((p) => p !== cwd);
+    if (ignore) list.push(cwd);
+    this.rules.ignore = list;
+    for (const s of this.sessions.values()) if (s.cwd && s.cwd.startsWith(cwd)) this.choices.delete(s.key);
+    return this._notify(before, now);
+  }
+
+  setMode(mode, now = Date.now()) {
+    if (mode !== 'priority' && mode !== 'bands') return null;
+    const before = this.display(now);
+    this.mode = mode;
+    return this._notify(before, now);
+  }
+
+  // ------------------------------------------------------------ time
+  /** Applies expiry timeouts. Call regularly. */
+  sweep(now = Date.now()) {
+    const before = this.display(now);
+    const o = this.opts;
+    for (const [key, s] of this.sessions) {
+      const quiet = now - s.updated;
+      if (s.state === 'thinking' && quiet > o.thinkingTimeout) { s.state = 'idle'; s.since = now; }
+      else if (s.state === 'done' && now - s.since > o.doneTimeout) { s.state = 'idle'; s.since = now; }
+      else if (s.state === 'waiting' && now - s.since > o.waitingTimeout) { s.state = 'idle'; s.since = now; }
+      else if (s.state === 'idle' && quiet > o.forgetTimeout) { this.sessions.delete(key); this.choices.delete(key); }
+    }
+    return this._notify(before, now);
+  }
+
+  // ------------------------------------------------------------ output
+  display(now = Date.now()) {
+    const list = [...this.sessions.values()].sort((a, b) => a.rank - b.rank);
+    const tracked = list.filter((s) => this.isTracked(s));
+    let global = 'idle';
+    for (const s of tracked) if (PRIORITY[s.state] > PRIORITY[global]) global = s.state;
+    // bands: active tracked sessions (≠ idle), in order of arrival, keeping the most urgent if there are too many
+    let active = tracked.filter((s) => s.state !== 'idle');
+    if (active.length > this.opts.maxBands) {
+      active = [...active].sort((a, b) => PRIORITY[b.state] - PRIORITY[a.state] || a.rank - b.rank)
+        .slice(0, this.opts.maxBands).sort((a, b) => a.rank - b.rank);
+    }
+    return {
+      mode: this.mode,
+      global,
+      bands: this.mode === 'bands' ? (active.length ? active.map((s) => s.state) : ['idle']) : [global],
+      sessions: list.map((s) => ({
+        key: s.key, agent: s.agent, project: s.project, cwd: s.cwd, state: s.state,
+        since: s.since, tracked: this.isTracked(s), source: s.source || '',
+      })),
+      timestamp: now,
+    };
+  }
+
+  onChange(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
+
+  _notify(before, now) {
+    const after = this.display(now);
+    const signature = (d) => JSON.stringify([d.mode, d.global, d.bands, d.sessions.map((s) => [s.key, s.state, s.tracked, s.project])]);
+    if (signature(before) === signature(after)) return after;
+    // chime: a tracked session just entered "waiting"; short ding: entered "done"
+    const statesBefore = new Map(before.sessions.map((s) => [s.key, s.state]));
+    const entered = (st) => after.sessions.some((s) => s.tracked && s.state === st && statesBefore.get(s.key) !== st);
+    const sound = entered('waiting') ? 'chime' : entered('done') ? 'ding' : null;
+    for (const fn of this.listeners) fn(after, sound);
+    return after;
+  }
+
+  exportSettings() {
+    return { mode: this.mode, rules: this.rules };
+  }
+}
+
+module.exports = { TmOne, stateFromHook, projectName, STATES, PRIORITY };
