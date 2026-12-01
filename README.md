@@ -21,9 +21,33 @@ Claude Code / Codex ──────────────▶ real cube (tm-
 
 You need **Node.js 18 or later** ([nodejs.org](https://nodejs.org)). Claude Code and Codex don't necessarily install it: their native installers don't need it. No other dependency.
 
-### Claude Code (terminal, VS Code, desktop app)
+### Quickest: one command for Claude Code and Codex
 
-TM-ONE is a plugin. Nothing to type in a terminal.
+No plugin, no marketplace, no clone. In a terminal:
+
+```bash
+npx github:<your-account>/tm-one install
+```
+
+1. It sets up every tool it finds on your computer (`~/.claude`, `~/.codex`), for all projects.
+2. **Claude Code**: open a new session. The virtual cube starts on its own and its page opens in your browser.
+3. **Codex**: approve the hooks once: `/hooks` in the CLI, or **Settings › Hooks** in the app. Codex skips hooks until you approve them, and asks again if they change.
+
+What it writes (each file is backed up first, your other hooks are kept):
+
+```
+~/.tm-one/app/            a copy of the relay and the virtual cube (the npx cache is temporary)
+~/.claude/settings.json   HTTP hooks, plus SessionStart → relay, which starts the virtual cube
+~/.codex/hooks.json       command hooks → relay (Codex has no HTTP hooks)
+```
+
+To update, run the same command again. To remove everything: `node ~/.tm-one/app/hooks/installer.js uninstall`.
+
+> Use either this command or the plugins below, not both: otherwise every event arrives twice.
+
+### Or as a plugin: Claude Code (terminal, VS Code, desktop app)
+
+Nothing to type in a terminal, and updates come through the plugin system.
 
 1. **In Claude Code**, type:
    ```
@@ -36,9 +60,9 @@ That's it. Click **"Enable sound"** on the page to hear the chime: browsers bloc
 
 To remove TM-ONE: `/plugins` › **TM-ONE** › **Uninstall** (or **Disable**). All hooks go with it.
 
-> Don't combine the plugin with the manual hooks (`npm run hooks:install`), otherwise every event arrives twice. Remove them with `npm run hooks:uninstall`.
+> Don't combine the plugin with the one-command install, otherwise every event arrives twice. Remove it with `node ~/.tm-one/app/hooks/installer.js uninstall`.
 
-### Codex (desktop app)
+### Or as a plugin: Codex (desktop app)
 
 1. **Add the TM-ONE marketplace.** Open the TM-ONE folder as a project in Codex, then restart the app: the `.agents/plugins/marketplace.json` marketplace shows up under **Plugins**. Alternatively, once, in a terminal: `codex plugin marketplace add <your-account>/tm-one`.
 2. **Plugins** › **TM-ONE** › **Install**.
@@ -56,7 +80,7 @@ Differences from Claude Code:
 ### Where the virtual cube lives
 
 - When started by the plugin, it runs in the background and outlives the session. Later sessions find it again.
-- Settings: `~/.tm-one/settings.local.json`. Log: `~/.tm-one/simulator.log`.
+- Settings: `~/.tm-one/settings.local.json`. Log: `~/.tm-one/simulator.log`. With the one-command install, its code lives in `~/.tm-one/app/`.
 - To stop it: restart the computer, or `kill $(cat ~/.tm-one/simulator.pid)`.
 - To avoid opening the page on every start: environment variable `TMONE_OPEN=0`.
 
@@ -84,32 +108,34 @@ There is deliberately no `hooks/hooks.json`: Claude Code and Codex both load tha
 
 The relay never writes anything to standard output (for `SessionStart`, the agent would read that text) and always exits with code 0: a missing cube never gets in the agent's way.
 
-## Without the plugin (development, other tools)
+## The installer (development, options)
+
+From a clone, the installer is the same as the `npx` command:
 
 ```bash
-# 1. Start the virtual cube (keep this terminal open)
+# 1. Start the virtual cube (optional: the first Claude Code or Codex session starts it)
 npm start
 # → opens http://localhost:4747
 
-# 2. In another terminal: connect Claude Code to the cube
-npm run hooks:install
+# 2. Connect Claude Code and Codex to the cube
+npm run hooks:install          # = node hooks/installer.js install
+npm run hooks:uninstall        # = node hooks/installer.js uninstall
 ```
 
-> While these hooks are installed, keep the simulator running. Otherwise Claude Code shows a small, harmless error on every event. To remove everything: `npm run hooks:uninstall`.
-
-`hooks/installer.js` adds **HTTP hooks** to `~/.claude/settings.json`:
-
-- **Backup**: the file is copied before every change (`settings.json.before-tm-one-…`).
-- **Your existing hooks are kept.** TM-ONE hooks are recognized by the `X-TM-One` header and can be removed on their own.
+- **Backup**: each file is copied before every change (`settings.json.before-tm-one-…`, `hooks.json.before-tm-one-…`). A file that would not change is left alone.
+- **Your existing hooks are kept.** TM-ONE hooks are recognized by the `X-TM-One` header (HTTP hooks) or by their call to `relay.js` (command hooks), and are removed on their own.
+- **Hooks of the earlier installer** (HTTP only, no automatic start) are replaced on the next install.
 - **Options**:
 
 ```bash
-node hooks/installer.js --project ~/Projects/feedae   # a single project (the project's .claude/settings.json)
-node hooks/installer.js --url http://tm-one.local/hook?agent=claude   # to the real cube
-node hooks/installer.js --full          # adds recent events (API errors, MCP dialogs)
-node hooks/installer.js --dry-run       # prints the result without writing anything
-node hooks/installer.js --uninstall     # removes only the TM-ONE hooks
+node hooks/installer.js --claude                       # only Claude Code (or --codex)
+node hooks/installer.js --project ~/Projects/feedae    # a single project: its .claude/settings.json and .codex/hooks.json
+node hooks/installer.js --url http://tm-one.local      # to the real cube
+node hooks/installer.js --full                         # Claude Code: adds recent events (API errors, MCP dialogs)
+node hooks/installer.js --dry-run                      # prints the result without writing anything
 ```
+
+Codex only runs a project's hooks once that project is trusted.
 
 ### Other tools (Cursor, scripts…)
 
@@ -144,7 +170,7 @@ simulator/public/        virtual cube page
 hooks/claude.json        Claude Code plugin hooks
 hooks/codex.json         Codex plugin hooks
 hooks/relay.js           stdin → cube relay, and automatic start of the virtual cube
-hooks/installer.js       manual hook installation (without the plugin)
+hooks/installer.js       one-command install for Claude Code and Codex (without the plugins), also run by npx
 firmware/                coming soon: XIAO ESP32-S3 + 8×8 matrix
 test/                    npm test
 PROTOCOL.md              the interface shared by the simulator and the cube
@@ -157,7 +183,7 @@ CONTRIBUTING.md          commit conventions
 npm test
 ```
 
-The tests cover event mapping, a full turn, priorities across multiple agents, bands mode, tracking and per-project rules, timeouts, sounds, the server (hook, generic signal, live stream, protection against other sites), the installer (merge, backup, removal), both plugins (consistent manifests and hooks) and the relay (forwarding, silence, automatic cube start).
+The tests cover event mapping, a full turn, priorities across multiple agents, bands mode, tracking and per-project rules, timeouts, sounds, the server (hook, generic signal, live stream, protection against other sites), the installer (both tools, merge, backup, removal, detection, the copied relay starting the copied cube), both plugins (consistent manifests and hooks) and the relay (forwarding, silence, automatic cube start).
 
 To validate the Claude Code plugin: `claude plugin validate .`
 
@@ -167,7 +193,7 @@ Commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 
 ## Roadmap
 
-1. **XIAO ESP32-S3 firmware**: Wi-Fi, mDNS `tm-one.local`, the same interface as `PROTOCOL.md`, animations on the matrix and chime. The plugin will then send to the real cube: `TMONE_URL` already allows this for the relay; Claude Code's HTTP hooks still need adapting.
+1. **XIAO ESP32-S3 firmware**: Wi-Fi, mDNS `tm-one.local`, the same interface as `PROTOCOL.md`, animations on the matrix and chime. The one-command install already sends to it with `--url http://tm-one.local`; the plugins' hooks still point to `localhost:4747` and need adapting.
 2. **Chrome extension** for the claude.ai chat.
 3. **Internet relay** (ntfy.sh, then an in-house service) for cloud sessions.
 4. **Companion app** for the Claude Desktop chat.

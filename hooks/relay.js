@@ -5,6 +5,7 @@
  *
  *   node hooks/relay.js --agent codex            → POST http://localhost:4747/hook?agent=codex
  *   node hooks/relay.js --agent claude --start   → first starts the virtual cube if it isn't running
+ *   node hooks/relay.js --agent codex --url http://tm-one.local   → to another address
  *
  * Used by tools without HTTP hooks (Codex), and by SessionStart in both plugins.
  *
@@ -14,7 +15,7 @@
  *   - Always exit code 0: a missing cube must never get in the agent's way.
  *
  * Environment variables:
- *   TMONE_URL        cube address (default http://localhost:4747, e.g. http://tm-one.local)
+ *   TMONE_URL        cube address when --url is not given (default http://localhost:4747)
  *   TMONE_DATA_DIR   folder for the virtual cube's settings and log (default ~/.tm-one)
  *   TMONE_OPEN=0     don't open the cube page when the relay has just started it
  */
@@ -103,8 +104,8 @@ async function startCube(base, port, env = process.env) {
   return false;
 }
 
-async function relay({ body, agent = 'claude', start = false, env = process.env }) {
-  const base = (env.TMONE_URL || 'http://localhost:4747').replace(/\/+$/, '');
+async function relay({ body, agent = 'claude', start = false, url, env = process.env }) {
+  const base = (url || env.TMONE_URL || 'http://localhost:4747').replace(/\/+$/, '');
   if (await send(base, agent, body)) return 'sent';
   const port = start ? localPort(base) : null;
   if (port === null) return 'absent';
@@ -115,10 +116,9 @@ async function relay({ body, agent = 'claude', start = false, env = process.env 
 
 async function main(argv) {
   const a = argv.slice(2);
-  const i = a.indexOf('--agent');
-  const agent = (i >= 0 && a[i + 1]) || 'claude';
+  const val = (n) => { const i = a.indexOf(n); return i >= 0 ? a[i + 1] : undefined; };
   const body = await readStdin();
-  await relay({ body, agent, start: a.includes('--start') });
+  await relay({ body, agent: val('--agent') || 'claude', url: val('--url'), start: a.includes('--start') });
 }
 
 if (require.main === module) {

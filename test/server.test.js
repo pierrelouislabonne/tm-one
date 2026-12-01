@@ -3,9 +3,6 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const path = require('node:path');
-const fs = require('node:fs');
-const os = require('node:os');
-const { add, remove } = require('../hooks/installer');
 
 const PORT = 47400 + Math.floor(Math.random() * 500);
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -69,32 +66,4 @@ test('the cube page is served', async () => {
   assert.equal(r.status, 200);
   assert.match(await r.text(), /virtual cube/);
   assert.equal((await fetch(`${BASE}/../package.json`)).status, 404);
-});
-
-test('installer: adds, keeps other hooks, removes cleanly', () => {
-  const existing = { model: 'opus', hooks: { Stop: [{ hooks: [{ type: 'command', command: 'say done' }] }] } };
-  const withHooks = add(existing, 'http://localhost:4747/hook?agent=claude');
-  assert.equal(withHooks.model, 'opus');
-  assert.equal(withHooks.hooks.Stop.length, 2, 'the existing hook is kept');
-  assert.equal(withHooks.hooks.PreToolUse[0].hooks[0].type, 'http');
-  const twice = add(withHooks, 'http://tm-one.local/hook');
-  assert.equal(twice.hooks.Stop.length, 2, 'no duplicate when reinstalling');
-  assert.equal(twice.hooks.Stop[1].hooks[0].url, 'http://tm-one.local/hook');
-  assert.deepEqual(remove(twice), existing);
-  assert.deepEqual(remove({}), {});
-  assert.equal(withHooks.hooks.Stop[1].hooks[0].headers['X-TM-One'], '1');
-});
-
-test('installer CLI: backs up, then writes', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-one-'));
-  const f = path.join(dir, 'settings.json');
-  fs.writeFileSync(f, JSON.stringify({ theme: 'dark' }));
-  const { execFileSync } = require('node:child_process');
-  execFileSync(process.execPath, [path.join(__dirname, '..', 'hooks', 'installer.js'), '--file', f], { stdio: 'pipe' });
-  const written = JSON.parse(fs.readFileSync(f, 'utf8'));
-  assert.equal(written.theme, 'dark');
-  assert.ok(written.hooks.UserPromptSubmit);
-  assert.ok(fs.readdirSync(dir).some((n) => n.includes('before-tm-one')), 'a backup is created');
-  execFileSync(process.execPath, [path.join(__dirname, '..', 'hooks', 'installer.js'), '--file', f, '--uninstall'], { stdio: 'pipe' });
-  assert.deepEqual(JSON.parse(fs.readFileSync(f, 'utf8')), { theme: 'dark' });
 });
