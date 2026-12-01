@@ -52,6 +52,15 @@ const DEFAULTS = {
   forgetTimeout: 60 * 60e3,    // idle session with no event for 1 h → removed
 };
 
+/**
+ * 'app' when the session runs in a desktop app (the Claude app, Cowork, the Codex app), from the
+ * `entrypoint` the relay sends; '' otherwise (terminal, IDE, unknown).
+ */
+function originOf(entrypoint) {
+  const e = typeof entrypoint === 'string' ? entrypoint : '';
+  return /^claude-desktop/.test(e) || e === 'local-agent' || e === 'Codex' ? 'app' : '';
+}
+
 function projectName(cwd) {
   if (!cwd) return '';
   const parts = String(cwd).replace(/[\\/]+$/, '').split(/[\\/]/);
@@ -77,7 +86,7 @@ class TmOne {
   hook(ev, agent = 'claude', now = Date.now()) {
     if (!ev || typeof ev !== 'object' || !ev.session_id) return null;
     const state = stateFromHook(ev);
-    const origin = typeof ev.entrypoint === 'string' ? ev.entrypoint.slice(0, 40) : '';
+    const origin = originOf(ev.entrypoint);
     if (state === null) {
       this._touch(agent, ev.session_id, ev.cwd, now, origin);
       return null;
@@ -201,4 +210,4 @@ class TmOne {
   }
 }
 
-module.exports = { TmOne, stateFromHook, projectName, STATES, PRIORITY };
+module.exports = { TmOne, stateFromHook, originOf, projectName, STATES, PRIORITY };

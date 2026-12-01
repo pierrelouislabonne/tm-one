@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { createHub } = require('../hub/server');
-const { relay, pick, codexOrigin } = require('../hooks/relay');
+const { relay, pick } = require('../hooks/relay');
 
 const RELAY = path.join(__dirname, '..', 'hooks', 'relay.js');
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'tm-one-relay-'));
@@ -63,44 +63,21 @@ test('relay: hooks written by an earlier version (--start) still work', async ()
   assert.equal(hub.tmOne.sessions.get('claude:old1').state, 'idle');
 });
 
-test('relay: tells where a Claude Code session runs (CLAUDE_CODE_ENTRYPOINT), and only for Claude Code', async () => {
+test('relay: tells when a session runs in a desktop app, each tool from its own variable', async () => {
+  const origin = (key) => hub.tmOne.display().sessions.find((x) => x.key === key).origin;
   await run(['--agent', 'claude'], { hook_event_name: 'SessionStart', session_id: 'app1', cwd: '/tmp/a' }, { TMONE_URL: BASE, CLAUDE_CODE_ENTRYPOINT: 'claude-desktop' });
-  assert.equal(hub.tmOne.display().sessions.find((x) => x.key === 'claude:app1').origin, 'claude-desktop');
+  assert.equal(origin('claude:app1'), 'app');
   // The later events come straight from Claude Code (HTTP hooks), without it: the session keeps it.
   hub.tmOne.hook({ hook_event_name: 'UserPromptSubmit', session_id: 'app1', cwd: '/tmp/a' }, 'claude');
-  assert.equal(hub.tmOne.display().sessions.find((x) => x.key === 'claude:app1').origin, 'claude-desktop');
-  // A Codex started from a Claude Code session inherits the variable: not its own.
+  assert.equal(origin('claude:app1'), 'app');
+  // The Codex app says it on every event.
+  await run(['--agent', 'codex'], { hook_event_name: 'UserPromptSubmit', session_id: 'cxa', cwd: '/tmp/c' }, { TMONE_URL: BASE, CODEX_INTERNAL_ORIGINATOR_OVERRIDE: 'Codex' });
+  assert.equal(origin('codex:cxa'), 'app');
+  // A Codex started from the Claude app inherits Claude's variable: not its own.
   await run(['--agent', 'codex'], { hook_event_name: 'SessionStart', session_id: 'cx2', cwd: '/tmp/c' },
-    { TMONE_URL: BASE, CLAUDE_CODE_ENTRYPOINT: 'cli', CODEX_INTERNAL_ORIGINATOR_OVERRIDE: 'codex_vscode' });
-  assert.equal(hub.tmOne.display().sessions.find((x) => x.key === 'codex:cx2').origin, 'codex_vscode');
-});
-
-test('relay: tells where a Codex session runs, from its originator or else from its executable', async () => {
-  const origin = (key) => hub.tmOne.display().sessions.find((x) => x.key === key).origin;
-  const env = { TMONE_URL: BASE };
-  // The Codex app and the extension say it, on every event.
-  await relay({ agent: 'codex', body: '{"hook_event_name":"UserPromptSubmit","session_id":"cxa"}', env: { ...env, CODEX_INTERNAL_ORIGINATOR_OVERRIDE: 'Codex' }, findAncestors: () => assert.fail('not needed') });
-  assert.equal(origin('codex:cxa'), 'Codex');
-  // The CLI doesn't: at SessionStart, the relay looks at the Codex it runs under.
-  const cli = ['/bin/sh', '/opt/homebrew/Caskroom/codex/0.63.0/codex-aarch64-apple-darwin', '-zsh', '/Applications/iTerm.app/Contents/MacOS/iTerm2'];
-  await relay({ agent: 'codex', body: '{"hook_event_name":"SessionStart","session_id":"cxc"}', env, findAncestors: async () => cli });
-  assert.equal(origin('codex:cxc'), 'codex_cli_rs');
-  // Not on other events: one `ps` per session is enough.
-  await relay({ agent: 'codex', body: '{"hook_event_name":"PreToolUse","session_id":"cxd"}', env, findAncestors: () => assert.fail('only at SessionStart') });
-  assert.equal(origin('codex:cxd'), '');
-  // Claude Code never looks at Codex's variable.
-  await relay({ agent: 'claude', body: '{"hook_event_name":"SessionStart","session_id":"clx"}', env: { ...env, CODEX_INTERNAL_ORIGINATOR_OVERRIDE: 'Codex' } });
+    { TMONE_URL: BASE, CLAUDE_CODE_ENTRYPOINT: 'claude-desktop', CODEX_INTERNAL_ORIGINATOR_OVERRIDE: '' });
+  assert.equal(origin('codex:cx2'), '');
+  // And the other way round.
+  await run(['--agent', 'claude'], { hook_event_name: 'SessionStart', session_id: 'clx', cwd: '/tmp/a' }, { TMONE_URL: BASE, CLAUDE_CODE_ENTRYPOINT: 'cli', CODEX_INTERNAL_ORIGINATOR_OVERRIDE: 'Codex' });
   assert.equal(origin('claude:clx'), '');
-});
-
-test('relay: the Codex executable tells the app, the extension and the CLI apart', () => {
-  assert.equal(codexOrigin(['/bin/sh', '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex']), 'Codex');
-  assert.equal(codexOrigin(['/Users/me/.vscode/extensions/openai.chatgpt-26.1120.50957-darwin-arm64/bin/macos-aarch64/codex']), 'codex_vscode');
-  assert.equal(codexOrigin(['/Users/me/.cursor/extensions/openai.chatgpt-1.0.0-darwin-arm64/bin/macos-aarch64/codex']), 'codex_vscode');
-  assert.equal(codexOrigin(['/usr/local/lib/node_modules/@openai/codex/vendor/x86_64-apple-darwin/codex/codex', '/usr/local/bin/node']), 'codex_cli_rs');
-  assert.equal(codexOrigin(['codex']), 'codex_cli_rs', 'Linux: ps gives the name only');
-  // The closest Codex wins: a CLI started in the Codex app's terminal is a CLI.
-  assert.equal(codexOrigin(['/bin/sh', '/opt/homebrew/bin/codex', '/bin/zsh', '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex']), 'codex_cli_rs');
-  assert.equal(codexOrigin(['/bin/zsh', '/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex-code-mode-host']), '', 'not a Codex session');
-  assert.equal(codexOrigin([]), '');
 });

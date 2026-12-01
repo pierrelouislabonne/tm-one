@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { TmOne, stateFromHook } = require('../src/state');
+const { TmOne, stateFromHook, originOf } = require('../src/state');
 
 const ev = (name, session = 's1', extra = {}) => ({ hook_event_name: name, session_id: session, cwd: '/Users/me/Projects/feedae', ...extra });
 
@@ -99,12 +99,17 @@ test('origin: kept from the event that carries it, empty when unknown', () => {
   const t = new TmOne();
   t.hook(ev('UserPromptSubmit', 'old'));
   assert.equal(t.display().sessions[0].origin, '', 'a session the hub did not see start');
-  t.hook(ev('SessionStart', 'v', { entrypoint: 'claude-vscode' }));
+  t.hook(ev('SessionStart', 'v', { entrypoint: 'claude-desktop' }));
   t.hook(ev('Notification', 'v', { notification_type: 'idle_prompt' }));
   t.hook(ev('Stop', 'v'));
   const v = t.display().sessions.find((s) => s.key === 'claude:v');
-  assert.equal(v.origin, 'claude-vscode');
+  assert.equal(v.origin, 'app');
   assert.equal(v.state, 'done');
   t.hook(ev('SessionStart', 'n', { entrypoint: 42 }));
   assert.equal(t.display().sessions.find((s) => s.key === 'claude:n').origin, '', 'only a string');
+});
+
+test('origin: only the desktop apps are marked, Claude and Codex', () => {
+  for (const e of ['claude-desktop', 'claude-desktop-3p', 'local-agent', 'Codex']) assert.equal(originOf(e), 'app', e);
+  for (const e of ['cli', 'claude-vscode', 'codex_vscode', 'codex_cli_rs', 'sdk-ts', '', undefined, 42]) assert.equal(originOf(e), '', String(e));
 });

@@ -111,27 +111,9 @@ function ago(ms) {
   return m < 60 ? `${m} min` : `${Math.round(m / 60)} h`;
 }
 
-// Where a session runs: Claude Code's CLAUDE_CODE_ENTRYPOINT, or Codex's originator (see
-// hooks/relay.js). Other values are shown as they are.
-const ORIGINS = {
-  cli: 'Terminal',
-  'claude-vscode': 'VS Code',
-  'claude-desktop': 'Claude app',
-  'claude-desktop-3p': 'Claude app',
-  'local-agent': 'Claude app · Cowork',
-  'sdk-ts': 'Agent SDK',
-  'sdk-py': 'Agent SDK',
-  'sdk-cli': 'Agent SDK',
-  codex_cli_rs: 'Terminal',
-  codex_exec: 'Terminal',
-  codex_vscode: 'VS Code',
-  Codex: 'Codex app',
-  codex_sdk_ts: 'Codex SDK',
-};
-
 function sessionRow(s) {
   const id = s.key.split(':').slice(1).join(':').slice(0, 6);
-  const origin = s.origin && el('div', { className: 'origin', textContent: ORIGINS[s.origin] || s.origin, title: s.origin });
+  const origin = s.origin === 'app' && el('div', { className: 'origin', textContent: 'Desktop app' });
   const rule = s.cwd && el('button', {
     type: 'button', className: 'link',
     textContent: s.tracked ? 'Always ignore this project' : 'Track this project',
