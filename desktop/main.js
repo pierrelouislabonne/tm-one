@@ -21,6 +21,8 @@ const localHub = require('./lib/hub');
 const agents = require('./lib/agents');
 const icon = require('./lib/icon');
 const setup = require('./lib/setup');
+const journal = require('./lib/log');
+const updates = require('./lib/updates');
 const { Link } = require('./lib/link');
 
 const LABELS = { idle: 'Idle', thinking: 'Thinking', waiting: 'Waiting', done: 'Done' };
@@ -39,6 +41,7 @@ const status = {
   running: {},         // { claude: n, codex: n }
   setup: null,         // { done, cube, pending: 'all' | 'cube' | null }, see lib/setup.js
   login: null,         // { packaged, on }: open at login
+  update: null,        // { version, page, download }: a newer release on GitHub, see lib/updates.js
 };
 
 let tray = null;
@@ -49,6 +52,7 @@ let hub = null;       // the local hub, run by the app (lib/hub.js)
 let setupFile = null;
 let progress = { done: false, cube: false };
 let previewed = null;  // what the setup lights on the cube, put back when the window shows again
+let log = () => {};    // the app's log (lib/log.js), opened at start
 
 function refreshSetup() {
   status.setup = { ...progress, pending: setup.pending(progress, status.link.state === 'ready') };
@@ -56,6 +60,7 @@ function refreshSetup() {
 
 const link = new Link({
   onStatus(s) {
+    log(`cube link: ${s.state}${s.version ? `, firmware ${s.version}` : ''}${s.message ? `: ${s.message}` : ''}`);
     status.link = s;
     refreshSetup();
     // A cube answering for the first time opens the window on the setup, even at login.
@@ -95,17 +100,19 @@ function updateTray() {
     ...(status.cube && ['no-firmware', 'error'].includes(status.link.state) ? [{ label: 'Connect to the cube again', click: retryLink }] : []),
     { label: status.hub ? `${LABELS[state]}${active ? ` · ${active} active session${active > 1 ? 's' : ''}` : ''}` : status.hubError ? 'Not receiving events' : 'Starting…', enabled: false },
     { type: 'separator' },
+    ...(status.update ? [{ label: `Download TM-ONE ${status.update.version}…`, click: openUpdate }] : []),
     { label: 'Open TM-ONE', click: showWindow },
     { label: 'Set up TM-ONE…', click: openSetup },
     { type: 'separator' },
     {
-      label: status.login.packaged ? 'Open at login' : 'Open at login (packaged app only)',
+      label: status.login.packaged ? 'Launch at login' : 'Launch at login (packaged app only)',
       type: 'checkbox',
       checked: status.login.on,
       enabled: status.login.packaged,
       click: (item) => setLogin(item.checked),
     },
     { type: 'separator' },
+    ...(app.isPackaged ? [{ label: 'Check for updates…', click: checkForUpdates }] : []),
     { label: 'Uninstall TM-ONE…', click: uninstall },
     { label: 'Quit TM-ONE', role: 'quit' },
   ]));
@@ -235,12 +242,12 @@ function setupActions() {
 }
 
 // ---------------------------------------------------------------- uninstall
-/** The app's own folder can only go once it has quit: Electron writes to it until the very end. */
+/** The app's own folders (data, log) can only go once it has quit: Electron writes to them until the very end. */
 function removeOwnDataAfterQuit() {
-  const dir = app.getPath('userData');
-  if (process.platform === 'win32' || !/tm-?one/i.test(path.basename(dir))) return;
+  const dirs = [app.getPath('userData'), app.getPath('logs')].filter((d) => /tm-?one/i.test(path.basename(d)));
+  if (process.platform === 'win32' || !dirs.length) return;
   app.once('will-quit', () => {
-    spawn('/bin/sh', ['-c', 'sleep 2; rm -rf "$0"', dir], { detached: true, stdio: 'ignore' }).unref();
+    spawn('/bin/sh', ['-c', 'sleep 2; rm -rf "$@"', 'sh', ...dirs], { detached: true, stdio: 'ignore' }).unref();
   });
 }
 
@@ -280,6 +287,44 @@ async function uninstall() {
   app.quit();
 }
 
+// ---------------------------------------------------------------- updates
+const REPO = updates.repoOf(require('./package.json').repository);
+let notified = null;  // the version already announced in a notification
+
+function showUpdate(update) {
+  status.update = update;
+  publish();
+  if (!update || notified === update.version) return;
+  notified = update.version;
+  log(`update available: ${update.version}`);
+  if (!Notification.isSupported()) return;
+  const n = new Notification({
+    title: `TM-ONE ${update.version} is available`,
+    body: 'Click to download it, then quit TM-ONE and drag the new one to Applications.',
+    silent: true,
+  });
+  n.on('click', openUpdate);
+  n.show();
+}
+
+function openUpdate() {
+  if (status.update && /^https:\/\//.test(status.update.download)) shell.openExternal(status.update.download);
+}
+
+/** Menu bar › Check for updates…: says so when there is nothing new, or when GitHub can't be reached. */
+async function checkForUpdates() {
+  let update;
+  try {
+    update = await updates.check({ repo: REPO, current: app.getVersion(), strict: true });
+  } catch (e) {
+    dialog.showMessageBox({ type: 'warning', buttons: ['OK'], message: 'TM-ONE could not check for updates.', detail: e.message });
+    return;
+  }
+  showUpdate(update);
+  if (update) openUpdate();
+  else dialog.showMessageBox({ type: 'info', buttons: ['OK'], message: `TM-ONE ${app.getVersion()} is the latest version.` });
+}
+
 function retryLink() {
   if (status.cube) link.attach(status.cube.path);
 }
@@ -287,6 +332,7 @@ function retryLink() {
 function toolAction(uninstall) {
   return (_e, id) => {
     const result = agents.connect(id, { uninstall, app: bundle() });
+    log(`${uninstall ? 'disconnect' : 'connect'} ${id}: ${result.ok ? 'done' : `failed\n${result.message}`}`);
     refreshAgents();
     return result;
   };
@@ -295,6 +341,8 @@ function toolAction(uninstall) {
 // ---------------------------------------------------------------- start
 async function start() {
   if (process.platform === 'darwin' && app.dock) app.dock.hide();
+  log = journal.open(app.getPath('logs'), { echo: !app.isPackaged });
+  log(`TM-ONE ${app.getVersion()} started${app.isPackaged ? '' : ' from a clone'} · ${process.platform} ${process.getSystemVersion()}`);
 
   setupFile = path.join(app.getPath('userData'), 'setup.json');
   progress = setup.load(setupFile);
@@ -304,7 +352,8 @@ async function start() {
   loginStatus();
   // The hooks run this version's relay, and find the app where it is now, even after it was moved.
   if (bundle()) {
-    agents.refresh(bundle());
+    const refreshed = agents.refresh(bundle());
+    if (refreshed) log(`hooks refreshed: ${refreshed.ok ? 'done' : `failed\n${refreshed.message}`}`);
     installer.recordApp(bundle());
   }
 
@@ -315,11 +364,13 @@ async function start() {
   ipcMain.handle('connect', toolAction(false));
   ipcMain.handle('disconnect', toolAction(true));
   ipcMain.handle('retry-link', retryLink);
+  ipcMain.handle('open-update', openUpdate);
   hubActions();
   setupActions();
 
   usb.watch({
     onChange(cube, before, initial) {
+      log(cube ? `board plugged in: ${cube.name} (USB ${cube.vendorId}:${cube.productId})` : 'board unplugged');
       status.cube = cube;
       status.usbError = null;
       if (cube) link.attach(cube.path); else link.detach();
@@ -330,24 +381,31 @@ async function start() {
       }
       if (!cube && before && !initial) notify('TM-ONE unplugged', 'The app keeps showing the cube.');
     },
-    onError(e) { status.usbError = e.message; publish(); },
+    onError(e) { log(`USB detection unavailable: ${e.message}`); status.usbError = e.message; publish(); },
   });
 
   hub = localHub.run({
-    log: app.isPackaged ? null : console.log,
+    log: (line) => log(line),
     onState(display) { status.display = display; link.show(display); publish(); },
     onSound(sound) {
       link.sound(sound);
       // The window plays it too (if sound is on there), even while hidden.
       if (win && !win.isDestroyed()) win.webContents.send('sound', sound);
     },
-    onStatus(up, message) { status.hub = up; status.hubError = message; publish(); },
+    onStatus(up, message) {
+      if (up !== status.hub || message !== status.hubError) log(up ? 'hub listening on localhost:4747' : `hub not listening: ${message}`);
+      status.hub = up;
+      status.hubError = message;
+      publish();
+    },
   });
   status.display = hub.display();
   link.show(status.display);
 
   refreshAgents();
   setInterval(refreshAgents, REFRESH_AGENTS).unref();
+  // A newer release on GitHub: a notification, a menu item and a button in the window.
+  if (app.isPackaged) updates.watch({ repo: REPO, current: app.getVersion(), onUpdate: showUpdate });
 
   // The window exists from the start, hidden, so that it can play sounds.
   // Opened by hand: show it. Opened at login: wait for the cube.

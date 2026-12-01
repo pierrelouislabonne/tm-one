@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('tmOne', {
   connect: (id) => ipcRenderer.invoke('connect', id),
   disconnect: (id) => ipcRenderer.invoke('disconnect', id),
   retryLink: () => ipcRenderer.invoke('retry-link'),
+  openUpdate: () => ipcRenderer.invoke('open-update'),  // downloads the newer release's .dmg
   // The cube's settings, kept by the local hub. Each returns the new display, or null.
   setMode: (mode) => ipcRenderer.invoke('mode', mode),
   track: (key, track) => ipcRenderer.invoke('track', key, track),

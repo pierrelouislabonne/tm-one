@@ -1,0 +1,52 @@
+# Publishes a release when a version tag is pushed:
+#
+#   npm run release -- 0.2.0      (sets the version, commits, tags v0.2.0)
+#   git push origin main --tags
+#
+# It runs the tests, builds the .dmg on a Mac (Apple Silicon) and attaches it to the GitHub
+# release, where the installed apps find it (desktop/lib/updates.js).
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write  # create the release and attach the .dmg
+
+jobs:
+  release:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: The tag matches the app's version
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          for f in package.json desktop/package.json; do
+            v=$(node -p "require('./$f').version")
+            if [ "$v" != "$tag" ]; then
+              echo "::error::$GITHUB_REF_NAME, but $f says $v. Run: npm run release -- $tag"
+              exit 1
+            fi
+          done
+
+      - name: Tests
+        run: npm test
+
+      - name: Build the .dmg
+        run: |
+          npm --prefix desktop ci
+          npm --prefix desktop run dist
+        env:
+          # No Apple Developer ID yet: signed ad hoc (desktop/build/adhoc-sign.js).
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+      - name: Publish the release
+        run: gh release create "$GITHUB_REF_NAME" desktop/dist/*.dmg --title "TM-ONE ${GITHUB_REF_NAME#v}" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

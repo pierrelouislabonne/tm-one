@@ -161,7 +161,7 @@ function recordApp(bundle, { home = os.homedir(), env = process.env } = {}) {
 
 /**
  * Returns the exit code.
- *   appData: false leaves the desktop app's own folder alone (the app removes it itself, once quit)
+ *   appData: false leaves the desktop app's own folders alone (the app removes them itself, once quit)
  */
 function run(args, {
   env = process.env, home = os.homedir(), root = ROOT, log = console.log, error = console.error, appData = true,
@@ -205,7 +205,7 @@ function run(args, {
   const explicit = ['claude', 'codex'].filter((t) => args.includes(`--${t}`));
   // Everything TM-ONE added, not only one tool's or one project's hooks.
   const full = uninstall && !project && !explicit.length;
-  const appDataDir = uninstaller.appDataDir({ home, env });
+  const appDirs = uninstaller.appDirs({ home, env });
   const tools = explicit.length ? explicit
     : ['claude', 'codex'].filter((t) => fs.existsSync(uninstall ? files[t] : dirs[t]));
   if (!uninstall && !tools.length) {
@@ -230,7 +230,7 @@ function run(args, {
     for (const { t, result } of plan) log(`--- ${names[t]}: ${show(files[t])}\n${JSON.stringify(result, null, 2)}\n`);
     if (full) {
       log(`Would delete TM-ONE's files in ${show(dataDir)} (firmware backups kept)`
-        + `${appData ? `, and the desktop app's settings (${show(appDataDir)})` : ''}`);
+        + `${appData ? `, and the desktop app's settings and log (${appDirs.map(show).join(', ')})` : ''}`);
     }
     return 0;
   }
@@ -269,11 +269,12 @@ function run(args, {
         if (trashed) report.push(`  ${'Backups'.padEnd(12)} moved to the Trash: ${show(trashed)}`);
         if (kept) notes.push(`Kept: ${show(kept)}, what the board held before TM-ONE (see firmware/flash.sh). Delete it once you no longer need it.`);
       }
-      if (appData && fs.existsSync(appDataDir)) {
-        fs.rmSync(appDataDir, { recursive: true, force: true });
-        report.push(`  ${'App data'.padEnd(12)} ${show(appDataDir)}, deleted`);
-        notes.push('If the TM-ONE app is still open, quit it.');
+      const found = appData ? appDirs.filter((d) => fs.existsSync(d)) : [];
+      for (const d of found) {
+        fs.rmSync(d, { recursive: true, force: true });
+        report.push(`  ${'App data'.padEnd(12)} ${show(d)}, deleted`);
       }
+      if (found.length) notes.push('If the TM-ONE app is still open, quit it.');
     }
     if (!report.length) { log('TM-ONE is not installed here: nothing to remove.'); return 0; }
     const out = [full ? 'TM-ONE uninstalled.' : 'TM-ONE hooks removed.', ...report];

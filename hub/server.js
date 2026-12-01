@@ -57,7 +57,7 @@ function foreign(req, lan) {
 /**
  * The hub: the state logic behind an HTTP server.
  *   dataDir   where settings.local.json is kept (default ~/.tm-one)
- *   log       called with one line per state change, or null
+ *   log       called with one line per state change (undated), or null
  *   lan       accept any host name (with listen(port, '0.0.0.0'))
  * Returns { tmOne, server, listen(port, host), close(), apply(name, body), signal(query) }.
  */
@@ -74,11 +74,10 @@ function createHub({ dataDir = config.dataDir(), log = null, lan = false } = {})
     } catch (e) { console.error('Settings not saved:', e.message); }
   }
 
-  const time = () => new Date().toLocaleTimeString('en-GB');
   function note(agent, cwd, state, source) {
     if (!log) return;
     const project = cwd ? path.basename(cwd) : '';
-    log(`[${time()}] ${agent.padEnd(7)} ${project.padEnd(18).slice(0, 18)} → ${state}${source ? `  (${source})` : ''}`);
+    log(`${agent.padEnd(7)} ${project.padEnd(18).slice(0, 18)} → ${state}${source ? `  (${source})` : ''}`);
   }
 
   // ---------------------------------------------------------------- live stream (SSE)
@@ -196,7 +195,8 @@ if (require.main === module) {
   const i = args.indexOf('--port');
   const port = Number((i >= 0 && args[i + 1]) || process.env.TMONE_PORT || config.PORT);
   const lan = args.includes('--lan');
-  createHub({ lan, log: console.log }).listen(port).then(() => {
+  const time = () => new Date().toLocaleTimeString('en-GB');
+  createHub({ lan, log: (line) => console.log(`[${time()}] ${line}`) }).listen(port).then(() => {
     console.log(`\n  TM-ONE — local hub, without the app (development)\n  ▸ Hook: POST http://localhost:${port}/hook?agent=claude\n  ▸ Generic signal: http://localhost:${port}/state?s=thinking&agent=cursor&session=test\n${lan ? '  ▸ Reachable on the local network (--lan)\n' : ''}`);
   }, (e) => {
     console.error(e.code === 'EADDRINUSE' ? `Port ${port} is already in use: the TM-ONE app may be running. Quit it, or start with --port 4748.` : e.message);

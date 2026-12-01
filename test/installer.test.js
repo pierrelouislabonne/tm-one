@@ -245,24 +245,29 @@ test('uninstall: deletes TM-ONE\'s files, keeps firmware backups and other files
   fs.mkdirSync(path.join(data, 'backups'));
   fs.writeFileSync(path.join(data, 'backups', 'xiao.bin'), 'flash');
   fs.writeFileSync(path.join(data, 'notes.txt'), 'not TM-ONE\'s');
-  const appData = uninstaller.appDataDir({ home: h, env: {} });
+  const [appData, logs] = uninstaller.appDirs({ home: h, env: {}, platform: 'darwin' });
   fs.mkdirSync(appData, { recursive: true });
   fs.writeFileSync(path.join(appData, 'setup.json'), '{}');
+  fs.mkdirSync(logs, { recursive: true });
+  fs.writeFileSync(path.join(logs, 'hub.log'), 'log');
 
   const r = uninstallAll(h);
   assert.equal(r.code, 0);
   assert.match(r.out, /TM-ONE uninstalled/);
   assert.match(r.out, /Kept: .*backups/);
   assert.deepEqual(fs.readdirSync(data).sort(), ['backups', 'notes.txt']);
-  assert.equal(fs.existsSync(appData), false, 'the desktop app\'s folder');
+  if (process.platform === 'darwin') {
+    assert.equal(fs.existsSync(appData), false, 'the desktop app\'s folder');
+    assert.equal(fs.existsSync(logs), false, 'and its log');
+  }
 });
 
 test('uninstall: the desktop app can keep its own folder, it removes it once quit', () => {
   const h = home();
-  const appData = uninstaller.appDataDir({ home: h, env: {} });
-  fs.mkdirSync(appData, { recursive: true });
+  const dirs = uninstaller.appDirs({ home: h, env: {} });
+  for (const d of dirs) fs.mkdirSync(d, { recursive: true });
   uninstallAll(h, { appData: false });
-  assert.ok(fs.existsSync(appData));
+  for (const d of dirs) assert.ok(fs.existsSync(d), d);
 });
 
 // ------------------------------------------------------------------ the app's own Node.js (hooks/tm-one-node)

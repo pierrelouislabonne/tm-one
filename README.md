@@ -29,7 +29,7 @@ The agents' events stay on the computer: the cube only receives what to display.
 3. **Codex**: approve the hooks once: `/hooks` in the CLI, or **Settings › Hooks** in the app. Codex skips hooks until you approve them, and asks again if they change.
 4. Open a **new** Claude Code or Codex session: a session opened before you connected it isn't followed.
 
-No Node.js needed: the hooks run with the app's own. The cube follows your agents while the app runs: it opens at login, and quitting it stops TM-ONE until you open it again (the hooks then give up quietly).
+No Node.js needed: the hooks run with the app's own. The cube follows your agents while the app runs: it launches at login, and quitting it stops TM-ONE until you open it again (the hooks then give up quietly).
 
 What **Connect** writes (each file is backed up first, your other hooks are kept):
 
@@ -73,7 +73,7 @@ Either way, it removes everything TM-ONE added to this computer:
 |---|---|
 | Hooks in `~/.claude/settings.json` and `~/.codex/hooks.json` | the TM-ONE ones only, after a backup |
 | `~/.tm-one` | deleted, except `backups/`: what the board held before it was flashed |
-| The desktop app's settings | deleted (macOS: `~/Library/Application Support/TM-ONE`) |
+| The desktop app's settings and log | deleted (macOS: `~/Library/Application Support/TM-ONE` and `~/Library/Logs/TM-ONE`) |
 
 Then restart any open Claude Code or Codex session (and, from a terminal, quit the app). `--dry-run` lists what would go, without removing anything. `--claude` or `--codex` only removes that tool's hooks.
 
@@ -130,8 +130,10 @@ The **"Test without an agent"** panel in the desktop app does the same in one cl
 
 A menu bar app that runs the local hub and opens its window when the cube is plugged in. It is the only place where the cube is shown on the computer.
 
-- **First run**: the window opens on a four-step setup. **Cube**: plug it in; once the firmware answers, the app lights it solid green and asks whether it is lit (if not, it points at the board's LED and the wiring). **Agents**: connect Claude Code and Codex. **Try it**: open a new session and watch the lights get ticked off as a real agent works and finishes; **Show** lights each color on demand. **Settings**: sound, display mode, open at login. Each step can be skipped. After a setup done without a cube, the cube step opens again on its own the first time a cube answers. Menu bar › **Set up TM-ONE…** runs it again. Progress is kept in `setup.json`, in the app's data folder.
+- **First run**: the window opens on a four-step setup. **Cube**: plug it in; once the firmware answers, the app lights it solid green and asks whether it is lit (if not, it points at the board's LED and the wiring). **Agents**: connect Claude Code and Codex. **Try it**: open a new session and watch the lights get ticked off as a real agent works and finishes; **Show** lights each color on demand. **Settings**: sound, display mode, launch at login. Each step can be skipped. After a setup done without a cube, the cube step opens again on its own the first time a cube answers. Menu bar › **Set up TM-ONE…** runs it again. Progress is kept in `setup.json`, in the app's data folder.
 - **Local hub**: the app runs it on `localhost:4747`, and every hook talks to it. If another program holds the port (`npm start` from a clone, for instance), the app says so and tries again every 5 s. Its settings (display mode, ignored projects) are kept in `~/.tm-one/settings.local.json`.
+- **Log**: one line per event worth knowing when the cube doesn't light up: the hub, the board and its USB link, the agents' state changes, Connect. macOS: `~/Library/Logs/TM-ONE/hub.log` (Console.app shows it too), started afresh past 1 MB, the previous one kept as `hub.old.log`.
+- **Updates**: the packaged app checks the repository's latest GitHub release at launch, then every 6 h. A newer one shows a notification, a menu bar item and a button in the window, which download its `.dmg`: quit TM-ONE, drag the new one to Applications, open it. Menu bar › **Check for updates…** checks at once. Settings and connections are kept. See [Releasing](#releasing).
 - **Menu bar**: the icon takes the color of the cube's state. Closing the window keeps the app running there.
 - **Uninstall**: menu bar › **Uninstall TM-ONE…** removes TM-ONE from the computer ([Uninstalling](#uninstalling)), turns the cube off and quits. A packaged app then goes to the Trash.
 - **Cube detection**: polls the serial ports every 2 s for an Espressif board (USB vendor id `0x303A`, which the XIAO ESP32-S3 uses). When one is plugged in, the window opens and a notification appears. Any ESP32 board matches for now. Once the firmware names itself "TM-ONE" in its USB descriptors, that board wins over the others.
@@ -139,7 +141,7 @@ A menu bar app that runs the local hub and opens its window when the cube is plu
 - **Agents on this computer**: Claude Code and Codex, whether they are installed, whether they are connected, and how many of their processes are running. **Connect** runs the same installer as `npx … install`, for that tool only.
 - **The cube on screen**: the window shows the cube live (same colors and rhythm as the real one), with the display mode, the finish, the sessions to track or ignore, and test buttons. **Sound** plays the chime on the computer, even while the window is hidden (off by default).
 
-**Open at login** only works in the packaged app, where a first run turns it on (it can be unticked in the setup's Settings): the cube only lights up while the app runs. On its first run from Downloads or the disk image, the app offers to move itself to Applications. The app can't see AI chats that run in a browser.
+**Launch at login** only works in the packaged app, where a first run turns it on (it can be unticked in the setup's Settings): the cube only lights up while the app runs. On its first run from Downloads or the disk image, the app offers to move itself to Applications. The app can't see AI chats that run in a browser.
 
 Electron, `serialport` and `electron-builder` are only installed in `desktop/`. The rest of the repository has no dependencies.
 
@@ -153,7 +155,7 @@ The app carries a copy of `hooks/`, `hub/server.js` and `src/` in its resources 
 
 **Signing.** Without an Apple Developer ID, the app is signed "ad hoc" (`desktop/build/adhoc-sign.js`). It opens normally on the Mac that built it. Downloaded on another Mac, macOS first refuses it ("Apple could not verify…"): the user opens **System Settings › Privacy & Security** and clicks **Open Anyway**, once. Fine for testers, not for a product.
 
-To ship without that warning, an Apple Developer Program membership (99 € a year) gives a "Developer ID Application" certificate: once it is in the keychain, `npm run desktop:dist` signs with it on its own. Notarization (Apple checking the app, so no warning at all) then needs `"notarize": true` under `build.mac` in `desktop/package.json`, and `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID` in the environment.
+To ship without that warning, an Apple Developer Program membership (99 € a year) gives a "Developer ID Application" certificate: once it is in the keychain, `npm run desktop:dist` signs with it on its own. Notarization (Apple checking the app, so no warning at all) then needs `"notarize": true` under `build.mac` in `desktop/package.json`, and `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID` in the environment. A signed app can also install its updates itself (`electron-updater`, from the same GitHub releases): macOS refuses that to an app signed ad hoc, which is why updates are downloaded and installed by hand for now.
 
 **No Node.js needed on the user's computer.** Hooks connected from the packaged app run with the app's own Node.js (Electron's, with `ELECTRON_RUN_AS_NODE=1`), through a launcher at a fixed place, `~/.tm-one/app/hooks/tm-one-node`. The hooks never change, so Codex never asks to approve them again:
 
@@ -161,6 +163,15 @@ To ship without that warning, an Apple Developer Program membership (99 € a ye
 - **Moved** since (and not opened again yet)? The launcher finds it with Spotlight, by its bundle id, and remembers the new place.
 - **In the Trash?** At the next command hook (a Claude Code session start, any Codex event), the launcher removes TM-ONE with the Node.js of the trashed app, in the background (the hook returns at once): hooks and files. The firmware backups are moved to the Trash too (`TM-ONE firmware backups`), so they go when it is emptied, and can be put back until then. More events meanwhile don't start a second cleanup.
 - **Nowhere** (a disk unplugged, the Trash already emptied): it does nothing and says nothing, and the agents carry on.
+
+### Releasing
+
+```bash
+npm run release -- 0.2.0       # sets the version everywhere, runs the tests, commits and tags v0.2.0
+git push origin main --tags    # GitHub builds the .dmg and publishes the release
+```
+
+`.github/workflows/release.yml` checks that the tag matches the version, runs the tests, builds the `.dmg` on a Mac (Apple Silicon, signed ad hoc) and attaches it to the GitHub release. The installed apps offer it within 6 hours. The repository must stay public: the apps read its releases without a token.
 
 ### The hub on its own (development)
 
@@ -192,6 +203,8 @@ hooks/tm-one-node        hook launcher for the packaged app: its Node.js, wherev
 desktop/                 menu bar app (Electron): the hub, the cube on screen, display over USB, agent connection, settings
 firmware/                XIAO ESP32-S3 + 8×8 matrix: USB mode, and flash.sh
 test/                    npm test
+scripts/release.js       npm run release: the version everywhere, tests, commit, tag
+.github/workflows/       release.yml: builds the .dmg for a version tag and publishes the release
 PROTOCOL.md              the hub's HTTP interface, and the lines the cube receives
 CONTRIBUTING.md          commit conventions
 ```
@@ -202,7 +215,7 @@ CONTRIBUTING.md          commit conventions
 npm test
 ```
 
-The tests cover event mapping, a full turn, priorities across multiple agents, bands mode, tracking and per-project rules, timeouts, sounds, the hub (hook, generic signal, live stream, settings, protection against other sites and DNS rebinding, no web page), the relay (forwarding, only the fields the hub reads, silence with the app quit), the installer (both tools, merge, backup, removal, detection, the copied relay), the uninstall (files, firmware backups kept), the launcher (the app's Node.js, a moved or trashed app) and the desktop app's logic (the hub it runs, a busy port, cube detection, USB serial link and the setup's test light, setup progress, agent detection, connection and refresh at launch, menu bar icons), without Electron.
+The tests cover event mapping, a full turn, priorities across multiple agents, bands mode, tracking and per-project rules, timeouts, sounds, the hub (hook, generic signal, live stream, settings, protection against other sites and DNS rebinding, no web page), the relay (forwarding, only the fields the hub reads, silence with the app quit), the installer (both tools, merge, backup, removal, detection, the copied relay), the uninstall (files, firmware backups kept), the launcher (the app's Node.js, a moved or trashed app) and the desktop app's logic (the hub it runs, a busy port, cube detection, USB serial link and the setup's test light, setup progress, agent detection, connection and refresh at launch, the log, menu bar icons), update checks and the release (one version everywhere, the workflow), without Electron.
 
 ## Contributing
 

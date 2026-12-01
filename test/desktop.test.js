@@ -14,6 +14,7 @@ const hub = require('../desktop/lib/hub');
 const icon = require('../desktop/lib/icon');
 const link = require('../desktop/lib/link');
 const setup = require('../desktop/lib/setup');
+const journal = require('../desktop/lib/log');
 const core = require('../desktop/lib/core');
 const { EventEmitter } = require('node:events');
 
@@ -344,6 +345,21 @@ test('setup: a damaged or unwritable file never gets in the way', () => {
   const blocked = path.join(dir, 'a-file', 'setup.json');  // its folder is a file
   fs.writeFileSync(path.join(dir, 'a-file'), '');
   assert.deepEqual(setup.save(blocked, { done: false, cube: false }, { done: true }), { done: true, cube: false }, 'kept for this run');
+});
+
+// ------------------------------------------------------------------ log
+test('log: dated lines, a fresh file past its size, never an error', () => {
+  const dir = path.join(tmp(), 'Logs', 'TM-ONE');
+  const at = new Date('2026-12-01T20:00:00Z');
+  const log = journal.open(dir, { max: 160, now: () => at });
+  log('hub listening on localhost:4747');
+  log('claude  tm-one             → thinking  (PreToolUse)');
+  assert.equal(fs.readFileSync(path.join(dir, 'hub.log'), 'utf8'),
+    '2026-12-01T20:00:00.000Z hub listening on localhost:4747\n2026-12-01T20:00:00.000Z claude  tm-one             → thinking  (PreToolUse)\n');
+  log('cube link: ready, firmware 0.1.0');
+  assert.match(fs.readFileSync(path.join(dir, 'hub.old.log'), 'utf8'), /hub listening/, 'the previous one is kept');
+  assert.equal(fs.readFileSync(path.join(dir, 'hub.log'), 'utf8'), '2026-12-01T20:00:00.000Z cube link: ready, firmware 0.1.0\n');
+  assert.equal(journal.open(path.join(dir, 'hub.log', 'nope'))('x'), undefined, 'unwritable: nothing thrown');
 });
 
 // ------------------------------------------------------------------ core (packaged app)

@@ -78,6 +78,8 @@ function renderCube(s) {
   $('cubeText').textContent = text;
   $('cubeText').title = title;
   $('retryLink').hidden = !(s.cube && s.link && ['no-firmware', 'error'].includes(s.link.state));
+  $('update').hidden = !s.update;
+  $('update').textContent = s.update ? `Download TM-ONE ${s.update.version}` : '';
 }
 
 const cubeReady = (s) => Boolean(s && s.cube && s.link && s.link.state === 'ready');
@@ -506,6 +508,7 @@ $('login').addEventListener('change', (e) => window.tmOne.setLogin(e.target.chec
 window.tmOne.onSound(play);
 window.tmOne.onOpenSetup(() => { if (setup.open) { setup.only = false; go('plug'); } else openSetup('all'); });
 $('retryLink').addEventListener('click', () => window.tmOne.retryLink());
+$('update').addEventListener('click', () => window.tmOne.openUpdate());
 
 window.tmOne.onStatus(render);
 window.tmOne.status().then(render);

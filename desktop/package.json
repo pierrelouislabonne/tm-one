@@ -1,15 +1,16 @@
 {
   "name": "tm-one-desktop",
   "productName": "TM-ONE",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "TM-ONE menu bar app: runs the local hub, drives the cube, connects Claude Code and Codex in one click.",
   "license": "MIT",
   "private": true,
+  "repository": "github:pierrelouislabonne/tm-one",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
     "icon": "node build/icon.js",
-    "dist": "electron-builder --mac"
+    "dist": "electron-builder --mac --publish never"
   },
   "dependencies": {
     "serialport": "^13.0.0"

@@ -1,8 +1,9 @@
 'use strict';
 /**
  * Removes TM-ONE's files from this computer (installer.js removes the hooks): its folder,
- * ~/.tm-one, and the desktop app's own folder. Firmware backups (~/.tm-one/backups) are kept:
- * they are the only way back to what the board held before TM-ONE.
+ * ~/.tm-one, and the desktop app's own folders (its data, and its log on macOS). Firmware
+ * backups (~/.tm-one/backups) are kept: they are the only way back to what the board held
+ * before TM-ONE.
  *
  * Dependency-free, like the rest of hooks/: it also runs from the copy in ~/.tm-one/app.
  */
@@ -46,12 +47,18 @@ function moveTo(from, dir, name) {
   try { fs.renameSync(from, to); return to; } catch { return null; }
 }
 
-/** The desktop app's own folder (setup progress, preferences), where Electron puts it. */
-function appDataDir({ home = os.homedir(), env = process.env, platform = process.platform } = {}) {
-  let base = env.XDG_CONFIG_HOME || path.join(home, '.config');
-  if (platform === 'darwin') base = path.join(home, 'Library', 'Application Support');
-  if (platform === 'win32') base = env.APPDATA || path.join(home, 'AppData', 'Roaming');
-  return path.join(base, APP_NAME);
+/**
+ * The desktop app's own folders, where Electron puts them: its data (setup progress, preferences)
+ * and, on macOS, its log (elsewhere the log lives inside the data folder).
+ */
+function appDirs({ home = os.homedir(), env = process.env, platform = process.platform } = {}) {
+  if (platform === 'darwin') {
+    return [path.join(home, 'Library', 'Application Support', APP_NAME), path.join(home, 'Library', 'Logs', APP_NAME)];
+  }
+  const base = platform === 'win32'
+    ? env.APPDATA || path.join(home, 'AppData', 'Roaming')
+    : env.XDG_CONFIG_HOME || path.join(home, '.config');
+  return [path.join(base, APP_NAME)];
 }
 
-module.exports = { hasData, removeData, appDataDir, DATA_ENTRIES };
+module.exports = { hasData, removeData, appDirs, DATA_ENTRIES };
