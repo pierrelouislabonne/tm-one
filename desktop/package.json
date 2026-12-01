@@ -1,7 +1,7 @@
 {
   "name": "tm-one-desktop",
   "productName": "TM-ONE",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "TM-ONE menu bar app: runs the local hub, drives the cube, connects Claude Code and Codex in one click.",
   "license": "MIT",
   "private": true,
