@@ -215,6 +215,10 @@ test('link: the lines sent to the cube', () => {
   assert.equal(link.showLine({ bands: ['thinking', 'done', 'waiting', 'thinking', 'done'] }), 'show thinking done waiting thinking\n', 'at most 4 bands');
   assert.equal(link.showLine({ bands: ['bogus'] }), 'show idle\n');
   assert.equal(link.showLine(null), 'show idle\n');
+  assert.equal(link.ledLine({ bands: ['done', 'thinking'], global: 'thinking' }), 'led thinking\n', 'the state the hub picked, not a band');
+  assert.equal(link.ledLine({ bands: ['done'], global: 'bogus' }), 'led idle\n');
+  assert.equal(link.ledLine(null), 'led idle\n');
+  assert.equal(link.displayLines({ bands: ['done', 'waiting'], global: 'waiting' }), 'show done waiting\nled waiting\n');
   assert.equal(link.soundLine('chime'), 'sound chime\n');
   assert.equal(link.soundLine('ding'), 'sound ding\n');
   assert.equal(link.soundLine('boom'), null);
@@ -242,23 +246,23 @@ test('link: says hello, then sends the display, its changes and the sounds', asy
   const port = fakePort();
   const states = [];
   const l = new link.Link({ open: async (p) => { port.path = p; return port; }, onStatus: (s) => states.push(s.state), keepalive: 30 });
-  l.show({ bands: ['thinking'] });
+  l.show({ bands: ['done', 'thinking'], global: 'thinking' });
   await l.attach('/dev/tty.usbmodem2101');
   await wait(10);
   assert.equal(l.status.version, '0.1.0');
   assert.deepEqual(states, ['connecting', 'ready']);
-  assert.deepEqual(port.written, ['hello\n', 'show thinking\n']);
+  assert.deepEqual(port.written, ['hello\n', 'show done thinking\nled thinking\n']);
 
-  l.show({ bands: ['thinking'] });  // unchanged: nothing sent
-  l.show({ bands: ['waiting'] });
+  l.show({ bands: ['done', 'thinking'], global: 'thinking' });  // unchanged: nothing sent
+  l.show({ bands: ['done', 'waiting'], global: 'waiting' });
   l.sound('chime');
-  assert.deepEqual(port.written.slice(2), ['show waiting\n', 'sound chime\n']);
+  assert.deepEqual(port.written.slice(2), ['show done waiting\nled waiting\n', 'sound chime\n']);
 
   await wait(80);  // keepalive
-  assert.ok(port.written.filter((w) => w === 'show waiting\n').length >= 2);
+  assert.ok(port.written.filter((w) => w === 'show done waiting\nled waiting\n').length >= 2);
 
   await l.close();
-  assert.equal(port.written.at(-1), 'show idle\n');
+  assert.equal(port.written.at(-1), 'show idle\nled idle\n');
   assert.equal(port.closed, true);
   assert.equal(l.status.state, 'off');
 });
@@ -292,27 +296,27 @@ test('link: a busy port, then an unplugged cube', async () => {
 test('link: the setup lights the cube on its own, then gives it back to the agents', async () => {
   const port = fakePort();
   const l = new link.Link({ open: async () => port, keepalive: 30 });
-  l.show({ bands: ['thinking'] });
-  l.preview(['done']);  // before the cube answers: kept until it does
+  l.show({ bands: ['thinking'], global: 'thinking' });
+  l.preview('done');  // before the cube answers: kept until it does
   await l.attach('/dev/cu.usbmodem1');
   await wait(10);
-  assert.deepEqual(port.written, ['hello\n', 'show done\n']);
+  assert.deepEqual(port.written, ['hello\n', 'show done\nled done\n']);
 
-  l.show({ bands: ['waiting'] });  // the agents move on: not shown over the preview
-  l.preview(['done']);  // unchanged: nothing sent
+  l.show({ bands: ['waiting'], global: 'waiting' });  // the agents move on: not shown over the preview
+  l.preview('done');  // unchanged: nothing sent
   assert.equal(port.written.length, 2);
   await wait(50);  // the keepalive repeats the preview
   assert.ok(port.written.length > 2);
-  assert.ok(port.written.slice(2).every((w) => w === 'show done\n'));
+  assert.ok(port.written.slice(2).every((w) => w === 'show done\nled done\n'));
 
   l.preview(null);
-  assert.equal(port.written.at(-1), 'show waiting\n');
-  l.preview(['waiting']);  // same line as the display, still sent: the preview takes over again
-  assert.equal(port.written.at(-1), 'show waiting\n');
+  assert.equal(port.written.at(-1), 'show waiting\nled waiting\n');
+  l.preview('waiting');  // same lines as the display, still sent: the preview takes over again
+  assert.equal(port.written.at(-1), 'show waiting\nled waiting\n');
 
   await l.close();
-  assert.equal(port.written.at(-1), 'show idle\n');
-  assert.equal(l.line(), 'show idle\n', 'no preview left after quitting');
+  assert.equal(port.written.at(-1), 'show idle\nled idle\n');
+  assert.equal(l.line(), 'show idle\nled idle\n', 'no preview left after quitting');
 });
 
 // ------------------------------------------------------------------ setup

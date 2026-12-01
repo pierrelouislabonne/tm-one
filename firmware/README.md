@@ -2,12 +2,12 @@
 
 Target: **Seeed XIAO ESP32-S3** + **WS2812 8×8** matrix + optional passive piezo buzzer.
 
-## USB mode (v0.1, this folder)
+## USB mode (v0.2, this folder)
 
 The cube plugs into the computer. The desktop app (`../desktop/`) sends it the display over USB serial, following the "USB serial" section of `../PROTOCOL.md`.
 
 - **Matrix**: breathing blue, blinking amber, solid green, with the same rhythm as the cube in the desktop app. In bands mode, the 8 columns are shared between the agents (2 columns each with 4 agents). Brightness capped at about 10 % (USB 500 mA).
-- **Board LED** (orange, GPIO21): mirrors the most urgent state, even with no matrix wired.
+- **Board LED** (orange, GPIO21): the most urgent state, as the app picks it (`led` line), even with no matrix wired. The cube applies no priority order of its own.
 - **Buzzer**: chime on `waiting`, ding on `done`. Off by default (`BUZZER_PIN = -1`).
 - **Safety**: with no message for 30 s, the cube turns off.
 
@@ -22,7 +22,7 @@ sh firmware/flash.sh --pin D3     # another pin
 
 The first run downloads `arduino-cli` to `~/.tm-one/tools`, then the ESP32 support for Arduino and the Adafruit NeoPixel library (about 7 GB once installed). Before writing, it saves the board's whole flash to `~/.tm-one/backups/`, and prints the command that puts it back. macOS and Linux.
 
-At power-up, the matrix flashes dim white for 0.2 s. Open the TM-ONE app again: the window shows **Cube connected · firmware 0.1.0**.
+At power-up, the matrix flashes dim white for 0.2 s. Open the TM-ONE app again: the window shows **Cube connected · firmware 0.2.0**.
 
 ### Settings (top of `tm-one/tm-one.ino`)
 
@@ -56,7 +56,7 @@ XIAO GND ─────────▶ matrix −      1000 µF capacitor betwe
 
 ## Wi-Fi mode (to do)
 
-So the cube can sit away from the computer. The desktop app keeps the hub and the state logic: it sends the cube the same lines as over USB (`show`, `sound`, see `../PROTOCOL.md`), over the local network instead. The agents' events never reach the cube.
+So the cube can sit away from the computer. The desktop app keeps the hub and the state logic: it sends the cube the same lines as over USB (`show`, `led`, `sound`, see `../PROTOCOL.md`), over the local network instead. The agents' events never reach the cube.
 
 1. **Wi-Fi**: credentials received over USB on first plug-in, then stored.
 2. **mDNS**: the cube announces itself as `tm-one.local`, and the app finds it.

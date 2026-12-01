@@ -234,7 +234,7 @@ function setupActions() {
     return status.setup;
   });
   ipcMain.handle('preview', (_e, state, sound) => {
-    previewed = STATES.includes(state) ? [state] : null;
+    previewed = STATES.includes(state) ? state : null;
     if (win && win.isVisible()) link.preview(previewed);
     if (sound && previewed && SOUNDS[state]) link.sound(SOUNDS[state]);
   });

@@ -2,7 +2,7 @@
 /**
  * Talks to the cube over USB serial (PROTOCOL.md, "USB serial"). One text line per message.
  *
- *   app → cube   hello | show <state> [<state>…] | sound chime|ding
+ *   app → cube   hello | show <state> [<state>…] | led <state> | sound chime|ding
  *   cube → app   tm-one <protocol> <version>   (answer to hello)
  *
  * The answer to hello tells a TM-ONE apart from any other ESP32 board: without it, the port
@@ -13,10 +13,20 @@
 const STATES = ['idle', 'thinking', 'waiting', 'done'];
 const MAX_BANDS = 4;
 
-/** The line that puts a display (GET /api/state) on the cube. */
+/** The line that puts a display (GET /api/state) on the cube's matrix. */
 function showLine(display) {
   const bands = ((display && display.bands) || []).filter((s) => STATES.includes(s)).slice(0, MAX_BANDS);
   return `show ${(bands.length ? bands : ['idle']).join(' ')}\n`;
+}
+
+/** The line for the board's own LED, which shows one state: the one the hub picked. */
+function ledLine(display) {
+  return `led ${display && STATES.includes(display.global) ? display.global : 'idle'}\n`;
+}
+
+/** Everything the cube shows for a display, in one write: the matrix, then the LED. */
+function displayLines(display) {
+  return showLine(display) + ledLine(display);
 }
 
 function soundLine(sound) {
@@ -55,7 +65,7 @@ class Link {
     this.path = null;
     this.attempt = null;
     this.timers = [];
-    this.last = showLine(null);
+    this.last = displayLines(null);
     this.override = null;
     this.status = { state: 'off' };
   }
@@ -110,15 +120,15 @@ class Link {
   }
 
   show(display) {
-    const line = showLine(display);
+    const line = displayLines(display);
     const changed = line !== this.last;
     this.last = line;
     if (this.ready && changed && !this.override) this.write(line);
   }
 
-  /** Shows these bands instead of the display, until preview(null). Kept until the cube answers. */
-  preview(bands) {
-    const line = bands ? showLine({ bands }) : null;
+  /** Shows this state instead of the display, until preview(null). Kept until the cube answers. */
+  preview(state) {
+    const line = STATES.includes(state) ? displayLines({ bands: [state], global: state }) : null;
     if (line === this.override) return;
     this.override = line;
     if (this.ready) this.write(this.line());
@@ -140,11 +150,11 @@ class Link {
       // Stop the keepalive first: it must not resend the last state after the goodbye.
       for (const t of this.timers) clearTimeout(t);
       this.timers = [];
-      this.last = showLine(null);
+      this.last = displayLines(null);
       this.override = null;
       const done = () => { this.detach(); resolve(); };
       const timer = setTimeout(done, 500);
-      port.write('show idle\n', () => {
+      port.write(this.last, () => {
         const finish = () => { clearTimeout(timer); done(); };
         if (typeof port.drain === 'function') port.drain(finish); else finish();
       });
@@ -183,4 +193,4 @@ class Link {
   }
 }
 
-module.exports = { Link, showLine, soundLine, parseHello, devicePath };
+module.exports = { Link, showLine, ledLine, displayLines, soundLine, parseHello, devicePath };

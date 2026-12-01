@@ -1,5 +1,5 @@
 /*
- * TM-ONE firmware, USB mode (v0.1).
+ * TM-ONE firmware, USB mode (v0.2).
  *
  * Board: Seeed XIAO ESP32-S3. Receives the display over USB serial from the desktop app
  * (PROTOCOL.md, "USB serial") and shows it on an 8×8 WS2812 matrix, on the board's own LED,
@@ -7,7 +7,9 @@
  *
  *   App → cube   hello                      → the cube answers "tm-one 1 <version>"
  *                show <state> [<state>…]    1 to 4 bands: idle | thinking | waiting | done
+ *                led <state>                the board's own LED: the state the app picked
  *                sound chime | sound ding
+ *   The app makes every choice: the cube applies no priority order of its own.
  *   With no message for 30 s (app closed, computer asleep), the cube goes dark.
  *
  * Flash: sh firmware/flash.sh [--pin D0]
@@ -33,11 +35,11 @@ const bool STATUS_LED_ACTIVE_LOW = true;
 
 // ------------------------------------------------------------------ protocol
 const int PROTOCOL = 1;
-const char *VERSION = "0.1.0";
+const char *VERSION = "0.2.0";
 const uint32_t STALE_MS = 30000;
 const uint8_t MAX_BANDS = 4;
 
-enum State : uint8_t { IDLE, DONE, THINKING, WAITING };  // in priority order
+enum State : uint8_t { IDLE, DONE, THINKING, WAITING };
 const char *NAMES[] = { "idle", "done", "thinking", "waiting" };
 const uint8_t RGB[][3] = { { 0, 0, 0 }, { 0, 220, 70 }, { 40, 60, 255 }, { 255, 90, 0 } };
 
@@ -45,6 +47,7 @@ Adafruit_NeoPixel matrix(MATRIX_W * MATRIX_H, MATRIX_PIN, NEO_GRB + NEO_KHZ800);
 
 State bands[MAX_BANDS] = { IDLE };
 uint8_t bandCount = 1;
+State led = IDLE;  // the board's own LED ("led" line)
 uint32_t lastMessage = 0;
 
 // Wiring test ("test" line): lights 1 LED through D0, 2 through D1 … 11 through D10, 3 s each,
@@ -101,10 +104,7 @@ void render(uint32_t now) {
     for (uint8_t y = 0; y < MATRIX_H; y++) matrix.setPixelColor(pixel(x, y), c);
   }
   matrix.show();
-
-  State global = IDLE;
-  for (uint8_t i = 0; i < bandCount; i++) if (bands[i] > global) global = bands[i];
-  statusLed(level(global, now));
+  statusLed(level(led, now));
 }
 
 void statusLed(float k) {
@@ -165,6 +165,14 @@ void handle(char *line) {
     if (!n) return;
     memcpy(bands, next, sizeof(next));
     bandCount = n;
+    led = next[0];  // until the "led" line that follows: right with a single band, for apps that never send it
+    lastMessage = millis();
+    return;
+  }
+  if (!strncmp(line, "led ", 4)) {
+    int s = stateFromName(line + 4);
+    if (s < 0) return;
+    led = (State)s;
     lastMessage = millis();
     return;
   }
@@ -212,7 +220,7 @@ void loop() {
   uint32_t now = millis();
   readSerial();
   if (lastMessage && now - lastMessage > STALE_MS) {
-    bands[0] = IDLE; bandCount = 1; lastMessage = 0;
+    bands[0] = IDLE; bandCount = 1; led = IDLE; lastMessage = 0;
   }
   updateSound(now);
   if (now - lastFrame >= 20) {  // 50 frames per second
