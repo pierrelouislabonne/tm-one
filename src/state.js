@@ -8,7 +8,8 @@
  */
 
 const STATES = ['idle', 'thinking', 'done', 'waiting'];
-const PRIORITY = { idle: 0, thinking: 1, done: 2, waiting: 3 };
+// An agent at work (or waiting for the user) always wins over one that has finished.
+const PRIORITY = { idle: 0, done: 1, thinking: 2, waiting: 3 };
 
 // Claude Code and Codex events → state. `null` = ignored, 'end' = session over.
 const WAITING_NOTIFICATIONS = new Set(['permission_prompt', 'elicitation_dialog', 'elicitation_url_dialog', 'agent_needs_input']);

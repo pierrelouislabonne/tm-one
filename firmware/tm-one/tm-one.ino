@@ -37,9 +37,9 @@ const char *VERSION = "0.1.0";
 const uint32_t STALE_MS = 30000;
 const uint8_t MAX_BANDS = 4;
 
-enum State : uint8_t { IDLE, THINKING, DONE, WAITING };  // in priority order
-const char *NAMES[] = { "idle", "thinking", "done", "waiting" };
-const uint8_t RGB[][3] = { { 0, 0, 0 }, { 40, 60, 255 }, { 0, 220, 70 }, { 255, 90, 0 } };
+enum State : uint8_t { IDLE, DONE, THINKING, WAITING };  // in priority order
+const char *NAMES[] = { "idle", "done", "thinking", "waiting" };
+const uint8_t RGB[][3] = { { 0, 0, 0 }, { 0, 220, 70 }, { 40, 60, 255 }, { 255, 90, 0 } };
 
 Adafruit_NeoPixel matrix(MATRIX_W * MATRIX_H, MATRIX_PIN, NEO_GRB + NEO_KHZ800);
 

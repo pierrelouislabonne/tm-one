@@ -29,13 +29,16 @@ test('a full turn: thinking → waiting → thinking → done', () => {
   assert.equal(t.hook(ev('SessionEnd')).sessions.length, 0);
 });
 
-test('multiple agents: priority goes to the one waiting', () => {
+test('multiple agents: waiting › thinking › done', () => {
   const t = new TmOne();
-  t.hook(ev('UserPromptSubmit', 'a'));
   t.hook(ev('Stop', 'b'));
   assert.equal(t.display().global, 'done');
+  t.hook(ev('UserPromptSubmit', 'a'));
+  assert.equal(t.display().global, 'thinking', 'an agent at work wins over a finished one');
   t.hook(ev('PermissionRequest', 'c'));
   assert.equal(t.display().global, 'waiting');
+  t.hook(ev('Stop', 'c'));
+  assert.equal(t.display().global, 'thinking', 'still one at work');
   t.signal({ agent: 'codex', session: 'z', state: 'thinking' });
   assert.equal(t.display().sessions.length, 4);
 });
@@ -47,9 +50,7 @@ test('bands mode: one band per active agent, at most 4, most urgent kept', () =>
   assert.deepEqual(t.display().bands, ['thinking', 'done']);
   for (const s of ['c', 'd', 'e']) t.hook(ev('UserPromptSubmit', s));
   t.hook(ev('PermissionRequest', 'e'));
-  const b = t.display().bands;
-  assert.equal(b.length, 4);
-  assert.ok(b.includes('waiting') && b.includes('done'));
+  assert.deepEqual(t.display().bands, ['thinking', 'thinking', 'thinking', 'waiting'], 'the finished one gives way');
   const empty = new TmOne({ mode: 'bands' });
   assert.deepEqual(empty.display().bands, ['idle']);
 });

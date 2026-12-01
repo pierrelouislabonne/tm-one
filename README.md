@@ -185,7 +185,7 @@ Quit the app first: both use port 4747. The settings are the same file, `~/.tm-o
 
 Each session is tracked separately (key `agent:session`). Subagents are attached to their session and their end is ignored.
 
-- **Priority mode** (default): a single color, that of the most urgent state. The order is Waiting › Done › Thinking › Idle.
+- **Priority mode** (default): a single color, that of the most urgent state. The order is Waiting › Thinking › Done › Idle: as long as an agent is working or needs you, a finished one doesn't hide it.
 - **Bands mode**: one vertical band per active agent, up to 4, left to right in order of arrival. Beyond 4, the most urgent ones are kept.
 - **Choosing which agents are tracked**: in the desktop app, check or uncheck a session, or click "Always ignore this project". Ignored projects are saved in the settings.
 - **Timeouts**: "Thinking" with no news for 20 min goes idle. "Done" turns off after 10 min. Unhandled "Waiting" turns off after 30 min. A session silent for 1 h is removed.

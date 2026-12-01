@@ -11,7 +11,7 @@ The local hub (`hub/server.js`) runs inside the desktop app, on `localhost:4747`
 | `waiting` | blinking amber + chime | an agent needs the user |
 | `done` | solid green + ding | an agent has finished |
 
-Priority, highest first: `waiting` › `done` › `thinking` › `idle`. The pseudo-state `end` removes a session.
+Priority, highest first: `waiting` › `thinking` › `done` › `idle`. The pseudo-state `end` removes a session.
 
 ## Inputs
 
