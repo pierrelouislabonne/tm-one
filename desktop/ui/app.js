@@ -111,8 +111,21 @@ function ago(ms) {
   return m < 60 ? `${m} min` : `${Math.round(m / 60)} h`;
 }
 
+// Where a Claude Code session runs: its CLAUDE_CODE_ENTRYPOINT. Other values are shown as they are.
+const ORIGINS = {
+  cli: 'Terminal',
+  'claude-vscode': 'VS Code',
+  'claude-desktop': 'Claude app',
+  'claude-desktop-3p': 'Claude app',
+  'local-agent': 'Claude app · Cowork',
+  'sdk-ts': 'Agent SDK',
+  'sdk-py': 'Agent SDK',
+  'sdk-cli': 'Agent SDK',
+};
+
 function sessionRow(s) {
   const id = s.key.split(':').slice(1).join(':').slice(0, 6);
+  const origin = s.origin && el('div', { className: 'origin', textContent: ORIGINS[s.origin] || s.origin, title: s.origin });
   const rule = s.cwd && el('button', {
     type: 'button', className: 'link',
     textContent: s.tracked ? 'Always ignore this project' : 'Track this project',
@@ -121,7 +134,9 @@ function sessionRow(s) {
   return el('tr', { className: s.tracked ? '' : 'ignored' },
     el('td', {}, el('input', { type: 'checkbox', checked: s.tracked, dataset: { key: s.key }, 'aria-label': `Track ${s.project || s.key}` })),
     el('td', { title: s.cwd || '', textContent: s.project || '—' }),
-    el('td', { className: 'mono small' }, s.agent, el('span', { className: 'muted', textContent: ` · ${id}` })),
+    el('td', { className: 'small' },
+      el('div', { className: 'mono' }, s.agent, el('span', { className: 'muted', textContent: ` · ${id}` })),
+      origin || null),
     el('td', {}, el('span', { className: `badge b-${s.state}`, textContent: LABELS[s.state] })),
     el('td', { className: 'mono small', textContent: ago(s.since), dataset: { since: String(s.since) } }),
     el('td', {}, rule || null));

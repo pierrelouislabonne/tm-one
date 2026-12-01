@@ -94,3 +94,17 @@ test('sounds: chime when an agent starts waiting, ding when it finishes', () => 
   t.hook(ev('Stop'));
   assert.deepEqual(sounds, [null, 'chime', null, 'ding']);
 });
+
+test('origin: kept from the event that carries it, empty when unknown', () => {
+  const t = new TmOne();
+  t.hook(ev('UserPromptSubmit', 'old'));
+  assert.equal(t.display().sessions[0].origin, '', 'a session the hub did not see start');
+  t.hook(ev('SessionStart', 'v', { entrypoint: 'claude-vscode' }));
+  t.hook(ev('Notification', 'v', { notification_type: 'idle_prompt' }));
+  t.hook(ev('Stop', 'v'));
+  const v = t.display().sessions.find((s) => s.key === 'claude:v');
+  assert.equal(v.origin, 'claude-vscode');
+  assert.equal(v.state, 'done');
+  t.hook(ev('SessionStart', 'n', { entrypoint: 42 }));
+  assert.equal(t.display().sessions.find((s) => s.key === 'claude:n').origin, '', 'only a string');
+});

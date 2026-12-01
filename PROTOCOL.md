@@ -18,6 +18,8 @@ Priority, highest first: `waiting` › `thinking` › `done` › `idle`. The pse
 ### `POST /hook?agent=claude`
 Body: the JSON of a Claude Code or Codex hook. Claude Code sends it whole (HTTP hook), Codex through `hooks/relay.js` (`?agent=codex`), which keeps only the fields used: `hook_event_name`, `session_id`, `cwd`, `notification_type` (for `Notification`) and `agent_id` (present inside a subagent).
 
+Claude Code's `SessionStart` also goes through the relay, which adds `entrypoint`: the `CLAUDE_CODE_ENTRYPOINT` the session runs with (`cli` in a terminal, `claude-vscode`, `claude-desktop` in the Claude app, `local-agent` for Cowork, `sdk-ts`…). The session keeps it for its later events, and shows it as `origin`.
+
 Response: **always `200` with an empty body**, sent immediately. Claude Code treats an empty body as success and never blocks. Invalid JSON is ignored.
 
 | `hook_event_name` | State |
@@ -52,13 +54,14 @@ Response: `200` with the current display as JSON, or `400` if the state is unkno
   "global": "waiting",
   "bands": ["waiting"],
   "sessions": [
-    { "key": "claude:9f3a21c0", "agent": "claude", "project": "feedae", "cwd": "/Users/…/feedae",
+    { "key": "claude:9f3a21c0", "agent": "claude", "origin": "claude-desktop", "project": "feedae", "cwd": "/Users/…/feedae",
       "state": "thinking", "since": 1764443625000, "tracked": true, "source": "PreToolUse" }
   ],
   "timestamp": 1764443630000
 }
 ```
 - `global`: the highest-priority state among tracked sessions.
+- `origin`: where the session runs, from `entrypoint` (empty when unknown: Codex, a generic signal, or a session the hub didn't see start).
 - `bands`: in `priority` mode, `[global]`. In `bands` mode, one state per active tracked session, at most 4, in order of arrival. Equals `["idle"]` when no session is active.
 
 ### `GET /api/stream` (Server-Sent Events)

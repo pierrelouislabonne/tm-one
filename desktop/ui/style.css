@@ -89,10 +89,11 @@ td { padding: 10px; border-bottom: 1px solid var(--line); vertical-align: middle
 tr:last-child td { border-bottom: 0; }
 td.small { font-size: 13px; }
 .muted { color: var(--off); }
+.origin { margin-top: 2px; font-size: 12px; color: var(--ink2); }
 .badge { display: inline-flex; align-items: center; gap: 8px; }
 .badge::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--off); }
 .b-thinking::before { background: #5B6CFF; } .b-waiting::before { background: #FF7A1A; } .b-done::before { background: #2FD27A; }
-.ignored td { color: var(--off); }
+.ignored td, .ignored .origin { color: var(--off); }
 .empty { padding: 18px 10px; color: var(--ink2); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 

@@ -16,13 +16,17 @@
  *     to the agent's context.
  *   - Always exit code 0: a missing cube must never get in the agent's way.
  *
- * Environment variable:
- *   TMONE_URL   the hub's address, for development (default http://localhost:4747)
+ * Environment variables:
+ *   TMONE_URL                the hub's address, for development (default http://localhost:4747)
+ *   CLAUDE_CODE_ENTRYPOINT   set by Claude Code: where the session runs (cli, claude-vscode,
+ *                            claude-desktop…). Sent along as `entrypoint`, for Claude Code only:
+ *                            a Codex started from a Claude Code session inherits it too.
  */
 const config = require('../src/config');
 
 const FIELDS = ['hook_event_name', 'session_id', 'cwd', 'notification_type', 'agent_id'];
 const SEND_TIMEOUT = 1500;
+const MAX_ENTRYPOINT = 40;
 
 function readStdin() {
   return new Promise((resolve) => {
@@ -61,6 +65,7 @@ async function send(base, agent, ev) {
 async function relay({ body, agent = 'other', env = process.env } = {}) {
   const ev = pick(body);
   if (!ev) return 'invalid';
+  if (agent === 'claude' && env.CLAUDE_CODE_ENTRYPOINT) ev.entrypoint = String(env.CLAUDE_CODE_ENTRYPOINT).slice(0, MAX_ENTRYPOINT);
   const base = (env.TMONE_URL || config.BASE).replace(/\/+$/, '');
   return (await send(base, agent, ev)) ? 'sent' : 'absent';
 }

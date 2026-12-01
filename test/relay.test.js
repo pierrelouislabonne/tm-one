@@ -62,3 +62,14 @@ test('relay: hooks written by an earlier version (--start) still work', async ()
   assert.equal(r.code, 0);
   assert.equal(hub.tmOne.sessions.get('claude:old1').state, 'idle');
 });
+
+test('relay: tells where a Claude Code session runs (CLAUDE_CODE_ENTRYPOINT), and only for Claude Code', async () => {
+  await run(['--agent', 'claude'], { hook_event_name: 'SessionStart', session_id: 'app1', cwd: '/tmp/a' }, { TMONE_URL: BASE, CLAUDE_CODE_ENTRYPOINT: 'claude-desktop' });
+  assert.equal(hub.tmOne.display().sessions.find((x) => x.key === 'claude:app1').origin, 'claude-desktop');
+  // The later events come straight from Claude Code (HTTP hooks), without it: the session keeps it.
+  hub.tmOne.hook({ hook_event_name: 'UserPromptSubmit', session_id: 'app1', cwd: '/tmp/a' }, 'claude');
+  assert.equal(hub.tmOne.display().sessions.find((x) => x.key === 'claude:app1').origin, 'claude-desktop');
+  // A Codex started from a Claude Code session inherits the variable: not its own.
+  await run(['--agent', 'codex'], { hook_event_name: 'SessionStart', session_id: 'cx2', cwd: '/tmp/c' }, { TMONE_URL: BASE, CLAUDE_CODE_ENTRYPOINT: 'cli' });
+  assert.equal(hub.tmOne.display().sessions.find((x) => x.key === 'codex:cx2').origin, '');
+});

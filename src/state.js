@@ -70,40 +70,45 @@ class TmOne {
   }
 
   // ------------------------------------------------------------ inputs
-  /** Raw event from a Claude Code or Codex hook (its JSON). */
+  /**
+   * Raw event from a Claude Code or Codex hook (its JSON). `entrypoint`, added by the relay at
+   * SessionStart, tells where a Claude Code session runs; the session keeps it for later events.
+   */
   hook(ev, agent = 'claude', now = Date.now()) {
     if (!ev || typeof ev !== 'object' || !ev.session_id) return null;
     const state = stateFromHook(ev);
+    const origin = typeof ev.entrypoint === 'string' ? ev.entrypoint.slice(0, 40) : '';
     if (state === null) {
-      this._touch(agent, ev.session_id, ev.cwd, now);
+      this._touch(agent, ev.session_id, ev.cwd, now, origin);
       return null;
     }
-    return this.signal({ agent, session: ev.session_id, state, cwd: ev.cwd, source: ev.hook_event_name }, now);
+    return this.signal({ agent, session: ev.session_id, state, cwd: ev.cwd, source: ev.hook_event_name, origin }, now);
   }
 
-  /** Generic signal: { agent, session, state: idle|thinking|waiting|done|end, cwd } */
-  signal({ agent = 'other', session = 'default', state, cwd = '', source = '' }, now = Date.now()) {
+  /** Generic signal: { agent, session, state: idle|thinking|waiting|done|end, cwd, origin } */
+  signal({ agent = 'other', session = 'default', state, cwd = '', source = '', origin = '' }, now = Date.now()) {
     if (state !== 'end' && !STATES.includes(state)) return null;
     const key = `${agent}:${session}`;
     const before = this.display(now);
     if (state === 'end') {
       this.sessions.delete(key);
     } else {
-      const s = this._touch(agent, session, cwd, now);
+      const s = this._touch(agent, session, cwd, now, origin);
       if (s.state !== state) { s.state = state; s.since = now; }
       s.source = source;
     }
     return this._notify(before, now);
   }
 
-  _touch(agent, session, cwd, now) {
+  _touch(agent, session, cwd, now, origin = '') {
     const key = `${agent}:${session}`;
     let s = this.sessions.get(key);
     if (!s) {
-      s = { key, agent, session, cwd: cwd || '', project: projectName(cwd), state: 'idle', since: now, updated: now, rank: this.order++ };
+      s = { key, agent, session, cwd: cwd || '', project: projectName(cwd), origin: '', state: 'idle', since: now, updated: now, rank: this.order++ };
       this.sessions.set(key, s);
     }
     if (cwd && cwd !== s.cwd) { s.cwd = cwd; s.project = projectName(cwd); }
+    if (origin) s.origin = origin;
     s.updated = now;
     return s;
   }
@@ -170,7 +175,7 @@ class TmOne {
       global,
       bands: this.mode === 'bands' ? (active.length ? active.map((s) => s.state) : ['idle']) : [global],
       sessions: list.map((s) => ({
-        key: s.key, agent: s.agent, project: s.project, cwd: s.cwd, state: s.state,
+        key: s.key, agent: s.agent, origin: s.origin, project: s.project, cwd: s.cwd, state: s.state,
         since: s.since, tracked: this.isTracked(s), source: s.source || '',
       })),
       timestamp: now,
@@ -181,7 +186,7 @@ class TmOne {
 
   _notify(before, now) {
     const after = this.display(now);
-    const signature = (d) => JSON.stringify([d.mode, d.global, d.bands, d.sessions.map((s) => [s.key, s.state, s.tracked, s.project])]);
+    const signature = (d) => JSON.stringify([d.mode, d.global, d.bands, d.sessions.map((s) => [s.key, s.state, s.tracked, s.project, s.origin])]);
     if (signature(before) === signature(after)) return after;
     // chime: a tracked session just entered "waiting"; short ding: entered "done"
     const statesBefore = new Map(before.sessions.map((s) => [s.key, s.state]));
