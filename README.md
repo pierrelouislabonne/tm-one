@@ -61,7 +61,7 @@ Hooks installed this way run the relay with your `node`. A packaged app on the s
 
 ## Uninstalling
 
-From the app: menu bar › **Uninstall TM-ONE…**. Or in a terminal:
+From the app: the window's **App** section › **Uninstall…**. Or in a terminal:
 
 ```bash
 node ~/.tm-one/app/hooks/installer.js uninstall    # or: npx github:<your-account>/tm-one uninstall
@@ -130,18 +130,18 @@ The **"Test without an agent"** panel in the desktop app does the same in one cl
 
 A menu bar app that runs the local hub and opens its window when the cube is plugged in. It is the only place where the cube is shown on the computer.
 
-- **First run**: the window opens on a four-step setup. **Cube**: plug it in; once the firmware answers, the app lights it solid green and asks whether it is lit (if not, it points at the board's LED and the wiring). **Agents**: connect Claude Code and Codex. **Try it**: open a new session and watch the lights get ticked off as a real agent works and finishes; **Show** lights each color on demand. **Settings**: sound, display mode, launch at login. Each step can be skipped. After a setup done without a cube, the cube step opens again on its own the first time a cube answers. Menu bar › **Set up TM-ONE…** runs it again. Progress is kept in `setup.json`, in the app's data folder.
+- **First run**: the window opens on a four-step setup. **Cube**: plug it in; once the firmware answers, the app lights it solid green and asks whether it is lit (if not, it points at the board's LED and the wiring). **Agents**: connect Claude Code and Codex. **Try it**: open a new session and watch the lights get ticked off as a real agent works and finishes; **Show** lights each color on demand. **Settings**: sound, display mode, launch at login. Each step can be skipped. After a setup done without a cube, the cube step opens again on its own the first time a cube answers. The window's **App** section › **Run setup again** runs it again. Progress is kept in `setup.json`, in the app's data folder.
 - **Local hub**: the app runs it on `localhost:4747`, and every hook talks to it. If another program holds the port (`npm start` from a clone, for instance), the app says so and tries again every 5 s. Its settings (display mode, ignored projects) are kept in `~/.tm-one/settings.local.json`.
 - **Log**: one line per event worth knowing when the cube doesn't light up: the hub, the board and its USB link, the agents' state changes, Connect. macOS: `~/Library/Logs/TM-ONE/tm-one.log` (Console.app shows it too), started afresh past 1 MB, the previous one kept as `tm-one.old.log`.
-- **Updates**: the packaged app checks the repository's latest GitHub release at launch, then every 6 h. A newer one shows a notification, a menu bar item and a button in the window, which download its `.dmg`: quit TM-ONE, drag the new one to Applications, open it. Menu bar › **Check for updates…** checks at once. Settings and connections are kept. See [Releasing](#releasing).
-- **Menu bar**: the icon takes the color of the cube's state. Closing the window keeps the app running there.
-- **Uninstall**: menu bar › **Uninstall TM-ONE…** removes TM-ONE from the computer ([Uninstalling](#uninstalling)), turns the cube off and quits. A packaged app then goes to the Trash.
+- **Updates**: the packaged app checks the repository's latest GitHub release at launch, then every 6 h. A newer one shows a notification, a menu bar item and a button in the window, which download its `.dmg`: quit TM-ONE, drag the new one to Applications, open it. The window's **App** section › **Check for updates** checks at once. Settings and connections are kept. See [Releasing](#releasing).
+- **Menu bar**: the icon takes the color of the cube's state. Its menu shows the cube and the sessions it follows (most urgent first), opens the window, and **Settings…** opens it on its **App** section: launch at login, updates, setup, uninstall. Closing the window keeps the app running there.
+- **Uninstall**: the window's **App** section › **Uninstall…** removes TM-ONE from the computer ([Uninstalling](#uninstalling)), turns the cube off and quits. A packaged app then goes to the Trash.
 - **Cube detection**: polls the serial ports every 2 s for an Espressif board (USB vendor id `0x303A`, which the XIAO ESP32-S3 uses). When one is plugged in, the window opens and a notification appears. Any ESP32 board matches for now. Once the firmware names itself "TM-ONE" in its USB descriptors, that board wins over the others.
 - **Sending to the real cube**: once the board answers `hello` (TM-ONE firmware, see [firmware/README.md](firmware/README.md)), the app sends it the display over USB serial at every change. A board without the firmware, or whose firmware speaks another protocol, is left alone: the app says whether to update itself or to flash the cube again. See "USB serial" in `PROTOCOL.md`.
 - **Agents on this computer**: Claude Code and Codex, whether they are installed, whether they are connected, and how many of their processes are running. **Connect** runs the same installer as `npx … install`, for that tool only.
 - **The cube on screen**: the window shows the cube live (same colors and rhythm as the real one), with the display mode, the finish, the sessions to track or ignore, and test buttons. **Sound** plays the chime on the computer, even while the window is hidden (off by default).
 
-**Launch at login** only works in the packaged app, where a first run turns it on (it can be unticked in the setup's Settings): the cube only lights up while the app runs. On its first run from Downloads or the disk image, the app offers to move itself to Applications. The app can't see AI chats that run in a browser.
+**Launch at login** only works in the packaged app, where a first run turns it on (it can be unticked in the setup's Settings, or in the window's **App** section): the cube only lights up while the app runs. On its first run from Downloads or the disk image, the app offers to move itself to Applications. The app can't see AI chats that run in a browser.
 
 Electron, `serialport` and `electron-builder` are only installed in `desktop/`. The rest of the repository has no dependencies.
 

@@ -67,7 +67,7 @@ function cubeStatus(s) {
     if (link.state === 'no-firmware') return ['warn', 'BOARD PLUGGED IN · NO TM-ONE FIRMWARE', 'The board did not answer. Flash it: sh firmware/flash.sh'];
     if (link.state === 'incompatible') {
       return link.update === 'app'
-        ? ['warn', `CUBE FIRMWARE ${link.version} · NEEDS A NEWER TM-ONE`, 'The cube speaks a newer protocol than this app. Update TM-ONE: menu bar › Check for updates…']
+        ? ['warn', `CUBE FIRMWARE ${link.version} · NEEDS A NEWER TM-ONE`, 'The cube speaks a newer protocol than this app. Update TM-ONE: Check for updates, at the bottom of this window.']
         : ['warn', `CUBE FIRMWARE ${link.version} TOO OLD`, 'The cube speaks an older protocol than this app. Flash it again: sh firmware/flash.sh'];
     }
     if (link.state === 'error') return ['warn', 'CUBE PLUGGED IN · PORT UNAVAILABLE', link.message || ''];
@@ -281,7 +281,7 @@ function plugView(s) {
     return {
       dot: 'warn', text: `${name} · firmware ${link.version} ${newer ? 'needs a newer TM-ONE' : 'too old'}`,
       help: newer
-        ? ['The cube speaks a newer protocol than this app.', 'Update TM-ONE (menu bar › Check for updates…), then try again.']
+        ? ['The cube speaks a newer protocol than this app.', 'Update TM-ONE (Not now, then Check for updates at the bottom of the window), then try again.']
         : [
           'The cube speaks an older protocol than this app.',
           el('span', {}, 'Quit TM-ONE from the menu bar, run ', el('code', { textContent: 'sh firmware/flash.sh' }), ' from the repository, then open TM-ONE again: the setup picks up here.'),
@@ -349,15 +349,19 @@ function renderTry(s) {
   $('tryNext').className = works ? 'button' : 'button secondary';
 }
 
-function renderFinish(s) {
+/** Launch at login, in the setup's last step and in the App section. */
+function renderLogin(s) {
   const login = s.login || { packaged: false, on: false };
-  $('login').checked = login.on;
-  $('login').disabled = !login.packaged;
-  $('loginHint').textContent = !login.packaged
+  const hint = !login.packaged
     ? 'Only in the packaged app (not with npm start).'
     : login.approval
       ? 'Allow TM-ONE in System Settings › General › Login Items.'
       : 'The cube only lights up while TM-ONE runs: this starts it when you sign in.';
+  for (const box of document.querySelectorAll('[data-login]')) {
+    box.checked = login.on;
+    box.disabled = !login.packaged;
+  }
+  for (const h of document.querySelectorAll('[data-login-hint]')) h.textContent = hint;
 }
 
 /** The setup's cube: the light the setup asks for, otherwise the agents, like the home one. */
@@ -374,7 +378,7 @@ function renderSetupCube(s) {
   $('setupDetail').textContent = preview && setup.step === 'plug' ? 'A test light, to check your cube.' : DETAILS[global];
 }
 
-const RENDER_STEP = { plug: renderPlug, agents: renderAgentsStep, try: renderTry, finish: renderFinish };
+const RENDER_STEP = { plug: renderPlug, agents: renderAgentsStep, try: renderTry, finish: renderLogin };
 
 function renderSetup() {
   const s = current;
@@ -399,6 +403,37 @@ function trackSeen(s) {
   for (const x of s.display.sessions) if (x.tracked && x.agent !== 'test') setup.seen.add(x.state);
 }
 
+// ---------------------------------------------------------------- the app: login, updates, setup, uninstall
+let updateCheck = null;  // the last Check for updates: { busy } | { latest } | { error }
+
+function renderUpdates(s) {
+  const packaged = Boolean(s.login && s.login.packaged);
+  const busy = Boolean(updateCheck && updateCheck.busy);
+  const hint = $('updateHint');
+  let text = `TM-ONE ${s.version}`;
+  let tone = '';
+  if (!packaged) text += ' · run from a clone: update it with git pull.';
+  else if (s.update) { text = `TM-ONE ${s.update.version} is available. You have ${s.version}.`; tone = 'ok'; }
+  else if (updateCheck && updateCheck.error) { text = `Could not check for updates: ${updateCheck.error}`; tone = 'error'; }
+  else if (updateCheck && updateCheck.latest) { text = `TM-ONE ${s.version} is the latest version.`; tone = 'ok'; }
+  hint.textContent = text;
+  hint.className = `hint ${tone}`;
+  const b = $('checkUpdates');
+  b.textContent = busy ? 'Checking…' : s.update ? `Download ${s.update.version}` : 'Check for updates';
+  b.className = s.update ? 'button' : 'button secondary';
+  b.disabled = !packaged || busy;
+}
+
+async function checkUpdates() {
+  if (!current) return;
+  if (current.update) { window.tmOne.openUpdate(); return; }
+  updateCheck = { busy: true };
+  renderUpdates(current);
+  const r = await window.tmOne.checkUpdates();
+  updateCheck = r.error ? { error: r.error } : r.update ? null : { latest: true };
+  render(await window.tmOne.status());
+}
+
 // ---------------------------------------------------------------- render
 function render(s) {
   if (!s) return;
@@ -406,6 +441,8 @@ function render(s) {
   renderCube(s);
   renderTools($('tools'), s.tools || [], s.running || {});
   renderDisplay(s.display, s.hub, s.hubError);
+  renderLogin(s);
+  renderUpdates(s);
   const pending = s.setup && s.setup.pending;
   if (!setup.open && pending) openSetup(pending);
   else if (setup.open && setup.only && pending !== 'cube') closeSetup();  // unplugged, or confirmed
@@ -524,10 +561,21 @@ $('setup').addEventListener('click', (e) => {
     default: break;
   }
 });
-$('login').addEventListener('change', (e) => window.tmOne.setLogin(e.target.checked));
+document.addEventListener('change', (e) => {
+  if ('login' in e.target.dataset) window.tmOne.setLogin(e.target.checked);
+});
+$('checkUpdates').addEventListener('click', checkUpdates);
+$('runSetup').addEventListener('click', () => openSetup('all'));
+$('uninstall').addEventListener('click', () => window.tmOne.uninstall());
 
 window.tmOne.onSound(play);
-window.tmOne.onOpenSetup(() => { if (setup.open) { setup.only = false; go('plug'); } else openSetup('all'); });
+// Menu bar › Settings…: the App section, unless a setup still has to be done (its last step has the settings).
+window.tmOne.onOpenSettings(() => {
+  if (setup.open && !(current && current.setup && current.setup.pending)) closeSetup();
+  if (setup.open) return;
+  $('appTitle').scrollIntoView({ block: 'start', behavior: 'smooth' });
+  $('appTitle').focus({ preventScroll: true });
+});
 $('retryLink').addEventListener('click', () => window.tmOne.retryLink());
 $('update').addEventListener('click', () => window.tmOne.openUpdate());
 

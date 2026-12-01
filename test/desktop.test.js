@@ -12,6 +12,7 @@ const usb = require('../desktop/lib/usb');
 const agents = require('../desktop/lib/agents');
 const hub = require('../desktop/lib/hub');
 const icon = require('../desktop/lib/icon');
+const menu = require('../desktop/lib/menu');
 const link = require('../desktop/lib/link');
 const setup = require('../desktop/lib/setup');
 const journal = require('../desktop/lib/log');
@@ -207,6 +208,93 @@ test('icon: a 36 px PNG per state, filled in colour or outlined when idle', () =
   assert.equal(alphaAt(icon.cubePng('idle'), 18, 18), 0, 'outline only');
   assert.equal(icon.isTemplate('idle'), true);
   assert.equal(icon.isTemplate('done'), false);
+});
+
+test('icon: a 32 px status dot, round and centred', () => {
+  const png = icon.dotPng('ok');
+  assert.equal(png.readUInt32BE(16), 32);
+  assert.equal(alphaAt(png, 16, 16), 255, 'filled in the middle');
+  assert.equal(alphaAt(png, 2, 16), 0, 'transparent on the side');
+  assert.equal(alphaAt(png, 4, 4), 0, 'round, not square');
+});
+
+// ------------------------------------------------------------------ menu bar menu
+const MAC = { headers: true, sublabels: true, symbols: true };
+const menuStatus = (patch = {}) => ({
+  cube: { path: '/dev/tty.usbmodem1', name: 'usbmodem1' },
+  link: { state: 'ready', version: '0.1.0' },
+  hub: true,
+  hubError: null,
+  display: { global: 'idle', sessions: [] },
+  tools: [{ id: 'claude', hooks: true }],
+  setup: { done: true, cube: true, pending: null },
+  login: { packaged: true, on: true },
+  update: null,
+  ...patch,
+});
+const labels = (items) => items.map((i) => (i.type === 'separator' ? '—' : i.label));
+const find = (items, label) => items.find((i) => i.label === label);
+
+test('menu: the cube, the sessions, then the window, with Quit on its own; the settings are in the window', () => {
+  const items = menu.template(menuStatus(), MAC);
+  assert.deepEqual(labels(items), ['TM-ONE', 'Cube connected', '—', 'Sessions', 'No sessions yet', '—', 'Open TM-ONE', 'Settings…', '—', 'Quit TM-ONE']);
+  assert.equal(items[0].type, 'header');
+  assert.deepEqual(find(items, 'Cube connected'), { label: 'Cube connected', sublabel: 'Firmware 0.1.0', icon: 'dot:ok', action: 'open' });
+  assert.equal(find(items, 'No sessions yet').enabled, false);
+  assert.equal(find(items, 'Quit TM-ONE').role, 'quit');
+  assert.ok(items.every((i) => !i.submenu));
+  const settings = find(items, 'Settings…');
+  assert.equal(settings.action, 'settings');
+  assert.equal(settings.accelerator, 'CommandOrControl+,');
+});
+
+test('menu: the followed sessions, most urgent first, then the arrival order', () => {
+  const sessions = [
+    { key: 'claude:1', agent: 'claude', project: 'docs', state: 'idle', tracked: true },
+    { key: 'codex:2', agent: 'codex', project: 'api', state: 'thinking', tracked: true, origin: 'app' },
+    { key: 'claude:3', agent: 'claude', project: 'secret', state: 'waiting', tracked: false },
+    { key: 'claude:4', agent: 'claude', project: 'tm-one', state: 'waiting', tracked: true, cwd: '/code/tm-one' },
+    { key: 'claude:5', agent: 'claude', project: 'site', state: 'thinking', tracked: true },
+  ];
+  const items = menu.template(menuStatus({ display: { global: 'waiting', sessions } }), MAC);
+  const rows = items.filter((i) => i.icon && i.icon.startsWith('state:'));
+  assert.deepEqual(rows.map((r) => r.label), ['tm-one', 'api', 'site', 'docs'], 'ignored sessions are left out');
+  assert.deepEqual(rows[0], { label: 'tm-one', sublabel: 'Waiting · Claude Code', icon: 'state:waiting', action: 'open', toolTip: '/code/tm-one' });
+  assert.equal(rows[1].sublabel, 'Thinking · Codex · Desktop app');
+
+  const many = Array.from({ length: menu.MAX_SESSIONS + 2 }, (_, n) => ({ key: `claude:${n}`, agent: 'claude', project: `p${n}`, state: 'thinking', tracked: true }));
+  const long = menu.template(menuStatus({ display: { global: 'thinking', sessions: many } }), MAC);
+  assert.equal(long.filter((i) => i.icon === 'state:thinking').length, menu.MAX_SESSIONS);
+  assert.deepEqual(find(long, '2 more in TM-ONE…'), { label: '2 more in TM-ONE…', action: 'open', icon: undefined });
+});
+
+test('menu: what to do when the cube, the hub or the agents are not there yet', () => {
+  const none = menu.template(menuStatus({ cube: null, tools: [] }), MAC);
+  assert.equal(find(none, 'No cube plugged in').icon, 'dot:off');
+  assert.equal(find(none, 'Connect Claude Code or Codex…').action, 'open');
+
+  const old = menu.template(menuStatus({ link: { state: 'incompatible', version: '0.0.9', update: 'firmware' } }), MAC);
+  assert.equal(find(old, 'Cube firmware too old').sublabel, 'Firmware 0.0.9 · flash it again');
+  assert.equal(find(old, 'Connect to the cube again').action, 'retry');
+
+  const down = menu.template(menuStatus({ hub: false, hubError: 'port 4747 is taken' }), MAC);
+  assert.deepEqual(find(down, 'Not receiving events'), { label: 'Not receiving events', sublabel: 'port 4747 is taken', icon: 'dot:warn', action: 'open' });
+  assert.equal(find(menu.template(menuStatus({ hub: false }), MAC), 'Starting…').enabled, false);
+});
+
+test('menu: a new release, right above the window', () => {
+  const items = menu.template(menuStatus({ update: { version: '0.3.0' } }), MAC);
+  assert.deepEqual(labels(items).slice(6, 8), ['Download TM-ONE 0.3.0…', 'Open TM-ONE']);
+  assert.equal(find(items, 'Download TM-ONE 0.3.0…').action, 'update');
+});
+
+test('menu: one line per item, no headers and no SF Symbols where the menu can\'t show them', () => {
+  const items = menu.template(menuStatus({ display: { global: 'done', sessions: [{ key: 'claude:1', agent: 'claude', project: 'tm-one', state: 'done', tracked: true }] } }), {});
+  assert.deepEqual(items[0], { label: 'TM-ONE', enabled: false });
+  assert.equal(find(items, 'Cube connected · Firmware 0.1.0').icon, 'dot:ok');
+  assert.equal(find(items, 'tm-one · Done · Claude Code').icon, 'state:done');
+  assert.equal(find(items, 'Open TM-ONE').icon, undefined);
+  assert.ok(items.every((i) => !('sublabel' in i)));
 });
 
 // ------------------------------------------------------------------ link (USB serial)

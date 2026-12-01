@@ -94,6 +94,28 @@
       </details>
     </section>
   </main>
+
+  <section class="app" aria-labelledby="appTitle">
+    <h2 id="appTitle" tabindex="-1">APP</h2>
+    <div class="options">
+      <label class="option">
+        <span><span class="name">Launch at login</span><span class="hint" data-login-hint>The cube works from the moment you sign in.</span></span>
+        <input type="checkbox" data-login>
+      </label>
+      <div class="option">
+        <div><div class="name">Updates</div><div class="hint" id="updateHint" aria-live="polite"></div></div>
+        <button type="button" class="button secondary" id="checkUpdates">Check for updates</button>
+      </div>
+      <div class="option">
+        <div><div class="name">Setup</div><div class="hint">Plug in the cube, connect the agents, try the lights.</div></div>
+        <button type="button" class="button secondary" id="runSetup">Run setup again</button>
+      </div>
+      <div class="option">
+        <div><div class="name">Uninstall</div><div class="hint">Removes TM-ONE from Claude Code and Codex, and its settings. Backups of the board's firmware are kept.</div></div>
+        <button type="button" class="button secondary danger" id="uninstall">Uninstall…</button>
+      </div>
+    </div>
+  </section>
 </div>
 
 <!-- First run: plug the cube in, connect the agents, try it, settings. -->
@@ -189,8 +211,8 @@
           </div>
         </div>
         <label class="option">
-          <span><span class="name">Launch at login</span><span class="hint" id="loginHint">The cube works from the moment you sign in.</span></span>
-          <input type="checkbox" id="login">
+          <span><span class="name">Launch at login</span><span class="hint" data-login-hint>The cube works from the moment you sign in.</span></span>
+          <input type="checkbox" data-login>
         </label>
       </div>
       <div class="actions">

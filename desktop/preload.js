@@ -8,6 +8,8 @@ contextBridge.exposeInMainWorld('tmOne', {
   disconnect: (id) => ipcRenderer.invoke('disconnect', id),
   retryLink: () => ipcRenderer.invoke('retry-link'),
   openUpdate: () => ipcRenderer.invoke('open-update'),  // downloads the newer release's .dmg
+  checkUpdates: () => ipcRenderer.invoke('check-updates'),  // { update } or { error }
+  uninstall: () => ipcRenderer.invoke('uninstall'),  // asks first, in a native dialog
   // The cube's settings, kept by the local hub. Each returns the new display, or null.
   setMode: (mode) => ipcRenderer.invoke('mode', mode),
   track: (key, track) => ipcRenderer.invoke('track', key, track),
@@ -19,5 +21,5 @@ contextBridge.exposeInMainWorld('tmOne', {
   setLogin: (on) => ipcRenderer.invoke('login', on),
   onStatus: (fn) => ipcRenderer.on('status', (_e, s) => fn(s)),
   onSound: (fn) => ipcRenderer.on('sound', (_e, sound) => fn(sound)),
-  onOpenSetup: (fn) => ipcRenderer.on('open-setup', () => fn()),
+  onOpenSettings: (fn) => ipcRenderer.on('open-settings', () => fn()),
 });

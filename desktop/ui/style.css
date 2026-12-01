@@ -144,4 +144,13 @@ code { background: #E6E3DC; padding: 1px 6px; border-radius: 6px; font-size: 13p
 .option .name { display: block; font-weight: 600; }
 .option .hint { display: block; font-size: 13px; color: var(--ink2); }
 .option input[type="checkbox"] { width: 20px; height: 20px; flex: none; }
+.option .button { flex: none; }
+
+/* ---------- the app: login, updates, setup, uninstall ---------- */
+.app { padding: 0 32px 32px; display: flex; flex-direction: column; gap: 12px; }
+.app h2 { outline: none; }
+.app .hint.ok { color: var(--ok); }
+.app .hint.error { color: var(--warn); }
+button.button.secondary.danger { color: var(--warn); }
+@media (max-width: 720px) { .app { padding: 0 20px 24px; } }
 @media (max-width: 720px) { .setup { padding: 16px 20px 24px; gap: 24px; } .option { flex-wrap: wrap; } }

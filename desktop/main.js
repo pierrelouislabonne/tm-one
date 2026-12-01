@@ -8,7 +8,7 @@
  *   - finds Claude Code and Codex on this computer and connects them in one click,
  *   - runs the local hub, which every hook talks to, and shows the cube: the only place it is shown,
  *   - walks through a first-run setup: plug the cube in, connect the agents, try it,
- *   - uninstalls TM-ONE from the computer, from its menu.
+ *   - uninstalls TM-ONE from the computer, from its window.
  *
  *   cd desktop && npm install && npm start
  */
@@ -20,12 +20,12 @@ const usb = require('./lib/usb');
 const localHub = require('./lib/hub');
 const agents = require('./lib/agents');
 const icon = require('./lib/icon');
+const menu = require('./lib/menu');
 const setup = require('./lib/setup');
 const journal = require('./lib/log');
 const updates = require('./lib/updates');
 const { Link } = require('./lib/link');
 
-const LABELS = { idle: 'Idle', thinking: 'Thinking', waiting: 'Waiting', done: 'Done' };
 const REFRESH_AGENTS = 5000;
 const STATES = ['idle', 'thinking', 'waiting', 'done'];
 const SOUNDS = { waiting: 'chime', done: 'ding' };
@@ -42,6 +42,7 @@ const status = {
   setup: null,         // { done, cube, pending: 'all' | 'cube' | null }, see lib/setup.js
   login: null,         // { packaged, on }: open at login
   update: null,        // { version, page, download }: a newer release on GitHub, see lib/updates.js
+  version: app.getVersion(),
 };
 
 let tray = null;
@@ -69,56 +70,60 @@ const link = new Link({
   },
 });
 
-function cubeLabel() {
-  if (!status.cube) return 'No cube plugged in';
-  const { state, version } = status.link;
-  if (state === 'ready') return `Cube connected · firmware ${version}`;
-  if (state === 'no-firmware') return `Board plugged in · no TM-ONE firmware`;
-  if (state === 'incompatible') {
-    return status.link.update === 'app' ? `Cube firmware ${version} · needs a newer TM-ONE` : `Cube firmware ${version} too old · flash it again`;
-  }
-  if (state === 'error') return 'Cube plugged in · port unavailable';
-  return `Cube plugged in · ${status.cube.name}`;
-}
-
 // ---------------------------------------------------------------- menu bar
 const images = {};
+function cached(key, make) {
+  if (!(key in images)) images[key] = make();
+  return images[key];
+}
+
 function trayImage(state) {
-  if (!images[state]) {
+  return cached(`tray:${state}`, () => {
     const img = nativeImage.createFromBuffer(icon.cubePng(state), { scaleFactor: 2 });
     if (icon.isTemplate(state)) img.setTemplateImage(true);
-    images[state] = img;
-  }
-  return images[state];
+    return img;
+  });
+}
+
+/** The menu's icons, named by lib/menu.js: `state:…` (the menu bar cube), `dot:…`, `symbol:…` (SF Symbols). */
+function menuIcon(name) {
+  return cached(name, () => {
+    const [kind, value] = name.split(':');
+    if (kind === 'symbol') return nativeImage.createMenuSymbol(value);
+    const img = nativeImage.createFromBuffer(kind === 'dot' ? icon.dotPng(value) : icon.cubePng(value, 32), { scaleFactor: 2 });
+    if (kind === 'state' && icon.isTemplate(value)) img.setTemplateImage(true);
+    return img;
+  });
+}
+
+const MENU_ACTIONS = { open: showWindow, settings: showSettings, retry: retryLink, update: openUpdate };
+
+function electronMenu(items) {
+  return items.map(({ icon: name, action, submenu, ...item }) => ({
+    ...item,
+    ...(name ? { icon: menuIcon(name) } : {}),
+    ...(action ? { click: () => MENU_ACTIONS[action]() } : {}),
+    ...(submenu ? { submenu: electronMenu(submenu) } : {}),
+  }));
+}
+
+/** What this menu can show: headers from macOS 14, second lines from 14.4, SF Symbols on macOS. */
+function menuOptions() {
+  const mac = process.platform === 'darwin';
+  const [major = 0, minor = 0] = mac ? process.getSystemVersion().split('.').map(Number) : [];
+  return {
+    headers: mac && major >= 14,
+    sublabels: mac && (major > 14 || (major === 14 && minor >= 4)),
+    symbols: mac,
+  };
 }
 
 function updateTray() {
   if (!tray) return;
   const state = (status.display && status.display.global) || 'idle';
-  const active = status.display ? status.display.sessions.filter((s) => s.tracked && s.state !== 'idle').length : 0;
   tray.setImage(trayImage(state));
-  tray.setToolTip(`TM-ONE · ${LABELS[state]}${status.cube ? '' : ' · no cube plugged in'}`);
-  tray.setContextMenu(Menu.buildFromTemplate([
-    { label: cubeLabel(), enabled: false },
-    ...(status.cube && ['no-firmware', 'incompatible', 'error'].includes(status.link.state) ? [{ label: 'Connect to the cube again', click: retryLink }] : []),
-    { label: status.hub ? `${LABELS[state]}${active ? ` · ${active} active session${active > 1 ? 's' : ''}` : ''}` : status.hubError ? 'Not receiving events' : 'Starting…', enabled: false },
-    { type: 'separator' },
-    ...(status.update ? [{ label: `Download TM-ONE ${status.update.version}…`, click: openUpdate }] : []),
-    { label: 'Open TM-ONE', click: showWindow },
-    { label: 'Set up TM-ONE…', click: openSetup },
-    { type: 'separator' },
-    {
-      label: status.login.packaged ? 'Launch at login' : 'Launch at login (packaged app only)',
-      type: 'checkbox',
-      checked: status.login.on,
-      enabled: status.login.packaged,
-      click: (item) => setLogin(item.checked),
-    },
-    { type: 'separator' },
-    ...(app.isPackaged ? [{ label: 'Check for updates…', click: checkForUpdates }] : []),
-    { label: 'Uninstall TM-ONE…', click: uninstall },
-    { label: 'Quit TM-ONE', role: 'quit' },
-  ]));
+  tray.setToolTip(`TM-ONE · ${menu.STATES[state]}${status.cube ? '' : ' · no cube plugged in'}`);
+  tray.setContextMenu(Menu.buildFromTemplate(electronMenu(menu.template(status, menuOptions()))));
 }
 
 // ---------------------------------------------------------------- window
@@ -158,9 +163,10 @@ function showWindow() {
   app.focus({ steal: true });
 }
 
-function openSetup() {
+/** Menu bar › Settings…: the window, on its App section (login, updates, setup, uninstall). */
+function showSettings() {
   showWindow();
-  win.webContents.send('open-setup');
+  win.webContents.send('open-settings');
 }
 
 let lastSent = '';
@@ -254,10 +260,11 @@ function removeOwnDataAfterQuit() {
   });
 }
 
-/** Removes TM-ONE from this computer, as `tm-one uninstall` does, then quits. */
+/** Removes TM-ONE from this computer, as `tm-one uninstall` does, then quits. Asked from the window. */
 async function uninstall() {
+  const parent = win && !win.isDestroyed() && win.isVisible() ? [win] : [];  // a sheet on the window
   app.focus({ steal: true });
-  const { response } = await dialog.showMessageBox({
+  const { response } = await dialog.showMessageBox(...parent, {
     type: 'warning',
     buttons: ['Uninstall', 'Cancel'],
     defaultId: 1,
@@ -281,7 +288,7 @@ async function uninstall() {
     if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: false });
     removeOwnDataAfterQuit();
   }
-  await dialog.showMessageBox({
+  await dialog.showMessageBox(...parent, {
     type: code === 0 ? 'info' : 'error',
     buttons: ['Quit'],
     message: code === 0 ? 'TM-ONE is uninstalled.' : 'TM-ONE could not be fully uninstalled.',
@@ -314,18 +321,16 @@ function openUpdate() {
   if (status.update && /^https:\/\//.test(status.update.download)) shell.openExternal(status.update.download);
 }
 
-/** Menu bar › Check for updates…: says so when there is nothing new, or when GitHub can't be reached. */
+/** The window's Check for updates: { update } (null when this is the latest), or { error } when GitHub can't be reached. */
 async function checkForUpdates() {
-  let update;
   try {
-    update = await updates.check({ repo: REPO, current: app.getVersion(), strict: true });
+    const update = await updates.check({ repo: REPO, current: app.getVersion(), strict: true });
+    showUpdate(update);
+    return { update };
   } catch (e) {
-    dialog.showMessageBox({ type: 'warning', buttons: ['OK'], message: 'TM-ONE could not check for updates.', detail: e.message });
-    return;
+    log(`update check failed: ${e.message}`);
+    return { error: e.message };
   }
-  showUpdate(update);
-  if (update) openUpdate();
-  else dialog.showMessageBox({ type: 'info', buttons: ['OK'], message: `TM-ONE ${app.getVersion()} is the latest version.` });
 }
 
 function retryLink() {
@@ -368,6 +373,8 @@ async function start() {
   ipcMain.handle('disconnect', toolAction(true));
   ipcMain.handle('retry-link', retryLink);
   ipcMain.handle('open-update', openUpdate);
+  ipcMain.handle('check-updates', checkForUpdates);
+  ipcMain.handle('uninstall', () => { uninstall(); });
   hubActions();
   setupActions();
 
