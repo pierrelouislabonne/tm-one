@@ -249,7 +249,7 @@ test('uninstall: deletes TM-ONE\'s files, keeps firmware backups and other files
   fs.mkdirSync(appData, { recursive: true });
   fs.writeFileSync(path.join(appData, 'setup.json'), '{}');
   fs.mkdirSync(logs, { recursive: true });
-  fs.writeFileSync(path.join(logs, 'hub.log'), 'log');
+  fs.writeFileSync(path.join(logs, 'tm-one.log'), 'log');
 
   const r = uninstallAll(h);
   assert.equal(r.code, 0);

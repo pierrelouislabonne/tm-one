@@ -354,12 +354,21 @@ test('log: dated lines, a fresh file past its size, never an error', () => {
   const log = journal.open(dir, { max: 160, now: () => at });
   log('hub listening on localhost:4747');
   log('claude  tm-one             → thinking  (PreToolUse)');
-  assert.equal(fs.readFileSync(path.join(dir, 'hub.log'), 'utf8'),
+  assert.equal(fs.readFileSync(path.join(dir, 'tm-one.log'), 'utf8'),
     '2026-12-01T20:00:00.000Z hub listening on localhost:4747\n2026-12-01T20:00:00.000Z claude  tm-one             → thinking  (PreToolUse)\n');
   log('cube link: ready, firmware 0.1.0');
-  assert.match(fs.readFileSync(path.join(dir, 'hub.old.log'), 'utf8'), /hub listening/, 'the previous one is kept');
-  assert.equal(fs.readFileSync(path.join(dir, 'hub.log'), 'utf8'), '2026-12-01T20:00:00.000Z cube link: ready, firmware 0.1.0\n');
-  assert.equal(journal.open(path.join(dir, 'hub.log', 'nope'))('x'), undefined, 'unwritable: nothing thrown');
+  assert.match(fs.readFileSync(path.join(dir, 'tm-one.old.log'), 'utf8'), /hub listening/, 'the previous one is kept');
+  assert.equal(fs.readFileSync(path.join(dir, 'tm-one.log'), 'utf8'), '2026-12-01T20:00:00.000Z cube link: ready, firmware 0.1.0\n');
+  assert.equal(journal.open(path.join(dir, 'tm-one.log', 'nope'))('x'), undefined, 'unwritable: nothing thrown');
+});
+
+test('log: the files named hub.log up to 0.2.0 are removed, the current one kept', () => {
+  const dir = path.join(tmp(), 'Logs', 'TM-ONE');
+  fs.mkdirSync(dir, { recursive: true });
+  for (const name of ['hub.log', 'hub.old.log', 'tm-one.log']) fs.writeFileSync(path.join(dir, name), 'earlier\n');
+  journal.open(dir, { now: () => new Date('2026-12-01T20:00:00Z') })('app started');
+  assert.deepEqual(fs.readdirSync(dir), ['tm-one.log']);
+  assert.equal(fs.readFileSync(path.join(dir, 'tm-one.log'), 'utf8'), 'earlier\n2026-12-01T20:00:00.000Z app started\n');
 });
 
 // ------------------------------------------------------------------ core (packaged app)
