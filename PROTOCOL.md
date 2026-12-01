@@ -1,6 +1,6 @@
 # TM-ONE Protocol v1
 
-The simulator and the future cube expose the same HTTP interface. Only the address changes: `localhost:4747` for the simulator, `tm-one.local` (port 80) for the cube.
+The local hub (`simulator/server.js`) and the future cube expose the same HTTP interface. Only the address changes: `localhost:4747` for the hub, `tm-one.local` (port 80) for the cube. The hub serves no web page: the cube is shown by the desktop app, which uses `/api/stream` and the settings routes.
 
 ## States
 
@@ -81,6 +81,25 @@ Errors are returned as `{ "error": "<message>" }`.
 | `idle` with no event | 1 h | session removed |
 
 ## Security
-- The simulator listens on `127.0.0.1` only, unless started with `--lan`.
+- The local hub listens on `127.0.0.1` only, unless started with `--lan`. It serves no web page (`GET` on anything else → `404`).
 - A modifying request carrying an `Origin` header from another site is rejected (`403`). Claude Code hooks don't send one.
 - Only event names, session identifiers and folder paths are transmitted. No conversation text is used.
+
+## USB serial (desktop app → cube)
+
+When the cube is plugged into the computer, the desktop app (`desktop/`) sends it the display over USB serial instead of HTTP. The app stays the hub: hooks keep posting to `localhost:4747`, and the app forwards `bands` to the cube.
+
+- **Port**: the XIAO ESP32-S3's built-in USB serial (Espressif vendor id `0x303A`). The baud rate is ignored over USB.
+- **Format**: one ASCII text line per message, ending with `\n` (a `\r` before it is ignored). At most 95 characters. Unknown lines are ignored.
+
+| Direction | Line | Meaning |
+|---|---|---|
+| app → cube | `hello` | Are you a TM-ONE? |
+| cube → app | `tm-one <protocol> <version>` | Answer to `hello`, e.g. `tm-one 1 0.1.0`. This document is protocol `1`. |
+| app → cube | `show <state> [<state>…]` | The display: 1 to 4 bands, each `idle`, `thinking`, `waiting` or `done`. In priority mode, a single band. A line with an unknown state is ignored entirely. |
+| app → cube | `sound chime` / `sound ding` | Same as the `sound` event of `/api/stream`. |
+| any → cube | `test` | Wiring test: lights 1 LED through D0, 2 through D1 … 11 through D10, 3 s each, until the next `show` line. For diagnosis only. |
+
+- **Handshake**: the app sends `hello` on opening the port, and again 1.25 s later. Without an answer after 2.5 s, it closes the port so other tools (Arduino, esptool) can use the board.
+- **Keepalive**: the app sends the current `show` line again every 5 s. Without any valid line for 30 s (app closed, computer asleep), the cube goes back to `idle`.
+- **Quitting**: the app sends `show idle` before closing the port.

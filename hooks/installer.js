@@ -15,8 +15,8 @@
  *   --dry-run             prints the result without writing anything
  *
  * What it writes:
- *   ~/.tm-one/app/            a copy of the relay and the virtual cube (the npx cache is temporary)
- *   ~/.claude/settings.json   HTTP hooks, plus SessionStart → relay, which starts the virtual cube
+ *   ~/.tm-one/app/            a copy of the relay and the local hub (the npx cache is temporary)
+ *   ~/.claude/settings.json   HTTP hooks, plus SessionStart → relay, which starts the local hub
  *   ~/.codex/hooks.json       command hooks → relay (Codex has no HTTP hooks)
  *
  * Each file is backed up before any change, and other hooks are kept.
@@ -40,8 +40,8 @@ const CODEX_EVENTS = [
   'SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest',
   'PostToolUse', 'Stop', 'Interrupt', 'SessionEnd',
 ];
-// Everything the relay and the virtual cube need, copied to ~/.tm-one/app.
-const APP_FILES = ['package.json', 'hooks/relay.js', 'hooks/installer.js', 'simulator/server.js', 'simulator/public', 'src/state.js'];
+// Everything the relay and the local hub need, copied to ~/.tm-one/app.
+const APP_FILES = ['package.json', 'hooks/relay.js', 'hooks/installer.js', 'simulator/server.js', 'src/state.js'];
 const MARKER = 'X-TM-One';
 
 const HELP = `TM-ONE: connects Claude Code and Codex to the cube.
@@ -101,7 +101,7 @@ function relayCommand(relay, agent, base, start) {
     + (start ? ' --start' : '');
 }
 
-/** Claude Code: HTTP hooks, except SessionStart, which goes through the relay to start the virtual cube. */
+/** Claude Code: HTTP hooks, except SessionStart, which goes through the relay to start the local hub. */
 function claudeHooks({ relay, base = DEFAULT_BASE, full = false }) {
   const out = {};
   for (const ev of full ? [...EVENTS, ...FULL_EVENTS] : EVENTS) {
@@ -137,7 +137,7 @@ function backupFile(file) {
 
 const realpath = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
 
-/** Copies the relay and the virtual cube out of the npx cache. Returns false when already running from the copy. */
+/** Copies the relay and the local hub out of the npx cache. Returns false when already running from the copy. */
 function copyApp(root, appDir) {
   if (realpath(root) === realpath(appDir)) return false;
   fs.rmSync(appDir, { recursive: true, force: true });
@@ -204,7 +204,7 @@ function run(args, { env = process.env, home = os.homedir(), root = ROOT, log = 
   } catch (e) { error(e.message); return 1; }
 
   if (dryRun) {
-    if (!uninstall) log(`Would copy the relay and the virtual cube to ${show(appDir)}\n`);
+    if (!uninstall) log(`Would copy the relay and the local hub to ${show(appDir)}\n`);
     for (const { t, result } of plan) log(`--- ${names[t]}: ${show(files[t])}\n${JSON.stringify(result, null, 2)}\n`);
     return 0;
   }
@@ -238,7 +238,7 @@ function run(args, { env = process.env, home = os.homedir(), root = ROOT, log = 
     if (!changed && !removeApp) { log('No TM-ONE hooks found: nothing to remove.'); return 0; }
     log(['TM-ONE hooks removed.', ...lines, ...(removeApp ? [`  ${'Files'.padEnd(12)} ${show(appDir)} (deleted)`] : [])].join('\n'));
     const pid = runningCube(dataDir);
-    if (pid) log(`\nThe virtual cube is still running. To stop it: kill ${pid}`);
+    if (pid) log(`\nThe local hub is still running. To stop it: kill ${pid}`);
     log('Restart any open Claude Code or Codex sessions.');
     return 0;
   }
@@ -246,7 +246,7 @@ function run(args, { env = process.env, home = os.homedir(), root = ROOT, log = 
   const local = base === DEFAULT_BASE;
   const out = [`TM-ONE installed → ${base}`, ...lines, `  ${'Files'.padEnd(12)} ${show(appDir)}`, '', 'Next:'];
   if (tools.includes('claude')) {
-    out.push(`  · Claude Code: open a new session.${local ? ' The virtual cube starts on its own.' : ''}`);
+    out.push(`  · Claude Code: open a new session.${local ? ' The local hub starts on its own: open the TM-ONE desktop app to see the cube.' : ''}`);
     const enabled = Object.entries(plan.find((p) => p.t === 'claude').result.enabledPlugins || {});
     if (enabled.some(([k, on]) => on && k.startsWith('tm-one@'))) {
       out.push('    The TM-ONE plugin is also enabled: every event would arrive twice. Disable it in /plugins.');
@@ -257,7 +257,7 @@ function run(args, { env = process.env, home = os.homedir(), root = ROOT, log = 
     if (project) out.push('    Project hooks only run once the project is trusted.');
   }
   const pid = copied && runningCube(dataDir);
-  if (pid) out.push(`  · The virtual cube is running an older copy. To update it: kill ${pid} (the next session restarts it).`);
+  if (pid) out.push(`  · The local hub is running an older copy. To update it: kill ${pid} (the next session restarts it).`);
   out.push('', `To remove: node "${path.join(appDir, 'hooks', 'installer.js')}" uninstall`);
   log(out.join('\n'));
   return 0;

@@ -1,0 +1,172 @@
+'use strict';
+/**
+ * Talks to the cube over USB serial (PROTOCOL.md, "USB serial"). One text line per message.
+ *
+ *   app → cube   hello | show <state> [<state>…] | sound chime|ding
+ *   cube → app   tm-one <protocol> <version>   (answer to hello)
+ *
+ * The answer to hello tells a TM-ONE apart from any other ESP32 board: without it, the port
+ * is released for other tools (Arduino, esptool). The display is sent again every 5 s: the
+ * cube goes dark after 30 s without news, when the app is closed or the computer asleep.
+ */
+const STATES = ['idle', 'thinking', 'waiting', 'done'];
+const MAX_BANDS = 4;
+
+/** The line that puts a display (GET /api/state) on the cube. */
+function showLine(display) {
+  const bands = ((display && display.bands) || []).filter((s) => STATES.includes(s)).slice(0, MAX_BANDS);
+  return `show ${(bands.length ? bands : ['idle']).join(' ')}\n`;
+}
+
+function soundLine(sound) {
+  return sound === 'chime' || sound === 'ding' ? `sound ${sound}\n` : null;
+}
+
+function parseHello(line) {
+  const m = /^tm-one (\d+) (\S+)$/.exec(String(line).trim());
+  return m ? { protocol: Number(m[1]), version: m[2] } : null;
+}
+
+/** macOS: /dev/tty.* waits for a carrier signal before opening; /dev/cu.* is the one for outgoing use. */
+function devicePath(p, platform = process.platform) {
+  return platform === 'darwin' ? String(p).replace(/^\/dev\/tty\./, '/dev/cu.') : p;
+}
+
+function openPort(path) {
+  const { SerialPort } = require('serialport');
+  return new Promise((resolve, reject) => {
+    const port = new SerialPort({ path, baudRate: 115200, autoOpen: false });
+    port.open((err) => (err ? reject(err) : resolve(port)));
+  });
+}
+
+class Link {
+  /**
+   * onStatus({ state: 'off' | 'connecting' | 'ready' | 'no-firmware' | 'error', version?, message? })
+   * open(path) → a port: write(text, cb), close(), and 'data', 'error', 'close' events.
+   */
+  constructor({ open = openPort, onStatus = () => {}, keepalive = 5000, helloTimeout = 2500 } = {}) {
+    this.open = open;
+    this.onStatus = onStatus;
+    this.keepalive = keepalive;
+    this.helloTimeout = helloTimeout;
+    this.port = null;
+    this.path = null;
+    this.attempt = null;
+    this.timers = [];
+    this.last = showLine(null);
+    this.status = { state: 'off' };
+  }
+
+  get ready() { return this.status.state === 'ready'; }
+
+  /** Opens the port and checks that a TM-ONE answers. */
+  async attach(path) {
+    if (this.port && this.path === path) return;
+    this.detach();
+    const attempt = {};
+    this.attempt = attempt;
+    this.path = path;
+    this.set({ state: 'connecting' });
+    let port;
+    try {
+      port = await this.open(devicePath(path));
+    } catch (e) {
+      if (this.attempt === attempt) this.set({ state: 'error', message: e.message });
+      return;
+    }
+    if (this.attempt !== attempt) { try { port.close(); } catch { /* already closed */ } return; }
+    this.port = port;
+
+    let buffer = '';
+    port.on('data', (chunk) => {
+      buffer += chunk.toString('utf8');
+      let i;
+      while ((i = buffer.indexOf('\n')) >= 0) {
+        this.receive(buffer.slice(0, i));
+        buffer = buffer.slice(i + 1);
+      }
+      if (buffer.length > 1024) buffer = '';
+    });
+    port.on('error', (e) => { if (this.port === port) this.fail(e); });
+    port.on('close', () => { if (this.port === port) { this.release(); this.set({ state: 'off' }); } });
+
+    this.write('hello\n');
+    // The board may still be starting: ask once more before giving up.
+    this.later(() => { if (this.port === port && !this.ready) this.write('hello\n'); }, this.helloTimeout / 2);
+    this.later(() => {
+      if (this.port === port && !this.ready) { this.release(); this.set({ state: 'no-firmware' }); }
+    }, this.helloTimeout);
+  }
+
+  receive(line) {
+    const hello = parseHello(line);
+    if (!hello || this.ready) return;
+    this.set({ state: 'ready', version: hello.version, protocol: hello.protocol });
+    this.write(this.last);
+    this.timers.push(setInterval(() => this.write(this.last), this.keepalive));
+  }
+
+  show(display) {
+    const line = showLine(display);
+    const changed = line !== this.last;
+    this.last = line;
+    if (this.ready && changed) this.write(line);
+  }
+
+  sound(name) {
+    const line = soundLine(name);
+    if (line && this.ready) this.write(line);
+  }
+
+  /** Turns the cube off, then lets go of the port (the app is quitting). */
+  close() {
+    return new Promise((resolve) => {
+      const port = this.port;
+      if (!port || !this.ready) { this.detach(); return resolve(); }
+      // Stop the keepalive first: it must not resend the last state after the goodbye.
+      for (const t of this.timers) clearTimeout(t);
+      this.timers = [];
+      this.last = showLine(null);
+      const done = () => { this.detach(); resolve(); };
+      const timer = setTimeout(done, 500);
+      port.write('show idle\n', () => {
+        const finish = () => { clearTimeout(timer); done(); };
+        if (typeof port.drain === 'function') port.drain(finish); else finish();
+      });
+    });
+  }
+
+  detach() {
+    this.attempt = null;
+    this.path = null;
+    this.release();
+    if (this.status.state !== 'off') this.set({ state: 'off' });
+  }
+
+  // ---------------------------------------------------------------- internals
+  set(status) { this.status = status; this.onStatus(status); }
+
+  later(fn, ms) { this.timers.push(setTimeout(fn, ms)); }
+
+  write(text) {
+    const port = this.port;
+    if (!port) return;
+    try { port.write(text, (e) => { if (e && this.port === port) this.fail(e); }); } catch (e) { this.fail(e); }
+  }
+
+  fail(e) {
+    this.release();
+    this.set({ state: 'error', message: e.message });
+  }
+
+  release() {
+    for (const t of this.timers) clearTimeout(t);  // clearTimeout clears intervals too
+    this.timers = [];
+    const port = this.port;
+    this.port = null;
+    if (port) { try { port.close(); } catch { /* already closed */ } }
+  }
+}
+
+module.exports = { Link, showLine, soundLine, parseHello, devicePath };

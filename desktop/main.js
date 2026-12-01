@@ -1,0 +1,228 @@
+'use strict';
+/**
+ * TM-ONE desktop app.
+ *
+ * Lives in the menu bar (the system tray on Windows and Linux), and:
+ *   - opens its window when the cube is plugged in (USB, Espressif vendor id),
+ *   - sends it the display over USB serial, once its firmware has answered,
+ *   - finds Claude Code and Codex on this computer and connects them in one click,
+ *   - keeps the local hub running and shows the cube: the only place it is shown on the computer.
+ *
+ *   cd desktop && npm install && npm start
+ */
+const { app, BrowserWindow, Tray, Menu, Notification, nativeImage, ipcMain, shell } = require('electron');
+const path = require('path');
+const usb = require('./lib/usb');
+const hub = require('./lib/hub');
+const agents = require('./lib/agents');
+const icon = require('./lib/icon');
+const { Link } = require('./lib/link');
+
+const BASE = hub.BASE;
+const LABELS = { idle: 'Idle', thinking: 'Thinking', waiting: 'Waiting', done: 'Done' };
+const REFRESH_AGENTS = 5000;
+
+const status = {
+  cube: null,          // { path, name, named, vendorId, productId } or null
+  usbError: null,
+  link: { state: 'off' },  // the USB serial link: off | connecting | ready | no-firmware | error
+  hub: false,          // the local hub answers
+  display: null,       // GET /api/state
+  tools: [],           // agents.detect()
+  running: {},         // { claude: n, codex: n }
+};
+
+let tray = null;
+let win = null;
+let quitting = false;
+let released = false;
+const link = new Link({ onStatus(s) { status.link = s; publish(); } });
+
+function cubeLabel() {
+  if (!status.cube) return 'No cube plugged in';
+  const { state, version } = status.link;
+  if (state === 'ready') return `Cube connected · firmware ${version}`;
+  if (state === 'no-firmware') return `Board plugged in · no TM-ONE firmware`;
+  if (state === 'error') return 'Cube plugged in · port unavailable';
+  return `Cube plugged in · ${status.cube.name}`;
+}
+
+// ---------------------------------------------------------------- menu bar
+const images = {};
+function trayImage(state) {
+  if (!images[state]) {
+    const img = nativeImage.createFromBuffer(icon.cubePng(state), { scaleFactor: 2 });
+    if (icon.isTemplate(state)) img.setTemplateImage(true);
+    images[state] = img;
+  }
+  return images[state];
+}
+
+function updateTray() {
+  if (!tray) return;
+  const state = (status.display && status.display.global) || 'idle';
+  const active = status.display ? status.display.sessions.filter((s) => s.tracked && s.state !== 'idle').length : 0;
+  const login = app.getLoginItemSettings();
+  tray.setImage(trayImage(state));
+  tray.setToolTip(`TM-ONE · ${LABELS[state]}${status.cube ? '' : ' · no cube plugged in'}`);
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: cubeLabel(), enabled: false },
+    ...(status.cube && ['no-firmware', 'error'].includes(status.link.state) ? [{ label: 'Connect to the cube again', click: retryLink }] : []),
+    { label: status.hub ? `${LABELS[state]}${active ? ` · ${active} active session${active > 1 ? 's' : ''}` : ''}` : 'Local hub not running', enabled: false },
+    { type: 'separator' },
+    { label: 'Open TM-ONE', click: showWindow },
+    { type: 'separator' },
+    {
+      label: app.isPackaged ? 'Open at login' : 'Open at login (packaged app only)',
+      type: 'checkbox',
+      checked: login.openAtLogin,
+      enabled: app.isPackaged,
+      click: (item) => { app.setLoginItemSettings({ openAtLogin: item.checked }); updateTray(); },
+    },
+    { type: 'separator' },
+    { label: 'Quit TM-ONE', role: 'quit' },
+  ]));
+}
+
+// ---------------------------------------------------------------- window
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1120,
+    height: 880,
+    minWidth: 720,
+    minHeight: 560,
+    show: false,
+    title: 'TM-ONE',
+    backgroundColor: '#E9E7E1',
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true },
+  });
+  win.loadFile(path.join(__dirname, 'ui', 'index.html'));
+  // Closing hides: the app stays in the menu bar.
+  win.on('close', (e) => { if (!quitting) { e.preventDefault(); win.hide(); } });
+  // A menu bar app has no Dock icon, except while its window is open (so Cmd-Tab finds it).
+  if (process.platform === 'darwin' && app.dock) {
+    win.on('show', () => app.dock.show());
+    win.on('hide', () => app.dock.hide());
+  }
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  win.webContents.on('will-navigate', (e) => e.preventDefault());
+}
+
+function showWindow() {
+  if (!win || win.isDestroyed()) createWindow();
+  if (win.isMinimized()) win.restore();
+  win.show();
+  app.focus({ steal: true });
+}
+
+let lastSent = '';
+function publish() {
+  updateTray();
+  const json = JSON.stringify(status);
+  if (json === lastSent) return;
+  lastSent = json;
+  if (win && !win.isDestroyed()) win.webContents.send('status', status);
+}
+
+function notify(title, body) {
+  if (Notification.isSupported()) new Notification({ title, body, silent: true }).show();
+}
+
+// ---------------------------------------------------------------- agents
+async function refreshAgents() {
+  status.tools = agents.detect();
+  status.running = await agents.running();
+  publish();
+}
+
+/** Settings and test signals from the window, sent to the hub. Returns the new display, or null. */
+const MODES = ['priority', 'bands'];
+const TEST_SESSIONS = ['A', 'B', 'C'];
+function hubActions() {
+  ipcMain.handle('mode', (_e, mode) => (MODES.includes(mode) ? hub.post('/api/mode', { mode }) : null));
+  ipcMain.handle('track', (_e, key, track) => (typeof key === 'string' ? hub.post('/api/track', { key, track: Boolean(track) }) : null));
+  ipcMain.handle('rule', (_e, cwd, ignore) => (typeof cwd === 'string' && cwd ? hub.post('/api/rule', { cwd, ignore: Boolean(ignore) }) : null));
+  ipcMain.handle('test', (_e, state, session) => (TEST_SESSIONS.includes(session)
+    ? hub.post('/state', { s: String(state), agent: 'test', session, cwd: `/tests/project-${session.toLowerCase()}` })
+    : null));
+}
+
+function retryLink() {
+  if (status.cube) link.attach(status.cube.path);
+}
+
+function toolAction(uninstall) {
+  return (_e, id) => {
+    const result = agents.connect(id, { uninstall });
+    refreshAgents();
+    return result;
+  };
+}
+
+// ---------------------------------------------------------------- start
+function start() {
+  if (process.platform === 'darwin' && app.dock) app.dock.hide();
+
+  tray = new Tray(trayImage('idle'));
+  updateTray();
+
+  ipcMain.handle('status', () => status);
+  ipcMain.handle('connect', toolAction(false));
+  ipcMain.handle('disconnect', toolAction(true));
+  ipcMain.handle('retry-link', retryLink);
+  hubActions();
+
+  usb.watch({
+    onChange(cube, before, initial) {
+      status.cube = cube;
+      status.usbError = null;
+      if (cube) link.attach(cube.path); else link.detach();
+      publish();
+      if (cube && !initial) {
+        showWindow();
+        notify('TM-ONE plugged in', `Cube detected on ${cube.name}.`);
+      }
+      if (!cube && before && !initial) notify('TM-ONE unplugged', 'The app keeps showing the cube.');
+    },
+    onError(e) { status.usbError = e.message; publish(); },
+  });
+
+  hub.follow({
+    base: BASE,
+    onState(display) { status.display = display; link.show(display); publish(); },
+    onSound(sound) {
+      link.sound(sound);
+      // The window plays it too (if sound is on there), even while hidden.
+      if (win && !win.isDestroyed()) win.webContents.send('sound', sound);
+    },
+    onStatus(up) { if (status.hub !== up) { status.hub = up; publish(); } },
+  });
+
+  refreshAgents();
+  setInterval(refreshAgents, REFRESH_AGENTS).unref();
+
+  // The window exists from the start, hidden, so that it can play sounds.
+  // Opened by hand: show it. Opened at login: wait for the cube.
+  createWindow();
+  if (!app.getLoginItemSettings().wasOpenedAtLogin) showWindow();
+}
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', showWindow);
+  app.on('before-quit', (e) => {
+    quitting = true;
+    // Turn the cube off before leaving: otherwise it would show the last state for 30 s.
+    if (!released && link.ready) {
+      e.preventDefault();
+      released = true;
+      link.close().finally(() => app.quit());
+    }
+  });
+  app.on('window-all-closed', () => { /* stay in the menu bar */ });
+  app.whenReady().then(start);
+}

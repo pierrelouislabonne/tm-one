@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 'use strict';
 /**
- * TM-ONE — virtual cube.
+ * TM-ONE — local hub.
  *
  * Exposes the same interface as the future cube (XIAO ESP32-S3):
  *   POST /hook?agent=claude      JSON body of a Claude Code HTTP hook
  *   GET  /state?s=thinking&agent=codex&session=xyz&cwd=/path   generic signal (curl)
- * and a web page that shows the cube: http://localhost:4747
+ * plus the live stream and settings that the desktop app uses. No web page: the cube is shown
+ * by the desktop app only.
  *
  * No dependencies. Node 18+.
  *   node simulator/server.js [--port 4747] [--lan]
@@ -24,7 +25,6 @@ const HOST = args.includes('--lan') ? '0.0.0.0' : '127.0.0.1';
 // When started by the plugin, the cube keeps its settings in TMONE_DATA_DIR (~/.tm-one): the plugin folder changes on every update.
 const DATA_DIR = process.env.TMONE_DATA_DIR || __dirname;
 const SETTINGS_FILE = path.join(DATA_DIR, 'settings.local.json');
-const PUBLIC = path.join(__dirname, 'public');
 const MAX_BODY = 8 * 1024 * 1024;  // PreToolUse may carry a large file (Write): read it, then discard it
 
 // ---------------------------------------------------------------- state
@@ -75,7 +75,6 @@ function originRejected(req) {
   if (!o) return false;
   try { const u = new URL(o); return !['localhost', '127.0.0.1', '[::1]'].includes(u.hostname) && u.host !== req.headers.host; } catch { return true; }
 }
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' };
 
 // ---------------------------------------------------------------- routes
 const server = http.createServer(async (req, res) => {
@@ -130,28 +129,20 @@ const server = http.createServer(async (req, res) => {
     return json(res, 200, display);
   }
 
-  // Page files
-  if (req.method === 'GET') {
-    const file = path.join(PUBLIC, p === '/' ? 'index.html' : p);
-    if (!file.startsWith(PUBLIC)) { res.writeHead(403); return res.end(); }
-    return fs.readFile(file, (err, data) => {
-      if (err) { res.writeHead(404); return res.end('not found'); }
-      res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream' });
-      res.end(data);
-    });
-  }
+  // No web page: the cube is shown by the desktop app.
+  if (req.method === 'GET') return json(res, 404, { error: 'not found' });
 
   res.writeHead(405); res.end();
 });
 
 server.on('error', (e) => {
-  if (e.code === 'EADDRINUSE') console.error(`Port ${PORT} is already in use. A simulator may already be running, or start with --port 4748.`);
+  if (e.code === 'EADDRINUSE') console.error(`Port ${PORT} is already in use. A TM-ONE hub may already be running, or start with --port 4748.`);
   else console.error(e);
   process.exit(1);
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`\n  TM-ONE — virtual cube\n  ▸ Cube page: http://localhost:${PORT}\n  ▸ Claude Code hook: POST http://localhost:${PORT}/hook\n  ▸ Generic signal: http://localhost:${PORT}/state?s=thinking&agent=codex&session=test\n${HOST === '0.0.0.0' ? '  ▸ Reachable on the local network (--lan)\n' : ''}`);
+  console.log(`\n  TM-ONE — local hub (open the desktop app to see the cube)\n  ▸ Claude Code hook: POST http://localhost:${PORT}/hook\n  ▸ Generic signal: http://localhost:${PORT}/state?s=thinking&agent=codex&session=test\n${HOST === '0.0.0.0' ? '  ▸ Reachable on the local network (--lan)\n' : ''}`);
 });
 
 module.exports = server;

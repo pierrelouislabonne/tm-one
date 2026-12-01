@@ -43,8 +43,9 @@ Optional, but use one when the change is confined to a single area:
 | Scope | Area |
 |---|---|
 | `state` | `src/state.js` |
-| `simulator` | `simulator/` (server and page) |
+| `simulator` | `simulator/` (local hub server) |
 | `hooks` | `hooks/` (Claude Code and Codex hooks, relay, installer) |
+| `desktop` | `desktop/` (menu bar app) |
 | `plugin` | Plugin manifests and marketplaces |
 | `protocol` | `PROTOCOL.md` and the HTTP interface |
 | `firmware` | `firmware/` |
@@ -62,7 +63,7 @@ BREAKING CHANGE: clients listening on /api/stream must switch to /api/events.
 ### Examples
 
 ```
-feat(simulator): add bands mode toggle to the page
+feat(desktop): add bands mode toggle to the window
 fix(hooks): keep relay silent on stdout for SessionStart
 docs: translate documentation to English
 test(state): cover waiting timeout after 30 min

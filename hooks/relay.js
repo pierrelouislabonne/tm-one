@@ -4,7 +4,7 @@
  * TM-ONE relay: reads a hook's JSON on standard input and sends it to the cube.
  *
  *   node hooks/relay.js --agent codex            → POST http://localhost:4747/hook?agent=codex
- *   node hooks/relay.js --agent claude --start   → first starts the virtual cube if it isn't running
+ *   node hooks/relay.js --agent claude --start   → first starts the local hub if it isn't running
  *   node hooks/relay.js --agent codex --url http://tm-one.local   → to another address
  *
  * Used by tools without HTTP hooks (Codex), and by SessionStart in both plugins.
@@ -16,8 +16,9 @@
  *
  * Environment variables:
  *   TMONE_URL        cube address when --url is not given (default http://localhost:4747)
- *   TMONE_DATA_DIR   folder for the virtual cube's settings and log (default ~/.tm-one)
- *   TMONE_OPEN=0     don't open the cube page when the relay has just started it
+ *   TMONE_DATA_DIR   folder for the local hub's settings and log (default ~/.tm-one)
+ *
+ * Nothing is ever opened in a browser: the cube is shown by the desktop app only.
  */
 const fs = require('fs');
 const os = require('os');
@@ -59,7 +60,7 @@ async function isUp(base) {
   try { return (await fetch(`${base}/api/state`, { signal: AbortSignal.timeout(500) })).ok; } catch { return false; }
 }
 
-/** The virtual cube is only started for a local address. */
+/** The local hub is only started for a local address. */
 function localPort(base) {
   try {
     const u = new URL(base);
@@ -68,23 +69,15 @@ function localPort(base) {
   } catch { return null; }
 }
 
-function openPage(url) {
-  const [cmd, args] = process.platform === 'darwin' ? ['open', [url]]
-    : process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]]
-      : ['xdg-open', [url]];
-  try {
-    const p = spawn(cmd, args, { detached: true, stdio: 'ignore' });
-    p.on('error', () => {});
-    p.unref();
-  } catch { /* no browser: never mind */ }
-}
-
-/** Starts the virtual cube in the background (it outlives the session) and waits for it to answer. */
-async function startCube(base, port, env = process.env) {
+/**
+ * Starts the local hub in the background (it outlives the session) and waits for it to answer.
+ * `execPath`: the desktop app passes its own Electron binary, with ELECTRON_RUN_AS_NODE=1 in `env`.
+ */
+async function startCube(base, port, env = process.env, execPath = process.execPath) {
   const dataDir = env.TMONE_DATA_DIR || path.join(os.homedir(), '.tm-one');
   fs.mkdirSync(dataDir, { recursive: true });
   const logFile = fs.openSync(path.join(dataDir, 'simulator.log'), 'a');
-  const p = spawn(process.execPath, [SERVER, '--port', String(port)], {
+  const p = spawn(execPath, [SERVER, '--port', String(port)], {
     detached: true,
     stdio: ['ignore', logFile, logFile],
     env: { ...env, TMONE_DATA_DIR: dataDir },
@@ -95,10 +88,7 @@ async function startCube(base, port, env = process.env) {
   fs.writeFileSync(path.join(dataDir, 'simulator.pid'), String(p.pid));
   const deadline = Date.now() + START_TIMEOUT;
   while (Date.now() < deadline) {
-    if (await isUp(base)) {
-      if (env.TMONE_OPEN !== '0') openPage(base);
-      return true;
-    }
+    if (await isUp(base)) return true;
     await sleep(100);
   }
   return false;
@@ -124,4 +114,4 @@ async function main(argv) {
 if (require.main === module) {
   main(process.argv).catch(() => {}).finally(() => process.exit(0));
 }
-module.exports = { relay, localPort };
+module.exports = { relay, localPort, startCube, isUp };

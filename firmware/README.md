@@ -6,7 +6,7 @@ Target: **Seeed XIAO ESP32-S3** + **WS2812 8×8** matrix + optional passive piez
 
 The cube plugs into the computer. The desktop app (`../desktop/`) sends it the display over USB serial, following the "USB serial" section of `../PROTOCOL.md`.
 
-- **Matrix**: breathing blue, blinking amber, solid green, with the same rhythm as the virtual cube. In bands mode, the 8 columns are shared between the agents (2 columns each with 4 agents). Brightness capped at about 10 % (USB 500 mA).
+- **Matrix**: breathing blue, blinking amber, solid green, with the same rhythm as the cube in the desktop app. In bands mode, the 8 columns are shared between the agents (2 columns each with 4 agents). Brightness capped at about 10 % (USB 500 mA).
 - **Board LED** (orange, GPIO21): mirrors the most urgent state, even with no matrix wired.
 - **Buzzer**: chime on `waiting`, ding on `done`. Off by default (`BUZZER_PIN = -1`).
 - **Safety**: with no message for 30 s, the cube turns off.
@@ -60,5 +60,5 @@ So the cube can work away from the computer, following `../PROTOCOL.md` and the 
 
 1. **Wi-Fi**: credentials received over USB on first plug-in, then stored.
 2. **mDNS**: the cube announces itself as `tm-one.local`.
-3. **HTTP server**: `POST /hook`, `GET /state`, `GET /api/state`, with the same immediate response (200, empty body) as the simulator.
+3. **HTTP server**: `POST /hook`, `GET /state`, `GET /api/state`, with the same immediate response (200, empty body) as the local hub.
 4. **State**: port of `src/state.js` (sessions, priorities, timeouts, bands mode).

@@ -9,12 +9,12 @@ A light cube that shows at a glance what your AI agents are doing.
 | Blinking amber + chime | Waiting | An agent needs you (permission, question) |
 | Solid green | Done | An agent has finished, your turn |
 
-This repository contains the **software V1**. It can be tested without the hardware thanks to a **virtual cube** that runs in your browser and exposes exactly the same interface as the future cube (XIAO ESP32-S3).
+This repository contains the **software V1**. Hooks talk to a **local hub** that exposes exactly the same interface as the future cube (XIAO ESP32-S3). The **desktop app** shows the cube on screen and drives the real one over USB. There is no web page: the cube is only shown in the app.
 
 ```
-Claude Code ──HTTP hook───────────▶ virtual cube (localhost:4747)   ← today
-Codex ───────hook → relay.js ─────▶ virtual cube (localhost:4747)
-Claude Code / Codex ──────────────▶ real cube (tm-one.local)        ← once the hardware arrives
+Claude Code ──HTTP hook───────────▶ local hub (localhost:4747) ──▶ desktop app ──USB──▶ cube   ← today
+Codex ───────hook → relay.js ─────▶ local hub (localhost:4747)
+Claude Code / Codex ──────────────▶ real cube (tm-one.local)                                   ← once Wi-Fi mode exists
 ```
 
 ## Installation
@@ -30,14 +30,14 @@ npx github:<your-account>/tm-one install
 ```
 
 1. It sets up every tool it finds on your computer (`~/.claude`, `~/.codex`), for all projects.
-2. **Claude Code**: open a new session. The virtual cube starts on its own and its page opens in your browser.
+2. **Claude Code**: open a new session. The local hub starts on its own. Open the [desktop app](#desktop-app-prototype) to see the cube.
 3. **Codex**: approve the hooks once: `/hooks` in the CLI, or **Settings › Hooks** in the app. Codex skips hooks until you approve them, and asks again if they change.
 
 What it writes (each file is backed up first, your other hooks are kept):
 
 ```
-~/.tm-one/app/            a copy of the relay and the virtual cube (the npx cache is temporary)
-~/.claude/settings.json   HTTP hooks, plus SessionStart → relay, which starts the virtual cube
+~/.tm-one/app/            a copy of the relay and the local hub (the npx cache is temporary)
+~/.claude/settings.json   HTTP hooks, plus SessionStart → relay, which starts the local hub
 ~/.codex/hooks.json       command hooks → relay (Codex has no HTTP hooks)
 ```
 
@@ -54,9 +54,8 @@ Nothing to type in a terminal, and updates come through the plugin system.
    /plugin install tm-one --marketplace <your-account>/tm-one
    ```
    Or, in VS Code: `/plugins` › **Marketplaces** tab › add `<your-account>/tm-one` › **Plugins** tab › **TM-ONE** › **Install**.
-2. **Open a new session.** The virtual cube starts on its own and its page opens in your browser.
-
-That's it. Click **"Enable sound"** on the page to hear the chime: browsers block sound until the page has been clicked.
+2. **Open a new session.** The local hub starts on its own.
+3. Open the [desktop app](#desktop-app-prototype) to see the cube. Turn on **Sound** there to hear the chime on the computer.
 
 To remove TM-ONE: `/plugins` › **TM-ONE** › **Uninstall** (or **Disable**). All hooks go with it.
 
@@ -77,12 +76,12 @@ Differences from Claude Code:
 - Does not work with Codex in the cloud: hooks must run on your computer.
 - **Not yet tried on a real Codex.** The files follow OpenAI's documentation, but the exact event payloads still need to be checked.
 
-### Where the virtual cube lives
+### Where the local hub lives
 
-- When started by the plugin, it runs in the background and outlives the session. Later sessions find it again.
+- When started by a session or by the desktop app, it runs in the background and outlives them. Later sessions find it again.
+- It has no web page: `localhost:4747` only answers the hooks, the generic signal and the app.
 - Settings: `~/.tm-one/settings.local.json`. Log: `~/.tm-one/simulator.log`. With the one-command install, its code lives in `~/.tm-one/app/`.
 - To stop it: restart the computer, or `kill $(cat ~/.tm-one/simulator.pid)`.
-- To avoid opening the page on every start: environment variable `TMONE_OPEN=0`.
 
 ## What the plugin does
 
@@ -91,7 +90,7 @@ Differences from Claude Code:
 | `UserPromptSubmit`, `PreToolUse`, `PostToolUse` | Thinking |
 | `PermissionRequest`, `Notification` (`permission_prompt`…) | Waiting |
 | `Stop` (main agent) | Done |
-| `SessionStart` | Idle (the session appears in the list). Also starts the virtual cube if it isn't running. |
+| `SessionStart` | Idle (the session appears in the list). Also starts the local hub if it isn't running. |
 | `Interrupt` (Codex) | Idle |
 | `SessionEnd` | The session disappears |
 
@@ -113,9 +112,9 @@ The relay never writes anything to standard output (for `SessionStart`, the agen
 From a clone, the installer is the same as the `npx` command:
 
 ```bash
-# 1. Start the virtual cube (optional: the first Claude Code or Codex session starts it)
+# 1. Start the local hub (optional: the first Claude Code or Codex session, or the desktop app, starts it)
 npm start
-# → opens http://localhost:4747
+# → listens on http://localhost:4747 (no page: open the desktop app to see the cube)
 
 # 2. Connect Claude Code and Codex to the cube
 npm run hooks:install          # = node hooks/installer.js install
@@ -150,7 +149,28 @@ curl "http://localhost:4747/state?s=end&agent=cursor&session=42"   # removes the
 
 A tool with command-type hooks (like Codex) can also call `node hooks/relay.js --agent <name>`, passing the event JSON on standard input.
 
-The **"Test without Claude"** panel on the page does the same in one click.
+The **"Test without an agent"** panel in the desktop app does the same in one click.
+
+## Desktop app (prototype)
+
+A menu bar app that opens its window when the cube is plugged in. It is the only place where the cube is shown on the computer.
+
+```bash
+cd desktop
+npm install
+npm start          # or, from the root: npm run desktop
+```
+
+- **Menu bar**: the icon takes the color of the cube's state. Closing the window keeps the app running there.
+- **Cube detection**: polls the serial ports every 2 s for an Espressif board (USB vendor id `0x303A`, which the XIAO ESP32-S3 uses). When one is plugged in, the window opens and a notification appears. Any ESP32 board matches for now. Once the firmware names itself "TM-ONE" in its USB descriptors, that board wins over the others.
+- **Sending to the real cube**: once the board answers `hello` (TM-ONE firmware, see [firmware/README.md](firmware/README.md)), the app sends it the display over USB serial at every change. A board without the firmware is left alone. See "USB serial" in `PROTOCOL.md`.
+- **Agents on this computer**: Claude Code and Codex, whether they are installed, how they reach the cube (plugin, hooks, or both, which would make every event arrive twice), and how many of their processes are running. **Connect** runs the same installer as `npx … install`, for that tool only.
+- **The cube on screen**: the window shows the cube live (same colors and rhythm as the real one), with the display mode, the finish, the sessions to track or ignore, and test buttons. **Sound** plays the chime on the computer, even while the window is hidden (off by default).
+- **Local hub**: the app starts it if nothing answers on `localhost:4747`.
+
+Not done yet: packaging and signing (`.dmg`). **Open at login** only works in a packaged app. The app also can't see AI chats that run in a browser.
+
+Electron and `serialport` are only installed in `desktop/`. The rest of the repository still has no dependencies.
 
 ## Multiple agents
 
@@ -158,22 +178,22 @@ Each session is tracked separately (key `agent:session`). Subagents are attached
 
 - **Priority mode** (default): a single color, that of the most urgent state. The order is Waiting › Done › Thinking › Idle.
 - **Bands mode**: one vertical band per active agent, up to 4, left to right in order of arrival. Beyond 4, the most urgent ones are kept.
-- **Choosing which agents are tracked**: on the page, check or uncheck an agent, or click "Always ignore this project". Ignored projects are saved in the settings.
+- **Choosing which agents are tracked**: in the desktop app, check or uncheck a session, or click "Always ignore this project". Ignored projects are saved in the settings.
 - **Timeouts**: "Thinking" with no news for 20 min goes idle. "Done" turns off after 10 min. Unhandled "Waiting" turns off after 30 min. A session silent for 1 h is removed.
 
 ## Layout
 
 ```
 src/state.js             state logic (events → states, priorities, timeouts). Reference for the firmware.
-simulator/server.js      dependency-free HTTP server: /hook, /state, live stream, settings
-simulator/public/        virtual cube page
+simulator/server.js      local hub, dependency-free HTTP server: /hook, /state, live stream, settings (no web page)
 hooks/claude.json        Claude Code plugin hooks
 hooks/codex.json         Codex plugin hooks
-hooks/relay.js           stdin → cube relay, and automatic start of the virtual cube
+hooks/relay.js           stdin → cube relay, and automatic start of the local hub
 hooks/installer.js       one-command install for Claude Code and Codex (without the plugins), also run by npx
-firmware/                coming soon: XIAO ESP32-S3 + 8×8 matrix
+desktop/                 menu bar app (Electron): the cube on screen, display over USB, agent connection, settings
+firmware/                XIAO ESP32-S3 + 8×8 matrix: USB mode, and flash.sh
 test/                    npm test
-PROTOCOL.md              the interface shared by the simulator and the cube
+PROTOCOL.md              the interface shared by the local hub and the cube
 CONTRIBUTING.md          commit conventions
 ```
 
@@ -183,7 +203,7 @@ CONTRIBUTING.md          commit conventions
 npm test
 ```
 
-The tests cover event mapping, a full turn, priorities across multiple agents, bands mode, tracking and per-project rules, timeouts, sounds, the server (hook, generic signal, live stream, protection against other sites), the installer (both tools, merge, backup, removal, detection, the copied relay starting the copied cube), both plugins (consistent manifests and hooks) and the relay (forwarding, silence, automatic cube start).
+The tests cover event mapping, a full turn, priorities across multiple agents, bands mode, tracking and per-project rules, timeouts, sounds, the server (hook, generic signal, live stream, protection against other sites, no web page), the installer (both tools, merge, backup, removal, detection, the copied relay starting the copied hub), both plugins (consistent manifests and hooks), the relay (forwarding, silence, automatic hub start) and the desktop app's logic (cube detection, USB serial link, agent detection and connection, live stream and settings, menu bar icons), without Electron.
 
 To validate the Claude Code plugin: `claude plugin validate .`
 
@@ -193,7 +213,7 @@ Commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 
 ## Roadmap
 
-1. **XIAO ESP32-S3 firmware**: Wi-Fi, mDNS `tm-one.local`, the same interface as `PROTOCOL.md`, animations on the matrix and chime. The one-command install already sends to it with `--url http://tm-one.local`; the plugins' hooks still point to `localhost:4747` and need adapting.
+1. **XIAO ESP32-S3 firmware, Wi-Fi mode** (the USB mode is done): Wi-Fi, mDNS `tm-one.local`, the same interface as `PROTOCOL.md`, animations on the matrix and chime. The one-command install already sends to it with `--url http://tm-one.local`; the plugins' hooks still point to `localhost:4747` and need adapting.
 2. **Chrome extension** for the claude.ai chat.
 3. **Internet relay** (ntfy.sh, then an in-house service) for cloud sessions.
 4. **Companion app** for the Claude Desktop chat.

@@ -1,0 +1,17 @@
+{
+  "name": "tm-one-desktop",
+  "version": "0.1.0",
+  "description": "TM-ONE menu bar app: opens when the cube is plugged in, connects Claude Code and Codex in one click.",
+  "license": "MIT",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "dependencies": {
+    "serialport": "^13.0.0"
+  },
+  "devDependencies": {
+    "electron": "^45.5.0"
+  }
+}

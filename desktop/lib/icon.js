@@ -1,0 +1,75 @@
+'use strict';
+/**
+ * Menu bar icons, drawn in code: a rounded square in the cube's colour for each state.
+ * Idle is an outline, used as a macOS template image (it follows the light or dark menu bar).
+ */
+const zlib = require('zlib');
+
+const COLORS = {
+  thinking: [0x5B, 0x6C, 0xFF],
+  waiting: [0xFF, 0x7A, 0x1A],
+  done: [0x2F, 0xD2, 0x7A],
+};
+
+const CRC = Array.from({ length: 256 }, (_, n) => {
+  let c = n;
+  for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1;
+  return c >>> 0;
+});
+function crc32(buf) {
+  let c = 0xFFFFFFFF;
+  for (const b of buf) c = CRC[(c ^ b) & 0xFF] ^ (c >>> 8);
+  return (c ^ 0xFFFFFFFF) >>> 0;
+}
+function chunk(type, data) {
+  const len = Buffer.alloc(4); len.writeUInt32BE(data.length);
+  const body = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+  const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(body));
+  return Buffer.concat([len, body, crc]);
+}
+
+/** Minimal PNG encoder: 8-bit RGBA, no filtering. */
+function png(width, height, rgba) {
+  const stride = width * 4;
+  const raw = Buffer.alloc((stride + 1) * height);
+  for (let y = 0; y < height; y++) rgba.copy(raw, y * (stride + 1) + 1, y * stride, (y + 1) * stride);
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;  // bit depth
+  ihdr[9] = 6;  // RGBA
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', zlib.deflateSync(raw)),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+const clamp = (v) => Math.min(1, Math.max(0, v));
+
+/** The icon for a state, as a PNG of size × size pixels (36 = 18 pt on a Retina menu bar). */
+function cubePng(state, size = 36) {
+  const rgb = COLORS[state];
+  const half = size / 2 - size * 0.14;
+  const radius = size * 0.18;
+  const stroke = size * 0.09;
+  const rgba = Buffer.alloc(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      // signed distance to the rounded square (negative inside)
+      const qx = Math.abs(x + 0.5 - size / 2) - (half - radius);
+      const qy = Math.abs(y + 0.5 - size / 2) - (half - radius);
+      const d = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - radius;
+      const cover = rgb ? clamp(0.5 - d) : clamp(0.5 - (Math.abs(d + stroke / 2) - stroke / 2));
+      const i = (y * size + x) * 4;
+      const [r, g, b] = rgb || [0, 0, 0];
+      rgba[i] = r; rgba[i + 1] = g; rgba[i + 2] = b; rgba[i + 3] = Math.round(cover * 255);
+    }
+  }
+  return png(size, size, rgba);
+}
+
+const isTemplate = (state) => !COLORS[state];
+
+module.exports = { cubePng, png, isTemplate, COLORS };

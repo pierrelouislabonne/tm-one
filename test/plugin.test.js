@@ -81,7 +81,7 @@ test.after(() => proc && proc.kill());
 /** Runs the relay the way a hook would: JSON on stdin. */
 function relay(args, body, env) {
   return new Promise((resolve) => {
-    const p = execFile(process.execPath, [RELAY, ...args], { env: { ...process.env, TMONE_OPEN: '0', ...env } },
+    const p = execFile(process.execPath, [RELAY, ...args], { env: { ...process.env, ...env } },
       (err, stdout, stderr) => resolve({ code: err ? err.code : 0, stdout, stderr }));
     p.stdin.end(JSON.stringify(body));
   });
@@ -104,7 +104,7 @@ test('relay: missing cube → still exits 0, silently', async () => {
   assert.equal(r.stderr, '');
 });
 
-test('relay --start: starts the virtual cube if not running, then forwards', async () => {
+test('relay --start: starts the local hub if not running, then forwards', async () => {
   const port = PORT + 1;
   const base = `http://127.0.0.1:${port}`;
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-one-data-'));
@@ -128,7 +128,7 @@ test('relay --start: starts the virtual cube if not running, then forwards', asy
   }
 });
 
-test('relay: never starts a virtual cube for a remote address', () => {
+test('relay: never starts a local hub for a remote address', () => {
   assert.equal(localPort('http://tm-one.local'), null);
   assert.equal(localPort('http://localhost:4747'), 4747);
   assert.equal(localPort('http://127.0.0.1'), 80);

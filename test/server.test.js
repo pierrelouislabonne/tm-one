@@ -61,9 +61,10 @@ test('a page from another site cannot drive the cube', async () => {
   assert.equal(r.status, 403);
 });
 
-test('the cube page is served', async () => {
-  const r = await fetch(`${BASE}/`);
-  assert.equal(r.status, 200);
-  assert.match(await r.text(), /virtual cube/);
-  assert.equal((await fetch(`${BASE}/../package.json`)).status, 404);
+test('no web page: the cube is only shown by the desktop app', async () => {
+  for (const p of ['/', '/index.html', '/../package.json']) {
+    const r = await fetch(`${BASE}${p}`);
+    assert.equal(r.status, 404, p);
+    assert.doesNotMatch(r.headers.get('content-type') || '', /html/, p);
+  }
 });

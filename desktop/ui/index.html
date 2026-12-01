@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TM-ONE</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-finish="signal">
+<header>
+  <h1>TM-ONE</h1>
+  <div class="cube-status">
+    <button type="button" class="link" id="retryLink" hidden>Try again</button>
+    <div class="pill mono" aria-live="polite"><span class="dot" id="cubeDot"></span><span id="cubeText">LOOKING FOR THE CUBE…</span></div>
+  </div>
+</header>
+
+<section class="agents" aria-labelledby="agentsTitle">
+  <h2 id="agentsTitle">AGENTS ON THIS COMPUTER</h2>
+  <div class="tools" id="tools" aria-live="polite"></div>
+  <div class="message" id="message" role="status" hidden>
+    <pre id="messageText"></pre>
+    <button type="button" class="link" id="messageClose">Dismiss</button>
+  </div>
+</section>
+
+<main class="cube-view" id="cubeView">
+  <section class="scene" aria-label="Cube">
+    <div class="stage">
+      <div class="halo" id="halo" aria-hidden="true"></div>
+      <div class="cube" role="img" id="cube" aria-label="Cube: idle">
+        <div class="window">
+          <div class="bands" id="bands"><div class="band s-idle"></div></div>
+          <div class="slats"></div>
+          <div class="shade"></div>
+        </div>
+      </div>
+    </div>
+    <div class="readout" aria-live="polite">
+      <div class="readout-state" id="stateText">Idle</div>
+      <div class="readout-detail" id="stateDetail">No active agent.</div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div>
+      <h2>DISPLAY</h2>
+      <div class="settings">
+        <div class="segment" role="group" aria-label="Display mode">
+          <button type="button" data-mode="priority" aria-pressed="true">Priority</button>
+          <button type="button" data-mode="bands" aria-pressed="false">Bands</button>
+        </div>
+        <button type="button" class="button secondary" id="sound" aria-pressed="false">Sound off</button>
+        <label class="field">Finish
+          <select id="finish">
+            <option value="signal">Signal</option>
+            <option value="chalk">Chalk</option>
+            <option value="graphite">Graphite</option>
+          </select>
+        </label>
+      </div>
+    </div>
+
+    <div>
+      <h2>SESSIONS</h2>
+      <div class="table">
+        <table>
+          <thead><tr><th scope="col">Track</th><th scope="col">Project</th><th scope="col">Agent</th><th scope="col">State</th><th scope="col">Since</th><th scope="col"><span class="sr">Rule</span></th></tr></thead>
+          <tbody id="sessions"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <details>
+      <summary>Test without an agent</summary>
+      <div class="test">
+        <label class="field">Session
+          <select id="testSession">
+            <option value="A">Test A</option>
+            <option value="B">Test B</option>
+            <option value="C">Test C</option>
+          </select>
+        </label>
+        <button type="button" class="button secondary" data-test="thinking">Thinking</button>
+        <button type="button" class="button secondary" data-test="waiting">Waiting</button>
+        <button type="button" class="button secondary" data-test="done">Done</button>
+        <button type="button" class="button secondary" data-test="idle">Idle</button>
+        <button type="button" class="button secondary" data-test="end">Close</button>
+      </div>
+      <p class="note">From a terminal: <code>curl "http://localhost:4747/state?s=waiting&amp;agent=codex&amp;session=1"</code></p>
+    </details>
+  </section>
+</main>
+
+<script src="app.js"></script>
+</body>
+</html>

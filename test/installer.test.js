@@ -90,13 +90,16 @@ test('install: Codex gets command hooks to the relay, within its timeouts', () =
   }
 });
 
-test('install: copies everything the relay and the virtual cube need', () => {
+test('install: copies everything the relay and the local hub need, and no web page', () => {
   const h = home();
+  const stale = path.join(h, '.tm-one', 'app', 'simulator', 'public');
+  fs.mkdirSync(stale, { recursive: true });  // left by an older version
   install(h);
   const app = path.join(h, '.tm-one', 'app');
-  for (const f of ['hooks/relay.js', 'hooks/installer.js', 'simulator/server.js', 'simulator/public/index.html', 'src/state.js']) {
+  for (const f of ['hooks/relay.js', 'hooks/installer.js', 'simulator/server.js', 'src/state.js']) {
     assert.ok(fs.existsSync(path.join(app, f)), f);
   }
+  assert.equal(fs.existsSync(stale), false);
 });
 
 test('install twice: no duplicate hooks, unchanged files are left alone', () => {
@@ -196,7 +199,7 @@ test('uninstall --codex keeps the copy that Claude Code still uses', () => {
   assert.ok(fs.existsSync(path.join(h, '.tm-one', 'app', 'hooks', 'relay.js')));
 });
 
-test('the copied relay starts the copied virtual cube', async () => {
+test('the copied relay starts the copied local hub', async () => {
   const h = home();
   install(h);
   const port = 48500 + Math.floor(Math.random() * 400);
@@ -207,7 +210,7 @@ test('the copied relay starts the copied virtual cube', async () => {
   try {
     await new Promise((resolve) => {
       const p = execFile(process.execPath, [relay, '--agent', 'codex', '--url', base, '--start'],
-        { env: { ...process.env, TMONE_OPEN: '0', TMONE_DATA_DIR: dataDir } }, resolve);
+        { env: { ...process.env, TMONE_DATA_DIR: dataDir } }, resolve);
       p.stdin.end(JSON.stringify({ hook_event_name: 'SessionStart', session_id: 'cp1', cwd: '/tmp/x' }));
     });
     pid = Number(fs.readFileSync(path.join(dataDir, 'simulator.pid'), 'utf8'));
