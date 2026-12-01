@@ -6,7 +6,7 @@
  *   - opens its window when the cube is plugged in (USB, Espressif vendor id),
  *   - sends it the display over USB serial, once its firmware has answered,
  *   - finds Claude Code and Codex on this computer and connects them in one click,
- *   - keeps the local hub running and shows the cube: the only place it is shown on the computer,
+ *   - runs the local hub, which every hook talks to, and shows the cube: the only place it is shown,
  *   - walks through a first-run setup: plug the cube in, connect the agents, try it,
  *   - uninstalls TM-ONE from the computer, from its menu.
  *
@@ -17,13 +17,12 @@ const path = require('path');
 const { spawn } = require('child_process');
 const installer = require('./lib/core').load('hooks/installer');
 const usb = require('./lib/usb');
-const hub = require('./lib/hub');
+const localHub = require('./lib/hub');
 const agents = require('./lib/agents');
 const icon = require('./lib/icon');
 const setup = require('./lib/setup');
 const { Link } = require('./lib/link');
 
-const BASE = hub.BASE;
 const LABELS = { idle: 'Idle', thinking: 'Thinking', waiting: 'Waiting', done: 'Done' };
 const REFRESH_AGENTS = 5000;
 const STATES = ['idle', 'thinking', 'waiting', 'done'];
@@ -33,7 +32,8 @@ const status = {
   cube: null,          // { path, name, named, vendorId, productId } or null
   usbError: null,
   link: { state: 'off' },  // the USB serial link: off | connecting | ready | no-firmware | error
-  hub: false,          // the local hub answers
+  hub: false,          // the local hub listens on localhost:4747
+  hubError: null,      // why it doesn't, when it doesn't
   display: null,       // GET /api/state
   tools: [],           // agents.detect()
   running: {},         // { claude: n, codex: n }
@@ -45,7 +45,7 @@ let tray = null;
 let win = null;
 let quitting = false;
 let released = false;
-let stopFollow = () => {};
+let hub = null;       // the local hub, run by the app (lib/hub.js)
 let setupFile = null;
 let progress = { done: false, cube: false };
 let previewed = null;  // what the setup lights on the cube, put back when the window shows again
@@ -93,7 +93,7 @@ function updateTray() {
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: cubeLabel(), enabled: false },
     ...(status.cube && ['no-firmware', 'error'].includes(status.link.state) ? [{ label: 'Connect to the cube again', click: retryLink }] : []),
-    { label: status.hub ? `${LABELS[state]}${active ? ` · ${active} active session${active > 1 ? 's' : ''}` : ''}` : 'Local hub not running', enabled: false },
+    { label: status.hub ? `${LABELS[state]}${active ? ` · ${active} active session${active > 1 ? 's' : ''}` : ''}` : status.hubError ? 'Not receiving events' : 'Starting…', enabled: false },
     { type: 'separator' },
     { label: 'Open TM-ONE', click: showWindow },
     { label: 'Set up TM-ONE…', click: openSetup },
@@ -173,15 +173,14 @@ async function refreshAgents() {
   publish();
 }
 
-/** Settings and test signals from the window, sent to the hub. Returns the new display, or null. */
-const MODES = ['priority', 'bands'];
+/** Settings and test signals from the window, applied by the hub. Returns the new display, or null. */
 const TEST_SESSIONS = ['A', 'B', 'C'];
 function hubActions() {
-  ipcMain.handle('mode', (_e, mode) => (MODES.includes(mode) ? hub.post('/api/mode', { mode }) : null));
-  ipcMain.handle('track', (_e, key, track) => (typeof key === 'string' ? hub.post('/api/track', { key, track: Boolean(track) }) : null));
-  ipcMain.handle('rule', (_e, cwd, ignore) => (typeof cwd === 'string' && cwd ? hub.post('/api/rule', { cwd, ignore: Boolean(ignore) }) : null));
+  ipcMain.handle('mode', (_e, mode) => hub.apply('mode', { mode }));
+  ipcMain.handle('track', (_e, key, track) => hub.apply('track', { key, track: Boolean(track) }));
+  ipcMain.handle('rule', (_e, cwd, ignore) => (cwd ? hub.apply('rule', { cwd, ignore: Boolean(ignore) }) : null));
   ipcMain.handle('test', (_e, state, session) => (TEST_SESSIONS.includes(session)
-    ? hub.post('/state', { s: String(state), agent: 'test', session, cwd: `/tests/project-${session.toLowerCase()}` })
+    ? hub.signal({ s: String(state), agent: 'test', session, cwd: `/tests/project-${session.toLowerCase()}` })
     : null));
 }
 
@@ -254,11 +253,11 @@ async function uninstall() {
     defaultId: 1,
     cancelId: 1,
     message: 'Uninstall TM-ONE from this computer?',
-    detail: 'This removes TM-ONE from Claude Code and Codex (hooks and plugins), stops the local hub '
-      + 'and deletes TM-ONE\'s settings. Backups of the board\'s firmware are kept.',
+    detail: 'This removes TM-ONE from Claude Code and Codex (its hooks) and deletes TM-ONE\'s settings. '
+      + 'Backups of the board\'s firmware are kept.',
   });
   if (response !== 0) return;
-  stopFollow();  // otherwise the app would start the local hub again
+  await hub.stop();  // nothing must save settings once they are deleted
   await link.close();  // the cube goes dark
   const out = [];
   let code;
@@ -303,8 +302,11 @@ async function start() {
   // The cube only lights up while the app runs: on a first run, open at login by default (unticked in Settings).
   if (app.isPackaged && !progress.done) app.setLoginItemSettings({ openAtLogin: true });
   loginStatus();
-  // The hooks find the app where it is now, even after it was moved.
-  if (bundle()) installer.recordApp(bundle());
+  // The hooks run this version's relay, and find the app where it is now, even after it was moved.
+  if (bundle()) {
+    agents.refresh(bundle());
+    installer.recordApp(bundle());
+  }
 
   tray = new Tray(trayImage('idle'));
   updateTray();
@@ -331,24 +333,27 @@ async function start() {
     onError(e) { status.usbError = e.message; publish(); },
   });
 
-  stopFollow = hub.follow({
-    base: BASE,
+  hub = localHub.run({
+    log: app.isPackaged ? null : console.log,
     onState(display) { status.display = display; link.show(display); publish(); },
     onSound(sound) {
       link.sound(sound);
       // The window plays it too (if sound is on there), even while hidden.
       if (win && !win.isDestroyed()) win.webContents.send('sound', sound);
     },
-    onStatus(up) { if (status.hub !== up) { status.hub = up; publish(); } },
+    onStatus(up, message) { status.hub = up; status.hubError = message; publish(); },
   });
+  status.display = hub.display();
+  link.show(status.display);
 
   refreshAgents();
   setInterval(refreshAgents, REFRESH_AGENTS).unref();
 
   // The window exists from the start, hidden, so that it can play sounds.
-  // Opened by hand: show it. Opened at login: wait for the cube.
+  // Opened by hand: show it. Opened at login, or by a new agent session (--hidden): wait for the cube.
   createWindow();
-  if (!app.getLoginItemSettings().wasOpenedAtLogin || status.setup.pending) showWindow();
+  const hidden = app.getLoginItemSettings().wasOpenedAtLogin || process.argv.includes('--hidden');
+  if (!hidden || status.setup.pending) showWindow();
   await offerApplicationsFolder();
 }
 
@@ -365,6 +370,9 @@ if (!app.requestSingleInstanceLock()) {
       link.close().finally(() => app.quit());
     }
   });
+  // Ctrl-C in `npm start`, `kill`, a closed terminal: Node would exit at once, without
+  // before-quit, and the cube would stay lit for 30 s. Quit properly instead.
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => app.quit());
   app.on('window-all-closed', () => { /* stay in the menu bar */ });
   app.whenReady().then(start);
 }

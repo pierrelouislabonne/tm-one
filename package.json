@@ -1,7 +1,7 @@
 {
   "name": "tm-one",
   "version": "0.1.1",
-  "description": "TM-ONE — a light cube that shows the state of your AI agents. Local hub, Claude Code and Codex hooks, desktop app and XIAO ESP32-S3 firmware.",
+  "description": "TM-ONE — a light cube that shows the state of your AI agents. Desktop app with its local hub, Claude Code and Codex hooks, and XIAO ESP32-S3 firmware.",
   "license": "MIT",
   "private": true,
   "engines": { "node": ">=18" },
@@ -11,7 +11,7 @@
     "desktop": "npm --prefix desktop start",
     "test": "node --test test/*.test.js",
     "hooks:install": "node hooks/installer.js",
-    "hooks:uninstall": "node hooks/installer.js --uninstall",
+    "hooks:uninstall": "node hooks/installer.js uninstall",
     "desktop:dist": "npm --prefix desktop run dist"
   }
 }

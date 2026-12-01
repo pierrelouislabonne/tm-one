@@ -31,7 +31,7 @@ Commits follow [Conventional Commits 1.0](https://www.conventionalcommits.org/en
 | `refactor` | Code change that neither fixes a bug nor adds a feature |
 | `perf` | Performance improvement |
 | `style` | Formatting only, no behavior change |
-| `build` | `package.json`, plugin manifests, marketplace files |
+| `build` | `package.json`, electron-builder configuration |
 | `ci` | CI configuration |
 | `chore` | Anything else (`.gitignore`, tooling) |
 | `revert` | Reverts a previous commit (`revert: <original subject>`) |
@@ -44,15 +44,14 @@ Optional, but use one when the change is confined to a single area:
 |---|---|
 | `state` | `src/state.js` |
 | `hub` | `hub/` (local hub server) |
-| `hooks` | `hooks/` (Claude Code and Codex hooks, relay, installer) |
+| `hooks` | `hooks/` (relay, installer, uninstall, launcher) |
 | `desktop` | `desktop/` (menu bar app) |
-| `plugin` | Plugin manifests and marketplaces |
 | `protocol` | `PROTOCOL.md` and the HTTP interface |
 | `firmware` | `firmware/` |
 
 ### Breaking changes
 
-Any change to the HTTP interface in `PROTOCOL.md` that breaks existing clients (the cube, hooks, other tools) is a breaking change. Mark it with `!` after the type/scope **and** a `BREAKING CHANGE:` footer:
+Any change to `PROTOCOL.md` that breaks existing clients (hooks, other tools, the cube's firmware) is a breaking change. Mark it with `!` after the type/scope **and** a `BREAKING CHANGE:` footer:
 
 ```
 feat(protocol)!: rename /api/stream to /api/events
@@ -67,5 +66,5 @@ feat(desktop): add bands mode toggle to the window
 fix(hooks): keep relay silent on stdout for SessionStart
 docs: translate documentation to English
 test(state): cover waiting timeout after 30 min
-build(plugin): bump version to 0.2.0
+build: bump version to 0.2.0
 ```

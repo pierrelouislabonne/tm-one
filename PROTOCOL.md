@@ -1,6 +1,6 @@
 # TM-ONE Protocol v1
 
-The local hub (`hub/server.js`) and the future cube expose the same HTTP interface. Only the address changes: `localhost:4747` for the hub, `tm-one.local` (port 80) for the cube. The hub serves no web page: the cube is shown by the desktop app, which uses `/api/stream` and the settings routes.
+The local hub (`hub/server.js`) runs inside the desktop app, on `localhost:4747`. The agents send it their events over HTTP (first part); the app drives the cube from it, with the text lines of the last part, over USB serial today and over Wi-Fi later. The agents' events never reach the cube itself.
 
 ## States
 
@@ -16,7 +16,7 @@ Priority, highest first: `waiting` › `done` › `thinking` › `idle`. The pse
 ## Inputs
 
 ### `POST /hook?agent=claude`
-Body: the JSON of a Claude Code or Codex hook, unchanged. Claude Code sends it directly (HTTP hook), Codex through `hooks/relay.js` (`?agent=codex`). Fields used: `hook_event_name`, `session_id`, `cwd`, `notification_type` (for `Notification`) and `agent_id` (present inside a subagent).
+Body: the JSON of a Claude Code or Codex hook. Claude Code sends it whole (HTTP hook), Codex through `hooks/relay.js` (`?agent=codex`), which keeps only the fields used: `hook_event_name`, `session_id`, `cwd`, `notification_type` (for `Notification`) and `agent_id` (present inside a subagent).
 
 Response: **always `200` with an empty body**, sent immediately. Claude Code treats an empty body as success and never blocks. Invalid JSON is ignored.
 
@@ -62,6 +62,7 @@ Response: `200` with the current display as JSON, or `400` if the state is unkno
 - `bands`: in `priority` mode, `[global]`. In `bands` mode, one state per active tracked session, at most 4, in order of arrival. Equals `["idle"]` when no session is active.
 
 ### `GET /api/stream` (Server-Sent Events)
+For tools that follow the display. The app itself reads the hub directly.
 - `event: state`: the full display, on every change.
 - `event: sound`: `"chime"` when a tracked session enters `waiting`, `"ding"` when it enters `done`.
 
@@ -81,13 +82,13 @@ Errors are returned as `{ "error": "<message>" }`.
 | `idle` with no event | 1 h | session removed |
 
 ## Security
-- The local hub listens on `127.0.0.1` only, unless started with `--lan`. It serves no web page (`GET` on anything else → `404`).
-- A modifying request carrying an `Origin` header from another site is rejected (`403`). Claude Code hooks don't send one.
-- Only event names, session identifiers and folder paths are transmitted. No conversation text is used.
+- The local hub listens on `127.0.0.1` only (the standalone `node hub/server.js` can take `--lan`). It serves no web page (`GET` on anything else → `404`).
+- A request from a web page of another site is rejected (`403`), whatever its method: `Sec-Fetch-Site` `cross-site` or `same-site`, or an `Origin` that isn't the hub. So is a request whose `Host` isn't `localhost`, `127.0.0.1` or `[::1]` (DNS rebinding). Hooks and curl send none of these.
+- Claude Code sends the whole hook JSON to the hub, prompt and tool output included, over the loopback interface. The relay sends only the fields listed under `/hook`. The hub keeps only event names, session identifiers and folder paths, and the cube receives nothing but the display.
 
 ## USB serial (desktop app → cube)
 
-When the cube is plugged into the computer, the desktop app (`desktop/`) sends it the display over USB serial instead of HTTP. The app stays the hub: hooks keep posting to `localhost:4747`, and the app forwards `bands` to the cube.
+When the cube is plugged into the computer, the desktop app (`desktop/`) sends it the display over USB serial: hooks post to the hub in the app, and the app forwards `bands` to the cube. The Wi-Fi mode (to do) will carry the same lines over the network.
 
 - **Port**: the XIAO ESP32-S3's built-in USB serial (Espressif vendor id `0x303A`). The baud rate is ignored over USB.
 - **Format**: one ASCII text line per message, ending with `\n` (a `\r` before it is ignored). At most 95 characters. Unknown lines are ignored.

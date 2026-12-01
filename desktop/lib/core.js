@@ -3,8 +3,8 @@
  * Where the rest of TM-ONE lives: hooks/ (installer, relay), hub/ and src/.
  *
  * In the repository, it sits next to desktop/. The packaged app carries a copy in its resources
- * (Contents/Resources/core, see "extraResources" in package.json), as plain files: the local hub
- * runs from there, and the installer copies them to ~/.tm-one/app.
+ * (Contents/Resources/core, see "extraResources" in package.json), as plain files: the app runs
+ * the hub from there, and the installer copies what the hooks run to ~/.tm-one/app.
  */
 const fs = require('fs');
 const path = require('path');

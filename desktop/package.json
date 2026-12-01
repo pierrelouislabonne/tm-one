@@ -2,7 +2,7 @@
   "name": "tm-one-desktop",
   "productName": "TM-ONE",
   "version": "0.1.0",
-  "description": "TM-ONE menu bar app: opens when the cube is plugged in, connects Claude Code and Codex in one click.",
+  "description": "TM-ONE menu bar app: runs the local hub, drives the cube, connects Claude Code and Codex in one click.",
   "license": "MIT",
   "private": true,
   "main": "main.js",
@@ -54,7 +54,8 @@
         "from": "../src",
         "to": "core/src",
         "filter": [
-          "state.js"
+          "state.js",
+          "config.js"
         ]
       },
       {

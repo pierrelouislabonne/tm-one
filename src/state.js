@@ -2,9 +2,9 @@
 /**
  * TM-ONE — multi-agent state logic.
  *
- * Receives events (Claude Code hooks or generic requests), keeps track of the
- * state of each agent session, and computes what the cube should display.
- * No dependencies: this file is the reference for the future firmware.
+ * Receives events (Claude Code and Codex hooks, or generic requests), keeps track
+ * of the state of each agent session, and computes what the cube should display.
+ * No dependencies. The hub (hub/server.js) runs it, inside the desktop app.
  */
 
 const STATES = ['idle', 'thinking', 'done', 'waiting'];
@@ -69,7 +69,7 @@ class TmOne {
   }
 
   // ------------------------------------------------------------ inputs
-  /** Raw event from a Claude Code hook (JSON body of the HTTP hook). */
+  /** Raw event from a Claude Code or Codex hook (its JSON). */
   hook(ev, agent = 'claude', now = Date.now()) {
     if (!ev || typeof ev !== 'object' || !ev.session_id) return null;
     const state = stateFromHook(ev);

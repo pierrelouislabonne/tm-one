@@ -2,11 +2,11 @@
 // The desktop app's logic, without Electron or serialport: both are only loaded by the app itself.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const zlib = require('node:zlib');
+const http = require('node:http');
 
 const usb = require('../desktop/lib/usb');
 const agents = require('../desktop/lib/agents');
@@ -77,26 +77,8 @@ test('usb: a failing lister reports once and keeps going', async () => {
 test('agents: nothing installed', () => {
   const home = tmp();
   const [claude, codex] = agents.detect({ home, env: {} });
-  assert.deepEqual(claude, { id: 'claude', name: 'Claude Code', installed: false, plugin: false, hooks: false });
-  assert.deepEqual(codex, { id: 'codex', name: 'Codex', installed: false, plugin: false, hooks: false });
-});
-
-test('agents: sees the TM-ONE plugin in Claude Code and Codex', () => {
-  const home = tmp();
-  fs.mkdirSync(path.join(home, '.claude'));
-  fs.mkdirSync(path.join(home, '.codex'));
-  fs.writeFileSync(path.join(home, '.claude', 'settings.json'), JSON.stringify({ enabledPlugins: { 'tm-one@tm-one': true, 'other@x': true } }));
-  fs.writeFileSync(path.join(home, '.codex', 'config.toml'), '[marketplaces.tm-one]\nsource = "/x"\n\n[plugins."tm-one@tm-one"]\nenabled = true\n');
-  const [claude, codex] = agents.detect({ home, env: {} });
-  assert.equal(claude.installed && claude.plugin && !claude.hooks, true);
-  assert.equal(codex.installed && codex.plugin && !codex.hooks, true);
-});
-
-test('agents: a disabled or absent Codex plugin is not a connection', () => {
-  assert.equal(agents.codexPluginEnabled('[plugins."tm-one@tm-one"]\nenabled = false\n'), false);
-  assert.equal(agents.codexPluginEnabled('[plugins."tm-one@tm-one"]\n\n[plugins."browser@openai"]\nenabled = true\n'), false);
-  assert.equal(agents.codexPluginEnabled('[marketplaces.tm-one]\nsource = "/x"\n'), false);
-  assert.equal(agents.claudePluginEnabled({ enabledPlugins: { 'tm-one@tm-one': false } }), false);
+  assert.deepEqual(claude, { id: 'claude', name: 'Claude Code', installed: false, hooks: false });
+  assert.deepEqual(codex, { id: 'codex', name: 'Codex', installed: false, hooks: false });
 });
 
 test('agents: connect then disconnect writes and removes the hooks', () => {
@@ -114,6 +96,34 @@ test('agents: connect then disconnect writes and removes the hooks', () => {
   assert.deepEqual(agents.connect('cursor'), { ok: false, message: 'Unknown tool: cursor' });
 });
 
+/** A stand-in for the packaged TM-ONE.app: the installer only checks that its binary is there. */
+function fakeBundle() {
+  const bundle = path.join(tmp(), 'TM-ONE.app');
+  fs.mkdirSync(path.join(bundle, 'Contents', 'MacOS'), { recursive: true });
+  fs.writeFileSync(path.join(bundle, 'Contents', 'MacOS', 'TM-ONE'), '');
+  return bundle;
+}
+
+test('agents: at launch, the packaged app brings the connected tools up to date, and only them', () => {
+  const home = tmp();
+  fs.mkdirSync(path.join(home, '.claude'));
+  fs.mkdirSync(path.join(home, '.codex'));
+  const bundle = fakeBundle();
+  assert.equal(agents.refresh(bundle, { home, env: {} }), null, 'nothing connected: nothing written');
+  assert.equal(fs.existsSync(path.join(home, '.tm-one')), false);
+
+  agents.connect('codex', { home, env: {} });  // connected with node, from a terminal
+  const relay = path.join(home, '.tm-one', 'app', 'hooks', 'relay.js');
+  fs.writeFileSync(relay, '// an older version');
+  const r = agents.refresh(bundle, { home, env: {} });
+  assert.equal(r.ok, true, r.message);
+  assert.doesNotMatch(fs.readFileSync(relay, 'utf8'), /older version/, 'this version\'s relay');
+  const hooks = JSON.parse(fs.readFileSync(path.join(home, '.codex', 'hooks.json'), 'utf8'));
+  assert.match(hooks.hooks.Stop[0].hooks[0].command, /tm-one-node" ".*relay\.js" --agent codex$/, 'now run by the app\'s Node.js');
+  assert.equal(fs.existsSync(path.join(home, '.claude', 'settings.json')), false, 'Claude Code was not connected: left alone');
+  assert.match(agents.refresh(bundle, { home, env: {} }).message, /unchanged/, 'the next launch changes nothing');
+});
+
 test('agents: counts claude and codex processes, nothing else', () => {
   const ps = [
     '/Applications/Claude.app/Contents/MacOS/Claude',
@@ -127,62 +137,45 @@ test('agents: counts claude and codex processes, nothing else', () => {
   assert.deepEqual(agents.countRunning(ps), { claude: 3, codex: 1 });
 });
 
-// ------------------------------------------------------------------ hub
-test('hub: parses Server-Sent Events, keeping an incomplete one for later', () => {
-  const [events, rest] = hub.parseSSE('event: state\ndata: {"global":"idle"}\n\n: ping\n\nevent: sound\r\ndata: "chime"\r\n\r\nevent: state\ndata: {"glo');
-  assert.deepEqual(events, [{ event: 'state', data: '{"global":"idle"}' }, { event: 'sound', data: '"chime"' }]);
-  assert.equal(rest, 'event: state\ndata: {"glo');
-});
-
-test('hub: follows the local hub live, without starting another one', async () => {
-  const port = 47900 + Math.floor(Math.random() * 90);
-  const base = `http://127.0.0.1:${port}`;
-  const proc = spawn(process.execPath, [path.join(__dirname, '..', 'hub', 'server.js'), '--port', String(port)], { stdio: 'ignore' });
-  try {
-    for (let i = 0; i < 50; i++) { try { await fetch(`${base}/api/state`); break; } catch { await wait(100); } }
-    const states = [];
-    const sounds = [];
-    let started = 0;
-    const stop = hub.follow({ base, start: async () => { started += 1; }, onState: (d) => states.push(d.global), onSound: (s) => sounds.push(s) });
-    await wait(200);
-    await fetch(`${base}/hook?agent=claude`, { method: 'POST', body: JSON.stringify({ hook_event_name: 'PermissionRequest', session_id: 'd1', cwd: '/tmp/x' }) });
-    await wait(200);
-    stop();
-    assert.equal(started, 0);
-    assert.deepEqual(states, ['idle', 'waiting']);
-    assert.deepEqual(sounds, ['chime']);
-  } finally {
-    proc.kill();
-  }
-});
-
-test('hub: the window changes settings and sends test signals through post()', async () => {
-  const port = 47990 + Math.floor(Math.random() * 9);
-  const base = `http://127.0.0.1:${port}`;
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-one-post-'));
-  const proc = spawn(process.execPath, [path.join(__dirname, '..', 'hub', 'server.js'), '--port', String(port)],
-    { stdio: 'ignore', env: { ...process.env, TMONE_DATA_DIR: dataDir } });
-  try {
-    for (let i = 0; i < 50; i++) { try { await fetch(`${base}/api/state`); break; } catch { await wait(100); } }
-    assert.equal((await hub.post('/api/mode', { mode: 'bands' }, base)).mode, 'bands');
-    const d = await hub.post('/state', { s: 'waiting', agent: 'test', session: 'A', cwd: '/tests/project-a' }, base);
-    assert.equal(d.global, 'waiting');
-    assert.equal((await hub.post('/api/rule', { cwd: '/tests/project-a', ignore: true }, base)).global, 'idle');
-    assert.equal(await hub.post('/api/mode', { mode: 'nope' }, base), null);
-  } finally {
-    proc.kill();
-  }
-  assert.equal(await hub.post('/api/mode', { mode: 'bands' }, 'http://127.0.0.1:9'), null, 'no hub: null, no throw');
-});
-
-test('hub: starts the local hub when nothing answers, at most every 30 s', async () => {
-  let started = 0;
+// ------------------------------------------------------------------ hub (run by the app)
+test('hub: the app runs it, and hears every change and sound', async () => {
+  const states = [];
+  const sounds = [];
   const status = [];
-  const stop = hub.follow({ base: 'http://127.0.0.1:9', retry: 5, start: async () => { started += 1; }, onStatus: (up) => status.push(up) });
-  await wait(150);
-  stop();
-  assert.equal(started, 1);
-  assert.ok(status.length > 1 && status.every((up) => up === false));
+  const port = 48000 + Math.floor(Math.random() * 400);
+  const h = hub.run({ port, dataDir: tmp(), onState: (d) => states.push(d.global), onSound: (s) => sounds.push(s), onStatus: (up) => status.push(up) });
+  try {
+    await wait(50);
+    assert.deepEqual(status, [true]);
+    assert.equal(h.up, true);
+    await fetch(`http://127.0.0.1:${port}/hook?agent=claude`, { method: 'POST', body: JSON.stringify({ hook_event_name: 'PermissionRequest', session_id: 'd1', cwd: '/tmp/x' }) });
+    assert.deepEqual(states, ['waiting']);
+    assert.deepEqual(sounds, ['chime']);
+    assert.equal(h.apply('mode', { mode: 'bands' }).mode, 'bands', 'the window\'s settings');
+    assert.equal(h.signal({ s: 'done', agent: 'test', session: 'A' }).sessions.length, 2, 'the window\'s test signals');
+    assert.equal(h.apply('mode', { mode: 'nope' }), null);
+  } finally {
+    await h.stop();
+  }
+});
+
+test('hub: a port already taken is tried again until it frees up', async () => {
+  const blocker = http.createServer();
+  const port = await new Promise((r) => blocker.listen(0, '127.0.0.1', () => r(blocker.address().port)));
+  const status = [];
+  const h = hub.run({ port, dataDir: tmp(), retry: 20, onStatus: (up, message) => status.push([up, message]) });
+  try {
+    await wait(60);
+    assert.equal(h.up, false);
+    assert.match(status[0][1], new RegExp(`Port ${port} is used by another program`));
+    assert.ok(h.display().bands, 'the display still works meanwhile');
+    await new Promise((r) => blocker.close(r));
+    await wait(80);
+    assert.equal(h.up, true);
+    assert.deepEqual(status.at(-1), [true, null]);
+  } finally {
+    await h.stop();
+  }
 });
 
 // ------------------------------------------------------------------ icon
@@ -365,11 +358,11 @@ test('core: hooks, hub and src next to desktop/, or in the packaged app\'s resou
   assert.equal(core.load('hooks/installer'), require('../hooks/installer'));
 });
 
-test('core: the packaged app carries everything the installer copies', () => {
+test('core: the packaged app carries the hub it runs and everything the installer copies', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'desktop', 'package.json'), 'utf8'));
   const packed = pkg.build.extraResources.flatMap((r) => (r.filter
     ? r.filter.map((f) => path.posix.join(r.to.replace(/^core\/?/, ''), f))
     : [r.to.replace(/^core\//, '')]));
-  for (const f of require('../hooks/installer').APP_FILES) assert.ok(packed.includes(f), f);
+  for (const f of [...require('../hooks/installer').APP_FILES, 'hub/server.js', 'src/state.js']) assert.ok(packed.includes(f), f);
 });
 

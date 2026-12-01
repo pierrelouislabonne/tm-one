@@ -1,33 +1,31 @@
 #!/usr/bin/env node
 'use strict';
 /**
- * TM-ONE relay: reads a hook's JSON on standard input and sends it to the cube.
+ * TM-ONE relay: reads a hook's JSON on standard input and sends the hub what it needs of it.
  *
  *   node hooks/relay.js --agent codex            → POST http://localhost:4747/hook?agent=codex
- *   node hooks/relay.js --agent claude --start   → first starts the local hub if it isn't running
- *   node hooks/relay.js --agent codex --url http://tm-one.local   → to another address
+ *   node hooks/relay.js --agent claude --start   → opens the TM-ONE app first if it isn't running
  *
- * Used by tools without HTTP hooks (Codex), and by SessionStart in both plugins.
+ * Used by every Codex hook (Codex has no HTTP hooks), and by SessionStart in both tools
+ * (Claude Code only runs commands there): a new session opens the app, which runs the hub.
  *
  * Rules:
+ *   - Only the fields the hub reads are sent: a hook's JSON also holds the prompt and the
+ *     tools' inputs and outputs.
  *   - Nothing on standard output: for SessionStart, Claude Code and Codex would add that text
  *     to the agent's context.
  *   - Always exit code 0: a missing cube must never get in the agent's way.
  *
  * Environment variables:
- *   TMONE_URL        cube address when --url is not given (default http://localhost:4747)
- *   TMONE_DATA_DIR   folder for the local hub's settings and log (default ~/.tm-one)
- *
- * Nothing is ever opened in a browser: the cube is shown by the desktop app only.
+ *   TMONE_APP   the TM-ONE app (macOS) that --start opens, set by hooks/tm-one-node
+ *   TMONE_URL   the hub's address, for development (default http://localhost:4747)
  */
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
 const { spawn } = require('child_process');
+const config = require('../src/config');
 
-const SERVER = path.join(__dirname, '..', 'hub', 'server.js');
+const FIELDS = ['hook_event_name', 'session_id', 'cwd', 'notification_type', 'agent_id'];
 const SEND_TIMEOUT = 1500;
-const START_TIMEOUT = 4000;
+const START_TIMEOUT = 5000;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -41,16 +39,24 @@ function readStdin() {
   });
 }
 
-async function send(base, agent, body) {
+/** The fields of a hook's JSON that the hub reads, or null when it isn't a JSON object. */
+function pick(body) {
+  let ev;
+  try { ev = JSON.parse(body); } catch { return null; }
+  if (!ev || typeof ev !== 'object' || Array.isArray(ev)) return null;
+  return Object.fromEntries(FIELDS.filter((k) => ev[k] !== undefined).map((k) => [k, ev[k]]));
+}
+
+async function send(base, agent, ev) {
   try {
     const r = await fetch(`${base}/hook?agent=${encodeURIComponent(agent)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: body || '{}',
+      body: JSON.stringify(ev),
       signal: AbortSignal.timeout(SEND_TIMEOUT),
     });
     await r.arrayBuffer();
-    return true;
+    return r.ok;
   } catch {
     return false;
   }
@@ -60,32 +66,17 @@ async function isUp(base) {
   try { return (await fetch(`${base}/api/state`, { signal: AbortSignal.timeout(500) })).ok; } catch { return false; }
 }
 
-/** The local hub is only started for a local address. */
-function localPort(base) {
-  try {
-    const u = new URL(base);
-    if (!['localhost', '127.0.0.1', '[::1]'].includes(u.hostname)) return null;
-    return Number(u.port) || 80;
-  } catch { return null; }
-}
-
-/**
- * Starts the local hub in the background (it outlives the session) and waits for it to answer.
- * `execPath`: the desktop app passes its own Electron binary, with ELECTRON_RUN_AS_NODE=1 in `env`.
- */
-async function startHub(base, port, env = process.env, execPath = process.execPath) {
-  const dataDir = env.TMONE_DATA_DIR || path.join(os.homedir(), '.tm-one');
-  fs.mkdirSync(dataDir, { recursive: true });
-  const logFile = fs.openSync(path.join(dataDir, 'hub.log'), 'a');
-  const p = spawn(execPath, [SERVER, '--port', String(port)], {
-    detached: true,
-    stdio: ['ignore', logFile, logFile],
-    env: { ...env, TMONE_DATA_DIR: dataDir },
-  });
+/** Opens the app in the background, without its window (macOS). */
+function openApp(app) {
+  const p = spawn('open', ['-g', '-a', app, '--args', '--hidden'], { detached: true, stdio: 'ignore' });
   p.on('error', () => {});
   p.unref();
-  fs.closeSync(logFile);
-  fs.writeFileSync(path.join(dataDir, 'hub.pid'), String(p.pid));
+}
+
+/** Opens the app and waits for its hub to answer. `open`: how, replaced in tests. */
+async function startApp(base, app, open = openApp) {
+  if (!app) return false;
+  open(app);
   const deadline = Date.now() + START_TIMEOUT;
   while (Date.now() < deadline) {
     if (await isUp(base)) return true;
@@ -94,24 +85,24 @@ async function startHub(base, port, env = process.env, execPath = process.execPa
   return false;
 }
 
-async function relay({ body, agent = 'claude', start = false, url, env = process.env }) {
-  const base = (url || env.TMONE_URL || 'http://localhost:4747').replace(/\/+$/, '');
-  if (await send(base, agent, body)) return 'sent';
-  const port = start ? localPort(base) : null;
-  if (port === null) return 'absent';
-  // Two sessions may start at the same time: the second finds the port taken, which is fine.
-  if (!(await isUp(base)) && !(await startHub(base, port, env))) return 'absent';
-  return (await send(base, agent, body)) ? 'started' : 'absent';
+/** Returns 'sent', 'started' (after opening the app), 'absent' or 'invalid'. */
+async function relay({ body, agent = 'other', start = false, env = process.env, open } = {}) {
+  const ev = pick(body);
+  if (!ev) return 'invalid';
+  const base = (env.TMONE_URL || config.BASE).replace(/\/+$/, '');
+  if (await send(base, agent, ev)) return 'sent';
+  if (!start || !(await startApp(base, env.TMONE_APP, open))) return 'absent';
+  return (await send(base, agent, ev)) ? 'started' : 'absent';
 }
 
 async function main(argv) {
   const a = argv.slice(2);
-  const val = (n) => { const i = a.indexOf(n); return i >= 0 ? a[i + 1] : undefined; };
+  const i = a.indexOf('--agent');
   const body = await readStdin();
-  await relay({ body, agent: val('--agent') || 'claude', url: val('--url'), start: a.includes('--start') });
+  await relay({ body, agent: (i >= 0 && a[i + 1]) || 'other', start: a.includes('--start') });
 }
 
 if (require.main === module) {
   main(process.argv).catch(() => {}).finally(() => process.exit(0));
 }
-module.exports = { relay, localPort, startHub, isUp };
+module.exports = { relay, pick, isUp, FIELDS };

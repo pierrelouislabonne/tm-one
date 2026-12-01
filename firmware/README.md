@@ -13,7 +13,7 @@ The cube plugs into the computer. The desktop app (`../desktop/`) sends it the d
 
 ### Flashing
 
-Quit the TM-ONE app first (menu bar › Quit TM-ONE): it holds the serial port. Then, from the repository root:
+Quit the TM-ONE app first (menu bar › Quit TM-ONE): it holds the serial port. Don't open a new Claude Code or Codex session meanwhile: it would open the app again. Then, from the repository root:
 
 ```bash
 sh firmware/flash.sh              # matrix DIN on D0
@@ -22,7 +22,7 @@ sh firmware/flash.sh --pin D3     # another pin
 
 The first run downloads `arduino-cli` to `~/.tm-one/tools`, then the ESP32 support for Arduino and the Adafruit NeoPixel library (about 7 GB once installed). Before writing, it saves the board's whole flash to `~/.tm-one/backups/`, and prints the command that puts it back. macOS and Linux.
 
-At power-up, the matrix flashes dim white for 0.2 s. Start the app (`npm run desktop`): the window shows **Cube connected · firmware 0.1.0**.
+At power-up, the matrix flashes dim white for 0.2 s. Open the TM-ONE app again: the window shows **Cube connected · firmware 0.1.0**.
 
 ### Settings (top of `tm-one/tm-one.ino`)
 
@@ -56,9 +56,8 @@ XIAO GND ─────────▶ matrix −      1000 µF capacitor betwe
 
 ## Wi-Fi mode (to do)
 
-So the cube can work away from the computer, following `../PROTOCOL.md` and the logic in `../src/state.js`:
+So the cube can sit away from the computer. The desktop app keeps the hub and the state logic: it sends the cube the same lines as over USB (`show`, `sound`, see `../PROTOCOL.md`), over the local network instead. The agents' events never reach the cube.
 
 1. **Wi-Fi**: credentials received over USB on first plug-in, then stored.
-2. **mDNS**: the cube announces itself as `tm-one.local`.
-3. **HTTP server**: `POST /hook`, `GET /state`, `GET /api/state`, with the same immediate response (200, empty body) as the local hub.
-4. **State**: port of `src/state.js` (sessions, priorities, timeouts, bands mode).
+2. **mDNS**: the cube announces itself as `tm-one.local`, and the app finds it.
+3. **Lines over the network**: a small TCP server that reads the lines of the "USB serial" section, with the same handshake and keepalive.

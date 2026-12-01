@@ -1,69 +1,41 @@
 'use strict';
 /**
- * Finds Claude Code and Codex on this computer, tells how they reach the cube, and connects them.
+ * Finds Claude Code and Codex on this computer, tells whether they reach TM-ONE, and connects them.
  *
- * "Connected" means the TM-ONE plugin is enabled, or the TM-ONE hooks are in the tool's
- * user configuration (the one-command install). Both at once means every event arrives twice.
- * Project-level hooks (--project) are not looked at.
+ * "Connected" means the TM-ONE hooks are in the tool's user configuration. Project-level hooks
+ * (--project) are not looked at.
  */
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const { execFile } = require('child_process');
-const installer = require('./core').load('hooks/installer');
+const core = require('./core');
+
+const installer = core.load('hooks/installer');
+const config = core.load('src/config');
 
 const TOOLS = [
-  { id: 'claude', name: 'Claude Code' },
-  { id: 'codex', name: 'Codex' },
+  { id: 'claude', name: 'Claude Code', file: 'settings.json' },
+  { id: 'codex', name: 'Codex', file: 'hooks.json' },
 ];
 
 function readJson(file) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
 }
-function readText(file) {
-  try { return fs.readFileSync(file, 'utf8'); } catch { return ''; }
-}
 
-function hasTmOneHooks(config) {
-  return Object.values((config && config.hooks) || {})
+function hasTmOneHooks(settings) {
+  return Object.values((settings && settings.hooks) || {})
     .some((groups) => (groups || []).some((g) => (g.hooks || []).some(installer.isTmOne)));
 }
 
-/** Claude Code lists plugins in settings.json: "enabledPlugins": { "tm-one@<marketplace>": true } */
-function claudePluginEnabled(settings) {
-  return Object.entries((settings && settings.enabledPlugins) || {}).some(([k, on]) => on === true && k.startsWith('tm-one@'));
-}
-
-/** Codex lists plugins in config.toml: [plugins."tm-one@<marketplace>"] then enabled = true */
-function codexPluginEnabled(toml) {
-  let inside = false;
-  for (const raw of String(toml || '').split(/\r?\n/)) {
-    const line = raw.trim();
-    if (line.startsWith('[')) { inside = /^\[plugins\."tm-one@[^"]+"\]$/.test(line); continue; }
-    if (inside && /^enabled\s*=\s*true\b/.test(line)) return true;
-  }
-  return false;
-}
-
-/** [{ id, name, installed, plugin, hooks }] for Claude Code and Codex. */
-function detect({ home = os.homedir(), env = process.env } = {}) {
-  const claudeDir = env.CLAUDE_CONFIG_DIR || path.join(home, '.claude');
-  const codexDir = env.CODEX_HOME || path.join(home, '.codex');
-  const claudeSettings = readJson(path.join(claudeDir, 'settings.json'));
-  return [
-    {
-      ...TOOLS[0],
-      installed: fs.existsSync(claudeDir),
-      plugin: claudePluginEnabled(claudeSettings),
-      hooks: hasTmOneHooks(claudeSettings),
-    },
-    {
-      ...TOOLS[1],
-      installed: fs.existsSync(codexDir),
-      plugin: codexPluginEnabled(readText(path.join(codexDir, 'config.toml'))),
-      hooks: hasTmOneHooks(readJson(path.join(codexDir, 'hooks.json'))),
-    },
-  ];
+/** [{ id, name, installed, hooks }] for Claude Code and Codex. */
+function detect({ home, env } = {}) {
+  const dirs = config.toolDirs({ ...(home ? { home } : {}), ...(env ? { env } : {}) });
+  return TOOLS.map(({ id, name, file }) => ({
+    id,
+    name,
+    installed: fs.existsSync(dirs[id]),
+    hooks: hasTmOneHooks(readJson(path.join(dirs[id], file))),
+  }));
 }
 
 /**
@@ -95,20 +67,34 @@ function running() {
   });
 }
 
+function runInstaller(args, { home, env } = {}) {
+  const out = [];
+  const opts = { log: (m) => out.push(m), error: (m) => out.push(m) };
+  if (home) opts.home = home;
+  if (env) opts.env = env;
+  let code;
+  try { code = installer.run(args, opts); } catch (e) { out.push(e.message); code = 1; }
+  return { ok: code === 0, message: out.join('\n') };
+}
+
 /**
  * Adds (or removes) the TM-ONE hooks for one tool, with the same installer as `npx … install`.
  * `app`: the packaged TM-ONE.app (macOS), whose own Node.js then runs the hooks.
  */
 function connect(id, { uninstall = false, home, env, app } = {}) {
   if (!TOOLS.some((t) => t.id === id)) return { ok: false, message: `Unknown tool: ${id}` };
-  const out = [];
-  const opts = { log: (m) => out.push(m), error: (m) => out.push(m) };
-  if (home) opts.home = home;
-  if (env) opts.env = env;
-  let code;
-  const args = [uninstall ? 'uninstall' : 'install', `--${id}`, ...(app && !uninstall ? ['--app', app] : [])];
-  try { code = installer.run(args, opts); } catch (e) { out.push(e.message); code = 1; }
-  return { ok: code === 0, message: out.join('\n') };
+  return runInstaller([uninstall ? 'uninstall' : 'install', `--${id}`, ...(app && !uninstall ? ['--app', app] : [])], { home, env });
 }
 
-module.exports = { detect, running, countRunning, connect, claudePluginEnabled, codexPluginEnabled, hasTmOneHooks, TOOLS };
+/**
+ * The packaged app, at every launch: brings the connected tools' hooks and ~/.tm-one/app up to
+ * date with this version of the app. Tools that aren't connected are left alone, and so are
+ * files that wouldn't change (Codex asks to approve its hooks again whenever they do).
+ */
+function refresh(app, { home, env } = {}) {
+  const ids = detect({ home, env }).filter((t) => t.hooks).map((t) => t.id);
+  if (!ids.length) return null;
+  return runInstaller(['install', ...ids.map((id) => `--${id}`), '--app', app], { home, env });
+}
+
+module.exports = { detect, running, countRunning, connect, refresh, hasTmOneHooks, TOOLS };

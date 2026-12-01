@@ -77,7 +77,7 @@ void updateSound(uint32_t now) {
 }
 
 // ------------------------------------------------------------------ light
-// Same rhythm as the virtual cube: breathing over 2.6 s, blinking over 1.1 s (on 55 %).
+// Same rhythm as the cube in the desktop app: breathing over 2.6 s, blinking over 1.1 s (on 55 %).
 float level(State s, uint32_t now) {
   switch (s) {
     case THINKING: return 0.35f + 0.65f * (0.5f - 0.5f * cosf(2 * PI * (now % 2600) / 2600.0f));

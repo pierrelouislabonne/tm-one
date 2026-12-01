@@ -1,110 +1,55 @@
 'use strict';
 /**
- * Keeps the local hub running (every hook talks to it), follows its live stream and changes its settings.
+ * Runs the local hub inside the app: every hook talks to it on localhost:4747, and the app drives
+ * the cube from it. Once the app has quit, nothing listens: a new Claude Code or Codex session
+ * opens the app again (hooks/relay.js --start).
  *
- * The app does not host the server itself: hooks may already have started one, and it must
- * outlive the app. When it is missing, the app starts it the same way the relay does.
+ * When the port is taken (`npm start` from a clone, or a hub left by an older version), it tries
+ * again every few seconds, and reports it through onStatus(false, message) meanwhile.
  */
-const relay = require('./core').load('hooks/relay');
+const core = require('./core');
 
-const { isUp, localPort } = relay;
-
-const BASE = 'http://localhost:4747';
-const RESTART_EVERY = 30e3;  // a port held by another program must not make us spawn a server every 2 s
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-/** Splits a Server-Sent Events buffer into complete events. Returns [events, rest]. */
-function parseSSE(buffer) {
-  const blocks = buffer.split(/\r?\n\r?\n/);
-  const rest = blocks.pop();
-  const events = [];
-  for (const block of blocks) {
-    let event = 'message';
-    const data = [];
-    for (const line of block.split(/\r?\n/)) {
-      if (!line || line.startsWith(':')) continue;
-      const i = line.indexOf(':');
-      const field = i < 0 ? line : line.slice(0, i);
-      const value = i < 0 ? '' : line.slice(i + 1).replace(/^ /, '');
-      if (field === 'event') event = value;
-      else if (field === 'data') data.push(value);
-    }
-    if (data.length) events.push({ event, data: data.join('\n') });
-  }
-  return [events, rest];
-}
-
-/** Starts the local hub with the app's own binary: in Electron, ELECTRON_RUN_AS_NODE turns it into Node. */
-function startHub(base) {
-  const port = localPort(base);
-  if (port === null) return Promise.resolve(false);
-  return relay.startHub(base, port, { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, process.execPath);
-}
+const { createHub } = core.load('hub/server');
+const { PORT } = core.load('src/config');
 
 /**
- * Follows /api/stream: onState(display), onSound('chime' | 'ding'), onStatus(up).
- * Starts the local hub when nothing answers, and reconnects after `retry` ms. Returns stop().
+ * onState(display) · onSound('chime' | 'ding') · onStatus(up, message)
+ * Returns { display(), apply(name, body), signal(query), stop(), up }.
  */
-function follow({ base = BASE, onState, onSound, onStatus, start = startHub, retry = 2000 } = {}) {
+function run({ port = PORT, dataDir, log = null, retry = 5000, onState, onSound, onStatus } = {}) {
+  const hub = createHub({ ...(dataDir ? { dataDir } : {}), log });
+  hub.tmOne.onChange((display, sound) => {
+    if (onState) onState(display);
+    if (sound && onSound) onSound(sound);
+  });
+  let up = false;
   let stopped = false;
-  let ctrl = null;
-  let lastStart = 0;
+  let timer = null;
 
-  (async () => {
-    while (!stopped) {
-      try {
-        if (!(await isUp(base)) && Date.now() - lastStart > RESTART_EVERY) {
-          lastStart = Date.now();
-          await start(base);
-        }
-        ctrl = new AbortController();
-        const r = await fetch(`${base}/api/stream`, { signal: ctrl.signal });
-        if (!r.ok || !r.body) throw new Error(`HTTP ${r.status}`);
-        if (onStatus) onStatus(true);
-        const reader = r.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = '';
-        for (;;) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          const [events, rest] = parseSSE(buffer);
-          buffer = rest;
-          for (const e of events) {
-            let data;
-            try { data = JSON.parse(e.data); } catch { continue; }
-            if (e.event === 'state' && onState) onState(data);
-            if (e.event === 'sound' && onSound) onSound(data);
-          }
-        }
-      } catch { /* not running, stopped, or aborted */ }
-      if (stopped) break;
-      if (onStatus) onStatus(false);
-      await sleep(retry);
+  async function attempt() {
+    try {
+      await hub.listen(port);
+      up = true;
+      if (onStatus) onStatus(true, null);
+    } catch (e) {
+      if (stopped) return;
+      if (onStatus) {
+        onStatus(false, e.code === 'EADDRINUSE'
+          ? `Port ${port} is used by another program. TM-ONE tries again every ${Math.round(retry / 1000)} s.`
+          : e.message);
+      }
+      timer = setTimeout(attempt, retry);
     }
-  })();
-
-  return () => { stopped = true; if (ctrl) ctrl.abort(); };
-}
-
-/**
- * Sends a request to the hub (no Origin header, so it is accepted) and returns the new display, or null.
- *   post('/api/mode', { mode })  ·  post('/api/track', { key, track })  ·  post('/api/rule', { cwd, ignore })
- *   post('/state', { s, agent, session, cwd })  (test signal)
- */
-async function post(path, body, base = BASE) {
-  try {
-    const r = await fetch(`${base}${path}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body || {}),
-      signal: AbortSignal.timeout(2000),
-    });
-    return r.ok ? await r.json() : null;
-  } catch {
-    return null;
   }
+  attempt();
+
+  return {
+    display: () => hub.tmOne.display(),
+    apply: hub.apply,
+    signal: hub.signal,
+    stop() { stopped = true; clearTimeout(timer); up = false; return hub.close(); },
+    get up() { return up; },
+  };
 }
 
-module.exports = { follow, parseSSE, startHub, post, BASE };
+module.exports = { run };

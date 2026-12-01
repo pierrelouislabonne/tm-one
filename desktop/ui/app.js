@@ -25,20 +25,16 @@ function changed(node, key) {
 /** What to say about one tool, and which button to offer. */
 function describeTool(t) {
   if (!t.installed) return { text: 'Not found on this computer', dot: '' };
-  if (t.plugin && t.hooks) {
-    return { text: 'Connected twice: plugin and hooks', dot: 'warn', hint: 'Every event reaches the cube twice. Remove the hooks to keep the plugin.', action: ['disconnect', 'Remove the hooks'] };
-  }
-  if (t.plugin) return { text: 'Connected through the TM-ONE plugin', dot: 'ok', hint: t.id === 'claude' ? 'Managed in Claude Code: /plugins.' : 'Managed in Codex: Plugins.' };
   if (t.hooks) {
     return {
-      text: 'Connected through hooks', dot: 'ok', action: ['disconnect', 'Disconnect'],
+      text: 'Connected', dot: 'ok', action: ['disconnect', 'Disconnect'],
       hint: t.id === 'codex' ? 'Codex runs the hooks once you approve them: /hooks in the CLI, Settings › Hooks in the app.' : 'Open a new session for the change to apply.',
     };
   }
   return { text: 'Not connected', dot: '', action: ['connect', 'Connect'] };
 }
 
-const connected = (t) => t.plugin || t.hooks;
+const connected = (t) => t.hooks;
 
 function renderTools(container, tools, running) {
   if (!changed(container, [tools, running, busy])) return;
@@ -129,11 +125,11 @@ function sessionRow(s) {
     el('td', {}, rule || null));
 }
 
-function renderDisplay(display, up) {
+function renderDisplay(display, up, error) {
   $('cubeView').classList.toggle('offline', !up);
   if (!up) {
-    $('stateText').textContent = 'Hub not running';
-    $('stateDetail').textContent = 'Starting the local hub…';
+    $('stateText').textContent = error ? 'Not receiving events' : 'Starting…';
+    $('stateDetail').textContent = error || '';
     lastDisplay = '';
     return;
   }
@@ -386,7 +382,7 @@ function render(s) {
   current = s;
   renderCube(s);
   renderTools($('tools'), s.tools || [], s.running || {});
-  renderDisplay(s.display, s.hub);
+  renderDisplay(s.display, s.hub, s.hubError);
   const pending = s.setup && s.setup.pending;
   if (!setup.open && pending) openSetup(pending);
   else if (setup.open && setup.only && pending !== 'cube') closeSetup();  // unplugged, or confirmed

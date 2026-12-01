@@ -17,7 +17,7 @@
 #define MATRIX_PIN D0
 #endif
 const uint8_t PIXELS = 64;
-const uint8_t LEVEL = 40;  // of 255
+const uint8_t LEVEL = 10;  // of 255
 
 uint8_t frame[PIXELS * 3];  // G, R, B for each pixel
 

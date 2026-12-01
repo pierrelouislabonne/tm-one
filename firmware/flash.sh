@@ -78,9 +78,10 @@ if [ -z "$PORT" ]; then
   echo "No board found. Plug the XIAO ESP32-S3 in, or pass --port." >&2
   exit 1
 fi
-# The app would open the port again when the board restarts during flashing.
+# The app would open the port again when the board restarts during flashing: the packaged app,
+# or the one run from this repository (npm run desktop).
 # Matched on the executable path only: a shell whose command line mentions it is not the app.
-if ps -axo comm= | grep -q '/desktop/node_modules/electron/dist/'; then
+if ps -axo comm= | grep -Eq '/TM-ONE\.app/Contents/MacOS/TM-ONE$|/desktop/node_modules/electron/dist/'; then
   echo "The TM-ONE app is running. Quit it from the menu bar (Quit TM-ONE), then run this again." >&2
   exit 1
 fi
@@ -136,7 +137,7 @@ step "Compiling $SKETCH"
 step "Flashing"
 "$CLI" upload --fqbn "$FQBN" --port "$PORT" "$HERE/$SKETCH"
 
-printf '\nDone. The matrix flashes briefly at start-up. Start the app: npm run desktop\n'
+printf '\nDone. The matrix flashes briefly at start-up. Open the TM-ONE app again.\n'
 if [ "$BACKUP" = 1 ]; then
   printf 'To put the old program back: "%s" --chip esp32s3 --port %s write_flash 0 "%s"\n' "$ESPTOOL" "$PORT" "$SAVED"
 fi
