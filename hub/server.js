@@ -10,7 +10,7 @@
  * by the desktop app only.
  *
  * No dependencies. Node 18+.
- *   node simulator/server.js [--port 4747] [--lan]
+ *   node hub/server.js [--port 4747] [--lan]
  */
 const http = require('http');
 const fs = require('fs');

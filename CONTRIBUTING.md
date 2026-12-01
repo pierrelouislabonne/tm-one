@@ -43,7 +43,7 @@ Optional, but use one when the change is confined to a single area:
 | Scope | Area |
 |---|---|
 | `state` | `src/state.js` |
-| `simulator` | `simulator/` (local hub server) |
+| `hub` | `hub/` (local hub server) |
 | `hooks` | `hooks/` (Claude Code and Codex hooks, relay, installer) |
 | `desktop` | `desktop/` (menu bar app) |
 | `plugin` | Plugin manifests and marketplaces |

@@ -5,7 +5,9 @@
  * The app does not host the server itself: hooks may already have started one, and it must
  * outlive the app. When it is missing, the app starts it the same way the relay does.
  */
-const { startCube, isUp, localPort } = require('../../hooks/relay');
+const relay = require('../../hooks/relay');
+
+const { isUp, localPort } = relay;
 
 const BASE = 'http://localhost:4747';
 const RESTART_EVERY = 30e3;  // a port held by another program must not make us spawn a server every 2 s
@@ -37,7 +39,7 @@ function parseSSE(buffer) {
 function startHub(base) {
   const port = localPort(base);
   if (port === null) return Promise.resolve(false);
-  return startCube(base, port, { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, process.execPath);
+  return relay.startHub(base, port, { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, process.execPath);
 }
 
 /**

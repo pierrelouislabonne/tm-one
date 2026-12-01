@@ -25,7 +25,7 @@ const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
 
-const SERVER = path.join(__dirname, '..', 'simulator', 'server.js');
+const SERVER = path.join(__dirname, '..', 'hub', 'server.js');
 const SEND_TIMEOUT = 1500;
 const START_TIMEOUT = 4000;
 
@@ -73,10 +73,10 @@ function localPort(base) {
  * Starts the local hub in the background (it outlives the session) and waits for it to answer.
  * `execPath`: the desktop app passes its own Electron binary, with ELECTRON_RUN_AS_NODE=1 in `env`.
  */
-async function startCube(base, port, env = process.env, execPath = process.execPath) {
+async function startHub(base, port, env = process.env, execPath = process.execPath) {
   const dataDir = env.TMONE_DATA_DIR || path.join(os.homedir(), '.tm-one');
   fs.mkdirSync(dataDir, { recursive: true });
-  const logFile = fs.openSync(path.join(dataDir, 'simulator.log'), 'a');
+  const logFile = fs.openSync(path.join(dataDir, 'hub.log'), 'a');
   const p = spawn(execPath, [SERVER, '--port', String(port)], {
     detached: true,
     stdio: ['ignore', logFile, logFile],
@@ -85,7 +85,7 @@ async function startCube(base, port, env = process.env, execPath = process.execP
   p.on('error', () => {});
   p.unref();
   fs.closeSync(logFile);
-  fs.writeFileSync(path.join(dataDir, 'simulator.pid'), String(p.pid));
+  fs.writeFileSync(path.join(dataDir, 'hub.pid'), String(p.pid));
   const deadline = Date.now() + START_TIMEOUT;
   while (Date.now() < deadline) {
     if (await isUp(base)) return true;
@@ -100,7 +100,7 @@ async function relay({ body, agent = 'claude', start = false, url, env = process
   const port = start ? localPort(base) : null;
   if (port === null) return 'absent';
   // Two sessions may start at the same time: the second finds the port taken, which is fine.
-  if (!(await isUp(base)) && !(await startCube(base, port, env))) return 'absent';
+  if (!(await isUp(base)) && !(await startHub(base, port, env))) return 'absent';
   return (await send(base, agent, body)) ? 'started' : 'absent';
 }
 
@@ -114,4 +114,4 @@ async function main(argv) {
 if (require.main === module) {
   main(process.argv).catch(() => {}).finally(() => process.exit(0));
 }
-module.exports = { relay, localPort, startCube, isUp };
+module.exports = { relay, localPort, startHub, isUp };

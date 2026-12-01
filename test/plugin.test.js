@@ -70,7 +70,7 @@ const BASE = `http://127.0.0.1:${PORT}`;
 let proc;
 
 test.before(async () => {
-  proc = spawn(process.execPath, [path.join(ROOT, 'simulator', 'server.js'), '--port', String(PORT)], { stdio: 'pipe' });
+  proc = spawn(process.execPath, [path.join(ROOT, 'hub', 'server.js'), '--port', String(PORT)], { stdio: 'pipe' });
   for (let i = 0; i < 50; i++) {
     try { await fetch(`${BASE}/api/state`); return; } catch { await new Promise((r) => setTimeout(r, 100)); }
   }
@@ -114,7 +114,7 @@ test('relay --start: starts the local hub if not running, then forwards', async 
       { TMONE_URL: base, TMONE_DATA_DIR: dataDir });
     assert.equal(r.code, 0);
     assert.equal(r.stdout, '');
-    pid = Number(fs.readFileSync(path.join(dataDir, 'simulator.pid'), 'utf8'));
+    pid = Number(fs.readFileSync(path.join(dataDir, 'hub.pid'), 'utf8'));
     const state = await (await fetch(`${base}/api/state`)).json();
     assert.ok(state.sessions.some((s) => s.key === 'claude:d1'), 'the SessionStart event is not lost');
     // The cube outlives the relay and keeps its settings in TMONE_DATA_DIR.
@@ -122,7 +122,7 @@ test('relay --start: starts the local hub if not running, then forwards', async 
     assert.equal(read(path.relative(ROOT, path.join(dataDir, 'settings.local.json'))).mode, 'bands');
     // A second start does not launch another server.
     await relay(['--start'], { hook_event_name: 'SessionStart', session_id: 'd2' }, { TMONE_URL: base, TMONE_DATA_DIR: dataDir });
-    assert.equal(Number(fs.readFileSync(path.join(dataDir, 'simulator.pid'), 'utf8')), pid);
+    assert.equal(Number(fs.readFileSync(path.join(dataDir, 'hub.pid'), 'utf8')), pid);
   } finally {
     if (pid) try { process.kill(pid); } catch { /* already stopped */ }
   }

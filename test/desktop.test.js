@@ -135,7 +135,7 @@ test('hub: parses Server-Sent Events, keeping an incomplete one for later', () =
 test('hub: follows the local hub live, without starting another one', async () => {
   const port = 47900 + Math.floor(Math.random() * 90);
   const base = `http://127.0.0.1:${port}`;
-  const proc = spawn(process.execPath, [path.join(__dirname, '..', 'simulator', 'server.js'), '--port', String(port)], { stdio: 'ignore' });
+  const proc = spawn(process.execPath, [path.join(__dirname, '..', 'hub', 'server.js'), '--port', String(port)], { stdio: 'ignore' });
   try {
     for (let i = 0; i < 50; i++) { try { await fetch(`${base}/api/state`); break; } catch { await wait(100); } }
     const states = [];
@@ -158,7 +158,7 @@ test('hub: the window changes settings and sends test signals through post()', a
   const port = 47990 + Math.floor(Math.random() * 9);
   const base = `http://127.0.0.1:${port}`;
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-one-post-'));
-  const proc = spawn(process.execPath, [path.join(__dirname, '..', 'simulator', 'server.js'), '--port', String(port)],
+  const proc = spawn(process.execPath, [path.join(__dirname, '..', 'hub', 'server.js'), '--port', String(port)],
     { stdio: 'ignore', env: { ...process.env, TMONE_DATA_DIR: dataDir } });
   try {
     for (let i = 0; i < 50; i++) { try { await fetch(`${base}/api/state`); break; } catch { await wait(100); } }

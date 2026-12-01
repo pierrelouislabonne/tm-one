@@ -80,8 +80,8 @@ Differences from Claude Code:
 
 - When started by a session or by the desktop app, it runs in the background and outlives them. Later sessions find it again.
 - It has no web page: `localhost:4747` only answers the hooks, the generic signal and the app.
-- Settings: `~/.tm-one/settings.local.json`. Log: `~/.tm-one/simulator.log`. With the one-command install, its code lives in `~/.tm-one/app/`.
-- To stop it: restart the computer, or `kill $(cat ~/.tm-one/simulator.pid)`.
+- Settings: `~/.tm-one/settings.local.json`. Log: `~/.tm-one/hub.log`. With the one-command install, its code lives in `~/.tm-one/app/`.
+- To stop it: restart the computer, or `kill $(cat ~/.tm-one/hub.pid)`.
 
 ## What the plugin does
 
@@ -185,7 +185,7 @@ Each session is tracked separately (key `agent:session`). Subagents are attached
 
 ```
 src/state.js             state logic (events → states, priorities, timeouts). Reference for the firmware.
-simulator/server.js      local hub, dependency-free HTTP server: /hook, /state, live stream, settings (no web page)
+hub/server.js            local hub, dependency-free HTTP server: /hook, /state, live stream, settings (no web page)
 hooks/claude.json        Claude Code plugin hooks
 hooks/codex.json         Codex plugin hooks
 hooks/relay.js           stdin → cube relay, and automatic start of the local hub

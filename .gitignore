@@ -1,4 +1,4 @@
 node_modules/
-simulator/settings.local.json
+hub/settings.local.json
 *.before-tm-one-*
 .DS_Store

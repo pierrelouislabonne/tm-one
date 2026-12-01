@@ -7,7 +7,7 @@
   "engines": { "node": ">=18" },
   "bin": { "tm-one": "hooks/installer.js" },
   "scripts": {
-    "start": "node simulator/server.js",
+    "start": "node hub/server.js",
     "desktop": "npm --prefix desktop start",
     "test": "node --test test/*.test.js",
     "hooks:install": "node hooks/installer.js",

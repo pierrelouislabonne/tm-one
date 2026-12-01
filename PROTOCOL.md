@@ -1,6 +1,6 @@
 # TM-ONE Protocol v1
 
-The local hub (`simulator/server.js`) and the future cube expose the same HTTP interface. Only the address changes: `localhost:4747` for the hub, `tm-one.local` (port 80) for the cube. The hub serves no web page: the cube is shown by the desktop app, which uses `/api/stream` and the settings routes.
+The local hub (`hub/server.js`) and the future cube expose the same HTTP interface. Only the address changes: `localhost:4747` for the hub, `tm-one.local` (port 80) for the cube. The hub serves no web page: the cube is shown by the desktop app, which uses `/api/stream` and the settings routes.
 
 ## States
 

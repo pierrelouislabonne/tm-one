@@ -41,7 +41,7 @@ const CODEX_EVENTS = [
   'PostToolUse', 'Stop', 'Interrupt', 'SessionEnd',
 ];
 // Everything the relay and the local hub need, copied to ~/.tm-one/app.
-const APP_FILES = ['package.json', 'hooks/relay.js', 'hooks/installer.js', 'simulator/server.js', 'src/state.js'];
+const APP_FILES = ['package.json', 'hooks/relay.js', 'hooks/installer.js', 'hub/server.js', 'src/state.js'];
 const MARKER = 'X-TM-One';
 
 const HELP = `TM-ONE: connects Claude Code and Codex to the cube.
@@ -145,12 +145,16 @@ function copyApp(root, appDir) {
   return true;
 }
 
-function runningCube(dataDir) {
-  try {
-    const pid = Number(fs.readFileSync(path.join(dataDir, 'simulator.pid'), 'utf8'));
-    process.kill(pid, 0);
-    return pid;
-  } catch { return 0; }
+/** The running hub's pid, or 0. simulator.pid: written by versions before the rename to hub/. */
+function runningHub(dataDir) {
+  for (const name of ['hub.pid', 'simulator.pid']) {
+    try {
+      const pid = Number(fs.readFileSync(path.join(dataDir, name), 'utf8'));
+      process.kill(pid, 0);
+      return pid;
+    } catch { /* not this one */ }
+  }
+  return 0;
 }
 
 /** Returns the exit code. */
@@ -237,7 +241,7 @@ function run(args, { env = process.env, home = os.homedir(), root = ROOT, log = 
     if (removeApp) fs.rmSync(appDir, { recursive: true, force: true });
     if (!changed && !removeApp) { log('No TM-ONE hooks found: nothing to remove.'); return 0; }
     log(['TM-ONE hooks removed.', ...lines, ...(removeApp ? [`  ${'Files'.padEnd(12)} ${show(appDir)} (deleted)`] : [])].join('\n'));
-    const pid = runningCube(dataDir);
+    const pid = runningHub(dataDir);
     if (pid) log(`\nThe local hub is still running. To stop it: kill ${pid}`);
     log('Restart any open Claude Code or Codex sessions.');
     return 0;
@@ -256,7 +260,7 @@ function run(args, { env = process.env, home = os.homedir(), root = ROOT, log = 
     out.push('  · Codex: approve the hooks once (/hooks in the CLI, Settings › Hooks in the app). Codex skips them until then.');
     if (project) out.push('    Project hooks only run once the project is trusted.');
   }
-  const pid = copied && runningCube(dataDir);
+  const pid = copied && runningHub(dataDir);
   if (pid) out.push(`  · The local hub is running an older copy. To update it: kill ${pid} (the next session restarts it).`);
   out.push('', `To remove: node "${path.join(appDir, 'hooks', 'installer.js')}" uninstall`);
   log(out.join('\n'));

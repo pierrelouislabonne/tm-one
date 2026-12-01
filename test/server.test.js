@@ -9,7 +9,7 @@ const BASE = `http://127.0.0.1:${PORT}`;
 let proc;
 
 test.before(async () => {
-  proc = spawn(process.execPath, [path.join(__dirname, '..', 'simulator', 'server.js'), '--port', String(PORT)], { stdio: 'pipe' });
+  proc = spawn(process.execPath, [path.join(__dirname, '..', 'hub', 'server.js'), '--port', String(PORT)], { stdio: 'pipe' });
   for (let i = 0; i < 50; i++) {
     try { await fetch(`${BASE}/api/state`); return; } catch { await new Promise((r) => setTimeout(r, 100)); }
   }

@@ -92,11 +92,11 @@ test('install: Codex gets command hooks to the relay, within its timeouts', () =
 
 test('install: copies everything the relay and the local hub need, and no web page', () => {
   const h = home();
-  const stale = path.join(h, '.tm-one', 'app', 'simulator', 'public');
-  fs.mkdirSync(stale, { recursive: true });  // left by an older version
+  const stale = path.join(h, '.tm-one', 'app', 'simulator');
+  fs.mkdirSync(path.join(stale, 'public'), { recursive: true });  // left by a version before the rename to hub/
   install(h);
   const app = path.join(h, '.tm-one', 'app');
-  for (const f of ['hooks/relay.js', 'hooks/installer.js', 'simulator/server.js', 'src/state.js']) {
+  for (const f of ['hooks/relay.js', 'hooks/installer.js', 'hub/server.js', 'src/state.js']) {
     assert.ok(fs.existsSync(path.join(app, f)), f);
   }
   assert.equal(fs.existsSync(stale), false);
@@ -213,7 +213,7 @@ test('the copied relay starts the copied local hub', async () => {
         { env: { ...process.env, TMONE_DATA_DIR: dataDir } }, resolve);
       p.stdin.end(JSON.stringify({ hook_event_name: 'SessionStart', session_id: 'cp1', cwd: '/tmp/x' }));
     });
-    pid = Number(fs.readFileSync(path.join(dataDir, 'simulator.pid'), 'utf8'));
+    pid = Number(fs.readFileSync(path.join(dataDir, 'hub.pid'), 'utf8'));
     const state = await (await fetch(`${base}/api/state`)).json();
     assert.ok(state.sessions.some((s) => s.key === 'codex:cp1'));
   } finally {
