@@ -41,7 +41,7 @@ What it writes (each file is backed up first, your other hooks are kept):
 ~/.codex/hooks.json       command hooks → relay (Codex has no HTTP hooks)
 ```
 
-To update, run the same command again. To remove everything: `node ~/.tm-one/app/hooks/installer.js uninstall`.
+To update, run the same command again. To remove TM-ONE, see [Uninstalling](#uninstalling).
 
 > Use either this command or the plugins below, not both: otherwise every event arrives twice.
 
@@ -57,9 +57,9 @@ Nothing to type in a terminal, and updates come through the plugin system.
 2. **Open a new session.** The local hub starts on its own.
 3. Open the [desktop app](#desktop-app-prototype) to see the cube. Turn on **Sound** there to hear the chime on the computer.
 
-To remove TM-ONE: `/plugins` › **TM-ONE** › **Uninstall** (or **Disable**). All hooks go with it.
+To remove the plugin: `/plugins` › **TM-ONE** › **Uninstall** (or **Disable**). All hooks go with it. To remove the local hub and its files as well, see [Uninstalling](#uninstalling).
 
-> Don't combine the plugin with the one-command install, otherwise every event arrives twice. Remove it with `node ~/.tm-one/app/hooks/installer.js uninstall`.
+> Don't combine the plugin with the one-command install, otherwise every event arrives twice. Remove the one-command install's hooks, and keep the plugin, with `node ~/.tm-one/app/hooks/installer.js uninstall --claude --codex`.
 
 ### Or as a plugin: Codex (desktop app)
 
@@ -81,7 +81,29 @@ Differences from Claude Code:
 - When started by a session or by the desktop app, it runs in the background and outlives them. Later sessions find it again.
 - It has no web page: `localhost:4747` only answers the hooks, the generic signal and the app.
 - Settings: `~/.tm-one/settings.local.json`. Log: `~/.tm-one/hub.log`. With the one-command install, its code lives in `~/.tm-one/app/`.
-- To stop it: restart the computer, or `kill $(cat ~/.tm-one/hub.pid)`.
+- To stop it: restart the computer, or `kill $(cat ~/.tm-one/hub.pid)`. [Uninstalling](#uninstalling) stops it too.
+
+## Uninstalling
+
+From the [desktop app](#desktop-app-prototype): menu bar › **Uninstall TM-ONE…**. Or in a terminal:
+
+```bash
+npx github:<your-account>/tm-one uninstall
+```
+
+Either way, it removes everything TM-ONE added to this computer, however it was installed:
+
+| What | How |
+|---|---|
+| Hooks in `~/.claude/settings.json` and `~/.codex/hooks.json` | the TM-ONE ones only, after a backup |
+| The Claude Code and Codex plugins, and the `tm-one` marketplace | with each tool's own command (`claude plugin uninstall`, `codex plugin remove`). When it can't find one, it says what to do by hand. |
+| The local hub | stopped |
+| `~/.tm-one` | deleted, except `backups/`: what the board held before it was flashed |
+| The desktop app's settings | deleted (macOS: `~/Library/Application Support/tm-one-desktop`) |
+
+Then restart any open Claude Code or Codex session. `--dry-run` lists what would go, without removing anything. `--claude` or `--codex` only removes that tool's hooks.
+
+Left in place: the ESP32 support for Arduino that `firmware/flash.sh` installs (about 7 GB, `~/Library/Arduino15` on macOS), since other Arduino projects may use it. Only someone who builds or flashes a cube needs it; a cube that comes flashed doesn't.
 
 ## What the plugin does
 
@@ -118,7 +140,7 @@ npm start
 
 # 2. Connect Claude Code and Codex to the cube
 npm run hooks:install          # = node hooks/installer.js install
-npm run hooks:uninstall        # = node hooks/installer.js uninstall
+npm run hooks:uninstall        # = node hooks/installer.js uninstall (removes everything: see Uninstalling)
 ```
 
 - **Backup**: each file is copied before every change (`settings.json.before-tm-one-…`, `hooks.json.before-tm-one-…`). A file that would not change is left alone.
@@ -163,6 +185,7 @@ npm start          # or, from the root: npm run desktop
 
 - **First run**: the window opens on a four-step setup. **Cube**: plug it in; once the firmware answers, the app lights it solid green and asks whether it is lit (if not, it points at the board's LED and the wiring). **Agents**: connect Claude Code and Codex. **Try it**: open a new session and watch the lights get ticked off as a real agent works and finishes; **Show** lights each color on demand. **Settings**: sound, display mode, open at login. Each step can be skipped. After a setup done without a cube, the cube step opens again on its own the first time a cube answers. Menu bar › **Set up TM-ONE…** runs it again. Progress is kept in `setup.json`, in the app's data folder.
 - **Menu bar**: the icon takes the color of the cube's state. Closing the window keeps the app running there.
+- **Uninstall**: menu bar › **Uninstall TM-ONE…** removes TM-ONE from the computer ([Uninstalling](#uninstalling)), turns the cube off and quits. A packaged app then goes to the Trash.
 - **Cube detection**: polls the serial ports every 2 s for an Espressif board (USB vendor id `0x303A`, which the XIAO ESP32-S3 uses). When one is plugged in, the window opens and a notification appears. Any ESP32 board matches for now. Once the firmware names itself "TM-ONE" in its USB descriptors, that board wins over the others.
 - **Sending to the real cube**: once the board answers `hello` (TM-ONE firmware, see [firmware/README.md](firmware/README.md)), the app sends it the display over USB serial at every change. A board without the firmware is left alone. See "USB serial" in `PROTOCOL.md`.
 - **Agents on this computer**: Claude Code and Codex, whether they are installed, how they reach the cube (plugin, hooks, or both, which would make every event arrive twice), and how many of their processes are running. **Connect** runs the same installer as `npx … install`, for that tool only.
@@ -191,6 +214,7 @@ hooks/claude.json        Claude Code plugin hooks
 hooks/codex.json         Codex plugin hooks
 hooks/relay.js           stdin → cube relay, and automatic start of the local hub
 hooks/installer.js       one-command install for Claude Code and Codex (without the plugins), also run by npx
+hooks/uninstall.js       the rest of an uninstall: plugins, local hub, files
 desktop/                 menu bar app (Electron): the cube on screen, display over USB, agent connection, settings
 firmware/                XIAO ESP32-S3 + 8×8 matrix: USB mode, and flash.sh
 test/                    npm test
@@ -204,7 +228,7 @@ CONTRIBUTING.md          commit conventions
 npm test
 ```
 
-The tests cover event mapping, a full turn, priorities across multiple agents, bands mode, tracking and per-project rules, timeouts, sounds, the server (hook, generic signal, live stream, protection against other sites, no web page), the installer (both tools, merge, backup, removal, detection, the copied relay starting the copied hub), both plugins (consistent manifests and hooks), the relay (forwarding, silence, automatic hub start) and the desktop app's logic (cube detection, USB serial link and the setup's test light, setup progress, agent detection and connection, live stream and settings, menu bar icons), without Electron.
+The tests cover event mapping, a full turn, priorities across multiple agents, bands mode, tracking and per-project rules, timeouts, sounds, the server (hook, generic signal, live stream, protection against other sites, no web page), the installer (both tools, merge, backup, removal, detection, the copied relay starting the copied hub), the full uninstall (plugins through each tool's command line, the local hub, files, firmware backups kept), both plugins (consistent manifests and hooks), the relay (forwarding, silence, automatic hub start) and the desktop app's logic (cube detection, USB serial link and the setup's test light, setup progress, agent detection and connection, live stream and settings, menu bar icons), without Electron.
 
 To validate the Claude Code plugin: `claude plugin validate .`
 

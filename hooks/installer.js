@@ -5,10 +5,10 @@
  *
  *   npx github:<your-account>/tm-one install   → every tool found on this computer, all projects
  *   node hooks/installer.js [install]          → the same, from a clone
- *   node hooks/installer.js uninstall          → removes only the TM-ONE hooks, and ~/.tm-one/app
+ *   node hooks/installer.js uninstall          → removes TM-ONE: hooks, plugins, local hub, files (uninstall.js)
  *
  * Options:
- *   --claude, --codex     only this tool (default: every tool found on this computer)
+ *   --claude, --codex     only this tool's hooks (default: every tool found on this computer)
  *   --project <dir>       a single project: <dir>/.claude/settings.json and <dir>/.codex/hooks.json
  *   --url <address>       the cube's address (default http://localhost:4747, e.g. http://tm-one.local)
  *   --full                Claude Code: also recent events (API errors, MCP dialogs)
@@ -24,6 +24,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const uninstaller = require('./uninstall');
 
 const ROOT = path.join(__dirname, '..');
 const DEFAULT_BASE = 'http://localhost:4747';
@@ -41,17 +42,18 @@ const CODEX_EVENTS = [
   'PostToolUse', 'Stop', 'Interrupt', 'SessionEnd',
 ];
 // Everything the relay and the local hub need, copied to ~/.tm-one/app.
-const APP_FILES = ['package.json', 'hooks/relay.js', 'hooks/installer.js', 'hub/server.js', 'src/state.js'];
+const APP_FILES = ['package.json', 'hooks/relay.js', 'hooks/installer.js', 'hooks/uninstall.js', 'hub/server.js', 'src/state.js'];
 const MARKER = 'X-TM-One';
 
 const HELP = `TM-ONE: connects Claude Code and Codex to the cube.
 
 Usage:
   tm-one [install] [options]   add the hooks (every tool found on this computer)
-  tm-one uninstall [options]   remove only the TM-ONE hooks
+  tm-one uninstall [options]   remove TM-ONE from this computer: the hooks, the Claude Code and
+                               Codex plugins, the local hub and its files (firmware backups are kept)
 
 Options:
-  --claude, --codex     only this tool
+  --claude, --codex     only this tool's hooks
   --project <dir>       a single project instead of all of them
   --url <address>       the cube's address (default ${DEFAULT_BASE}, e.g. http://tm-one.local)
   --full                Claude Code: also recent events (API errors, MCP dialogs)
@@ -157,8 +159,14 @@ function runningHub(dataDir) {
   return 0;
 }
 
-/** Returns the exit code. */
-function run(args, { env = process.env, home = os.homedir(), root = ROOT, log = console.log, error = console.error } = {}) {
+/**
+ * Returns the exit code.
+ *   cli: { find(tool), exec(bin, args) }, how plugins are removed (see uninstall.js)
+ *   appData: false leaves the desktop app's own folder alone (the app removes it itself, once quit)
+ */
+function run(args, {
+  env = process.env, home = os.homedir(), root = ROOT, log = console.log, error = console.error, cli, appData = true,
+} = {}) {
   const VALUED = ['--project', '--url'];
   const val = (n) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : undefined; };
   const words = args.filter((x, i) => !x.startsWith('-') && !VALUED.includes(args[i - 1]));
@@ -188,6 +196,10 @@ function run(args, { env = process.env, home = os.homedir(), root = ROOT, log = 
   const base = baseUrl(val('--url'));
 
   const explicit = ['claude', 'codex'].filter((t) => args.includes(`--${t}`));
+  // Everything TM-ONE added, not only one tool's or one project's hooks.
+  const full = uninstall && !project && !explicit.length;
+  const plugins = full ? { claude: uninstaller.claudePlugins(dirs.claude), codex: uninstaller.codexPlugins(dirs.codex) } : {};
+  const appDataDir = uninstaller.appDataDir({ home, env });
   const tools = explicit.length ? explicit
     : ['claude', 'codex'].filter((t) => fs.existsSync(uninstall ? files[t] : dirs[t]));
   if (!uninstall && !tools.length) {
@@ -210,11 +222,19 @@ function run(args, { env = process.env, home = os.homedir(), root = ROOT, log = 
   if (dryRun) {
     if (!uninstall) log(`Would copy the relay and the local hub to ${show(appDir)}\n`);
     for (const { t, result } of plan) log(`--- ${names[t]}: ${show(files[t])}\n${JSON.stringify(result, null, 2)}\n`);
+    if (full) {
+      for (const t of ['claude', 'codex']) {
+        for (const step of uninstaller.pluginSteps(t, plugins[t])) log(`Would run: ${t} ${step.args.join(' ')}`);
+      }
+      log(`Would stop the local hub, then delete TM-ONE's files in ${show(dataDir)} (firmware backups kept)`
+        + `${appData ? ` and ${show(appDataDir)}` : ''}`);
+    }
     return 0;
   }
 
   const copied = uninstall ? false : copyApp(root, appDir);
   const lines = [];
+  const removed = [];  // uninstall: the files whose hooks were taken out
   let changed = 0;
   for (const { t, config, exists, result } of plan) {
     const file = files[t];
@@ -233,17 +253,43 @@ function run(args, { env = process.env, home = os.homedir(), root = ROOT, log = 
       }
     }
     lines.push(`  ${names[t].padEnd(12)} ${show(file)}${note}`);
+    if (note !== '  (unchanged)') removed.push(`  ${names[t].padEnd(12)} ${show(file)}, hooks removed${note.replace(/^ {2}\((.*)\)$/, ' ($1)')}`);
   }
 
   if (uninstall) {
-    // The copy serves every project: only a full uninstall removes it.
-    const removeApp = !project && !explicit.length && fs.existsSync(appDir);
-    if (removeApp) fs.rmSync(appDir, { recursive: true, force: true });
-    if (!changed && !removeApp) { log('No TM-ONE hooks found: nothing to remove.'); return 0; }
-    log(['TM-ONE hooks removed.', ...lines, ...(removeApp ? [`  ${'Files'.padEnd(12)} ${show(appDir)} (deleted)`] : [])].join('\n'));
-    const pid = runningHub(dataDir);
-    if (pid) log(`\nThe local hub is still running. To stop it: kill ${pid}`);
-    log('Restart any open Claude Code or Codex sessions.');
+    const report = [...removed];
+    const byHand = [];
+    const notes = [];
+    // One tool's or one project's hooks leave the rest in place: the copy, the hub and the plugins serve the others.
+    if (full) {
+      const tools = cli || {
+        find: (t) => uninstaller.findCli(t, { home, env }),
+        exec: (bin, a) => uninstaller.runCli(bin, a, env),
+      };
+      for (const t of ['claude', 'codex']) {
+        const r = uninstaller.removePlugins(t, plugins[t], tools);
+        for (const d of r.done) report.push(`  ${names[t].padEnd(12)} ${d}, removed`);
+        if (r.byHand) byHand.push(`${names[t]}: ${r.byHand}`);
+      }
+      const pid = uninstaller.stopHub(dataDir);
+      if (pid) report.push(`  ${'Local hub'.padEnd(12)} stopped (pid ${pid})`);
+      if (uninstaller.hasData(dataDir)) {
+        const kept = uninstaller.removeData(dataDir);
+        report.push(`  ${'Files'.padEnd(12)} ${show(dataDir)}, deleted${kept ? ' except the firmware backups' : ''}`);
+        if (kept) notes.push(`Kept: ${show(kept)}, what the board held before TM-ONE (see firmware/flash.sh). Delete it once you no longer need it.`);
+      }
+      if (appData && fs.existsSync(appDataDir)) {
+        fs.rmSync(appDataDir, { recursive: true, force: true });
+        report.push(`  ${'App data'.padEnd(12)} ${show(appDataDir)}, deleted`);
+        notes.push('If the TM-ONE app is still open, quit it: it would start the local hub again.');
+      }
+    }
+    if (!report.length && !byHand.length) { log('TM-ONE is not installed here: nothing to remove.'); return 0; }
+    const out = [full ? 'TM-ONE uninstalled.' : 'TM-ONE hooks removed.', ...report];
+    if (byHand.length) out.push('', 'Left to do by hand:', ...byHand.map((b) => `  · ${b}`));
+    if (notes.length) out.push('', ...notes);
+    out.push('', 'Restart any open Claude Code or Codex sessions.');
+    log(out.join('\n'));
     return 0;
   }
 

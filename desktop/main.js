@@ -7,12 +7,15 @@
  *   - sends it the display over USB serial, once its firmware has answered,
  *   - finds Claude Code and Codex on this computer and connects them in one click,
  *   - keeps the local hub running and shows the cube: the only place it is shown on the computer,
- *   - walks through a first-run setup: plug the cube in, connect the agents, try it.
+ *   - walks through a first-run setup: plug the cube in, connect the agents, try it,
+ *   - uninstalls TM-ONE from the computer, from its menu.
  *
  *   cd desktop && npm install && npm start
  */
-const { app, BrowserWindow, Tray, Menu, Notification, nativeImage, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, Tray, Menu, Notification, nativeImage, ipcMain, shell, dialog } = require('electron');
 const path = require('path');
+const { spawn } = require('child_process');
+const installer = require('../hooks/installer');
 const usb = require('./lib/usb');
 const hub = require('./lib/hub');
 const agents = require('./lib/agents');
@@ -42,6 +45,7 @@ let tray = null;
 let win = null;
 let quitting = false;
 let released = false;
+let stopFollow = () => {};
 let setupFile = null;
 let progress = { done: false, cube: false };
 let previewed = null;  // what the setup lights on the cube, put back when the window shows again
@@ -102,6 +106,7 @@ function updateTray() {
       click: (item) => setLogin(item.checked),
     },
     { type: 'separator' },
+    { label: 'Uninstall TM-ONE…', click: uninstall },
     { label: 'Quit TM-ONE', role: 'quit' },
   ]));
 }
@@ -207,6 +212,52 @@ function setupActions() {
   ipcMain.handle('login', (_e, on) => setLogin(on));
 }
 
+// ---------------------------------------------------------------- uninstall
+/** The app's own folder can only go once it has quit: Electron writes to it until the very end. */
+function removeOwnDataAfterQuit() {
+  const dir = app.getPath('userData');
+  if (process.platform === 'win32' || !/tm-?one/i.test(path.basename(dir))) return;
+  app.once('will-quit', () => {
+    spawn('/bin/sh', ['-c', 'sleep 2; rm -rf "$0"', dir], { detached: true, stdio: 'ignore' }).unref();
+  });
+}
+
+/** Removes TM-ONE from this computer, as `tm-one uninstall` does, then quits. */
+async function uninstall() {
+  app.focus({ steal: true });
+  const { response } = await dialog.showMessageBox({
+    type: 'warning',
+    buttons: ['Uninstall', 'Cancel'],
+    defaultId: 1,
+    cancelId: 1,
+    message: 'Uninstall TM-ONE from this computer?',
+    detail: 'This removes TM-ONE from Claude Code and Codex (hooks and plugins), stops the local hub '
+      + 'and deletes TM-ONE\'s settings. Backups of the board\'s firmware are kept.',
+  });
+  if (response !== 0) return;
+  stopFollow();  // otherwise the app would start the local hub again
+  await link.close();  // the cube goes dark
+  const out = [];
+  let code;
+  try {
+    code = installer.run(['uninstall'], { log: (m) => out.push(m), error: (m) => out.push(m), appData: false });
+  } catch (e) {
+    out.push(e.message);
+    code = 1;
+  }
+  if (code === 0) {
+    if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: false });
+    removeOwnDataAfterQuit();
+  }
+  await dialog.showMessageBox({
+    type: code === 0 ? 'info' : 'error',
+    buttons: ['Quit'],
+    message: code === 0 ? 'TM-ONE is uninstalled.' : 'TM-ONE could not be fully uninstalled.',
+    detail: out.join('\n') + (code === 0 && app.isPackaged ? '\n\nYou can now move TM-ONE to the Trash.' : ''),
+  });
+  app.quit();
+}
+
 function retryLink() {
   if (status.cube) link.attach(status.cube.path);
 }
@@ -253,7 +304,7 @@ function start() {
     onError(e) { status.usbError = e.message; publish(); },
   });
 
-  hub.follow({
+  stopFollow = hub.follow({
     base: BASE,
     onState(display) { status.display = display; link.show(display); publish(); },
     onSound(sound) {

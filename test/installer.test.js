@@ -1,11 +1,12 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { execFile, execFileSync } = require('node:child_process');
+const { execFile, execFileSync, spawn } = require('node:child_process');
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const { run, add, remove, claudeHooks, EVENTS, CODEX_EVENTS, baseUrl } = require('../hooks/installer');
+const uninstaller = require('../hooks/uninstall');
 
 const ROOT = path.join(__dirname, '..');
 const readJson = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
@@ -96,7 +97,7 @@ test('install: copies everything the relay and the local hub need, and no web pa
   fs.mkdirSync(path.join(stale, 'public'), { recursive: true });  // left by a version before the rename to hub/
   install(h);
   const app = path.join(h, '.tm-one', 'app');
-  for (const f of ['hooks/relay.js', 'hooks/installer.js', 'hub/server.js', 'src/state.js']) {
+  for (const f of ['hooks/relay.js', 'hooks/installer.js', 'hooks/uninstall.js', 'hub/server.js', 'src/state.js']) {
     assert.ok(fs.existsSync(path.join(app, f)), f);
   }
   assert.equal(fs.existsSync(stale), false);
@@ -225,4 +226,171 @@ test('bin: npx runs the installer', () => {
   const pkg = readJson(path.join(ROOT, 'package.json'));
   assert.equal(pkg.bin['tm-one'], 'hooks/installer.js');
   assert.match(fs.readFileSync(path.join(ROOT, pkg.bin['tm-one']), 'utf8'), /^#!\/usr\/bin\/env node/);
+});
+
+// ------------------------------------------------------------------ full uninstall
+/** A Claude Code and a Codex with the TM-ONE plugin and marketplace, plus someone else's plugin. */
+function withPlugins(h) {
+  const claude = path.join(h, '.claude');
+  fs.mkdirSync(path.join(claude, 'plugins'), { recursive: true });
+  fs.writeFileSync(path.join(claude, 'settings.json'), JSON.stringify({ enabledPlugins: { 'tm-one@tm-one': true, 'other@x': true } }));
+  fs.writeFileSync(path.join(claude, 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'tm-one@tm-one': [{}], 'tm-one@fork': [{}], 'other@x': [{}] } }));
+  fs.writeFileSync(path.join(claude, 'plugins', 'known_marketplaces.json'), JSON.stringify({ 'tm-one': {}, x: {} }));
+  fs.writeFileSync(path.join(h, '.codex', 'config.toml'), [
+    'model = "gpt-5"', '', '[marketplaces.tm-one]', 'source = "/x/tm-one"', '',
+    '[plugins."other@x"]', 'enabled = true', '', '[plugins."tm-one@tm-one"]', 'enabled = false', '',
+  ].join('\n'));
+}
+
+/** A command line that records what it is asked. `fail`: the call that throws, like a failing command. */
+function fakeCli({ found = ['claude', 'codex'], fail } = {}) {
+  const calls = [];
+  return {
+    calls,
+    find: (t) => (found.includes(t) ? `/fake/bin/${t}` : null),
+    exec: (bin, args) => {
+      const call = `${path.basename(bin)} ${args.join(' ')}`;
+      calls.push(call);
+      if (call === fail) throw Object.assign(new Error('Command failed'), { stderr: 'Plugin not found\n' });
+      return '';
+    },
+  };
+}
+
+function uninstallAll(h, opts = {}) {
+  const out = [];
+  const code = run(['uninstall', ...(opts.args || [])], { env: {}, home: h, log: (m) => out.push(m), error: (m) => out.push(m), ...opts });
+  return { code, out: out.join('\n') };
+}
+
+test('uninstall: finds the TM-ONE plugins and marketplace in Claude Code and Codex, nothing else', () => {
+  const h = home();
+  withPlugins(h);
+  assert.deepEqual(uninstaller.claudePlugins(path.join(h, '.claude')), { ids: ['tm-one@tm-one', 'tm-one@fork'], marketplace: true });
+  assert.deepEqual(uninstaller.codexPlugins(path.join(h, '.codex')), { ids: ['tm-one@tm-one'], marketplace: true }, 'a disabled plugin is still installed');
+  const bare = home();
+  assert.deepEqual(uninstaller.claudePlugins(path.join(bare, '.claude')), { ids: [], marketplace: false });
+  assert.deepEqual(uninstaller.codexPlugins(path.join(bare, '.codex')), { ids: [], marketplace: false });
+});
+
+test('uninstall: removes the plugins, then the marketplace, with each tool\'s own command line', () => {
+  const h = home();
+  withPlugins(h);
+  const cli = fakeCli();
+  const r = uninstallAll(h, { cli });
+  assert.equal(r.code, 0);
+  assert.deepEqual(cli.calls, [
+    'claude plugin uninstall tm-one@tm-one',
+    'claude plugin uninstall tm-one@fork',
+    'claude plugin marketplace remove tm-one',
+    'codex plugin remove tm-one@tm-one',
+    'codex plugin marketplace remove tm-one',
+  ]);
+  assert.match(r.out, /TM-ONE uninstalled/);
+  assert.match(r.out, /Codex +plugin tm-one@tm-one, removed/);
+  assert.doesNotMatch(r.out, /by hand/);
+});
+
+test('uninstall: says what is left to do when a command line is missing or fails', () => {
+  const h = home();
+  withPlugins(h);
+  const cli = fakeCli({ found: ['claude'], fail: 'claude plugin uninstall tm-one@fork' });
+  const r = uninstallAll(h, { cli });
+  assert.equal(r.code, 0);
+  assert.deepEqual(cli.calls, ['claude plugin uninstall tm-one@tm-one', 'claude plugin uninstall tm-one@fork'], 'stops at the first failure');
+  assert.match(r.out, /Left to do by hand/);
+  assert.match(r.out, /Claude Code: in Claude Code, \/plugins › TM-ONE › Uninstall \(plugin tm-one@fork: Plugin not found\)/);
+  assert.match(r.out, /Codex: in Codex, Plugins › TM-ONE › Uninstall \(its command line was not found\)/);
+});
+
+test('uninstall --claude, --codex or --project: only hooks, nothing else is touched', () => {
+  const h = home();
+  withPlugins(h);
+  install(h);
+  const cli = fakeCli();
+  uninstallAll(h, { cli, args: ['--claude'] });
+  uninstallAll(h, { cli, args: ['--project', h] });
+  assert.deepEqual(cli.calls, []);
+  assert.ok(fs.existsSync(path.join(h, '.tm-one', 'app', 'hooks', 'relay.js')));
+});
+
+test('uninstall --dry-run: lists the commands and the files, changes nothing', () => {
+  const h = home();
+  withPlugins(h);
+  install(h);
+  const cli = fakeCli();
+  const r = uninstallAll(h, { cli, args: ['--dry-run'] });
+  assert.match(r.out, /Would run: claude plugin uninstall tm-one@tm-one/);
+  assert.match(r.out, /Would run: codex plugin marketplace remove tm-one/);
+  assert.match(r.out, /Would stop the local hub/);
+  assert.deepEqual(cli.calls, []);
+  assert.ok(fs.existsSync(path.join(h, '.tm-one', 'app')));
+});
+
+test('uninstall: stops the local hub, deletes TM-ONE\'s files, keeps firmware backups and other files', async () => {
+  const h = home();
+  install(h);
+  const data = path.join(h, '.tm-one');
+  fs.writeFileSync(path.join(data, 'hub.log'), 'log');
+  fs.writeFileSync(path.join(data, 'settings.local.json'), '{}');
+  fs.mkdirSync(path.join(data, 'tools'));
+  fs.writeFileSync(path.join(data, 'tools', 'arduino-cli'), '');
+  fs.mkdirSync(path.join(data, 'backups'));
+  fs.writeFileSync(path.join(data, 'backups', 'xiao.bin'), 'flash');
+  fs.writeFileSync(path.join(data, 'notes.txt'), 'not TM-ONE\'s');
+  const appData = uninstaller.appDataDir({ home: h, env: {} });
+  fs.mkdirSync(appData, { recursive: true });
+  fs.writeFileSync(path.join(appData, 'setup.json'), '{}');
+
+  // A stand-in for the hub: a node process running a file called server.js.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-one-fake-hub-'));
+  fs.writeFileSync(path.join(dir, 'server.js'), 'setInterval(() => {}, 1000);');
+  const hub = spawn(process.execPath, [path.join(dir, 'server.js')], { stdio: 'ignore' });
+  const exited = new Promise((resolve) => hub.on('exit', resolve));
+  fs.writeFileSync(path.join(data, 'hub.pid'), String(hub.pid));
+  try {
+    const r = uninstallAll(h, { cli: fakeCli() });
+    assert.equal(r.code, 0);
+    assert.match(r.out, new RegExp(`Local hub +stopped \\(pid ${hub.pid}\\)`));
+    assert.match(r.out, /Kept: .*backups/);
+    await exited;
+  } finally {
+    try { hub.kill(); } catch { /* stopped */ }
+  }
+  assert.deepEqual(fs.readdirSync(data).sort(), ['backups', 'notes.txt']);
+  assert.equal(fs.existsSync(appData), false, 'the desktop app\'s folder');
+});
+
+test('uninstall: a stale pid that now belongs to another program is left alone', () => {
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-one-data-'));
+  fs.writeFileSync(path.join(data, 'hub.pid'), '4242');
+  const killed = [];
+  const kill = (pid) => killed.push(pid);
+  assert.equal(uninstaller.stopHub(data, { kill, command: () => '/Applications/Safari.app/Contents/MacOS/Safari' }), 0);
+  assert.equal(uninstaller.stopHub(data, { kill, command: () => '/usr/local/bin/node /x/.tm-one/app/hub/server.js' }), 4242);
+  fs.writeFileSync(path.join(data, 'hub.pid'), 'garbage');
+  assert.equal(uninstaller.stopHub(data, { kill, command: () => 'server.js' }), 0);
+  assert.deepEqual(killed, [4242]);
+});
+
+test('uninstall: the desktop app can keep its own folder, it removes it once quit', () => {
+  const h = home();
+  const appData = uninstaller.appDataDir({ home: h, env: {} });
+  fs.mkdirSync(appData, { recursive: true });
+  uninstallAll(h, { cli: fakeCli(), appData: false });
+  assert.ok(fs.existsSync(appData));
+});
+
+test('uninstall: finds a command line in PATH, or where installers put it', () => {
+  const h = home();
+  const bin = path.join(h, 'bin');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'codex'), '#!/bin/sh\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'claude'), 'not executable', { mode: 0o644 });
+  const env = { PATH: bin };
+  assert.equal(uninstaller.findCli('codex', { home: h, env, platform: 'linux' }), path.join(bin, 'codex'));
+  const local = path.join(h, '.local', 'bin');
+  fs.mkdirSync(local, { recursive: true });
+  fs.writeFileSync(path.join(local, 'claude'), '#!/bin/sh\n', { mode: 0o755 });
+  assert.equal(uninstaller.findCli('claude', { home: h, env, platform: 'linux' }), path.join(local, 'claude'), 'the native installer\'s place, for an app with a short PATH');
 });
