@@ -1,6 +1,7 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
 let busy = null;
+let current = null;  // the last status from the app
 
 function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
@@ -11,6 +12,14 @@ function el(tag, props = {}, ...children) {
   }
   for (const c of children) if (c != null) node.append(c);
   return node;
+}
+
+/** Rebuilds `node` only when `key` changed: otherwise a button would lose focus at every status. */
+function changed(node, key) {
+  const json = JSON.stringify(key);
+  if (node.dataset.key === json) return false;
+  node.dataset.key = json;
+  return true;
 }
 
 /** What to say about one tool, and which button to offer. */
@@ -29,7 +38,10 @@ function describeTool(t) {
   return { text: 'Not connected', dot: '', action: ['connect', 'Connect'] };
 }
 
-function renderTools(tools, running) {
+const connected = (t) => t.plugin || t.hooks;
+
+function renderTools(container, tools, running) {
+  if (!changed(container, [tools, running, busy])) return;
   const rows = tools.map((t) => {
     const d = describeTool(t);
     const n = running[t.id] || 0;
@@ -48,7 +60,7 @@ function renderTools(tools, running) {
       button || el('span'),
       d.hint ? el('div', { className: 'hint', textContent: d.hint }) : null);
   });
-  $('tools').replaceChildren(...rows);
+  container.replaceChildren(...rows);
 }
 
 /** The cube pill: [dot class, text, tooltip]. */
@@ -72,15 +84,27 @@ function renderCube(s) {
   $('retryLink').hidden = !(s.cube && s.link && ['no-firmware', 'error'].includes(s.link.state));
 }
 
+const cubeReady = (s) => Boolean(s && s.cube && s.link && s.link.state === 'ready');
+
 // ---------------------------------------------------------------- the cube
 const LABELS = { idle: 'Idle', thinking: 'Thinking', waiting: 'Waiting', done: 'Done' };
+const LOOKS = { idle: 'Off', thinking: 'Breathing blue', waiting: 'Blinking amber', done: 'Solid green' };
 const DETAILS = {
   idle: 'No active agent.',
   thinking: 'An agent is working. Nothing to do.',
   waiting: 'An agent needs you.',
   done: 'An agent has finished: your turn.',
 };
+const HOME_CUBE = { bands: 'bands', halo: 'halo', cube: 'cube' };
+const SETUP_CUBE = { bands: 'setupBands', halo: 'setupHalo', cube: 'setupCube' };
 let lastDisplay = '';
+
+/** Paints one of the two cubes on screen. */
+function paintCube(ids, bands, global) {
+  $(ids.bands).replaceChildren(...bands.map((st) => el('div', { className: `band s-${st}` })));
+  $(ids.halo).className = `halo s-${global}`;
+  $(ids.cube).setAttribute('aria-label', `Cube: ${LABELS[global]}`);
+}
 
 function ago(ms) {
   const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
@@ -118,9 +142,7 @@ function renderDisplay(display, up) {
   if (json === lastDisplay) return;  // don't rebuild the table (and lose focus) for nothing
   lastDisplay = json;
 
-  $('bands').replaceChildren(...display.bands.map((st) => el('div', { className: `band s-${st}` })));
-  $('halo').className = `halo s-${display.global}`;
-  $('cube').setAttribute('aria-label', `Cube: ${LABELS[display.global]}`);
+  paintCube(HOME_CUBE, display.bands, display.global);
   $('stateText').textContent = LABELS[display.global];
   const active = display.sessions.filter((s) => s.tracked && s.state !== 'idle').length;
   $('stateDetail').textContent = display.mode === 'bands' && active > 1
@@ -134,10 +156,242 @@ function renderDisplay(display, up) {
 }
 setInterval(() => { for (const td of document.querySelectorAll('[data-since]')) td.textContent = ago(Number(td.dataset.since)); }, 1000);
 
+// ---------------------------------------------------------------- setup
+// The first run: plug the cube in, connect the agents, try it, settings. The app also opens it,
+// on the cube step alone, the first time a cube answers after a setup done without one.
+const STEPS = ['plug', 'agents', 'try', 'finish'];
+const SHOW_FOR = 4000;
+const SOUND_OF = { waiting: 'chime', done: 'ding' };
+const setup = {
+  open: false,
+  only: false,        // the cube step alone
+  step: 'plug',
+  answer: null,       // 'no' once the user says the cube isn't lit
+  seen: new Set(),    // states seen from real agents during "Try it"
+  flash: null,        // a state shown for a few seconds by a Show button
+  flashTimer: null,
+  sent: null,         // the last light asked of the cube
+  cubeKey: '',
+};
+
+function openSetup(kind) {
+  setup.open = true;
+  setup.only = kind === 'cube';
+  $('home').hidden = true;
+  $('setup').hidden = false;
+  go('plug');
+}
+
+function closeSetup() {
+  setup.open = false;
+  clearFlash();
+  syncPreview();
+  $('setup').hidden = true;
+  $('home').hidden = false;
+}
+
+function go(step) {
+  setup.step = step;
+  if (step === 'plug') setup.answer = null;
+  if (step === 'try') setup.seen = new Set();
+  clearFlash();
+  renderSetup();
+  const title = document.querySelector(`.step[data-step="${step}"] .step-title`);
+  if (title) title.focus();
+}
+
+/** Saves the setup's progress, then leaves it or moves on. */
+async function save(patch, next) {
+  await window.tmOne.saveSetup(patch);
+  if (next) go(next); else closeSetup();
+}
+
+/** The light the setup puts on the cube, over the agents. null gives it back to them. */
+function wantedPreview() {
+  if (!setup.open) return null;
+  if (setup.flash) return setup.flash;
+  if (setup.step === 'plug' && cubeReady(current)) return 'done';
+  return null;
+}
+
+function syncPreview(sound) {
+  const want = wantedPreview();
+  if (want === setup.sent && !sound) return;
+  setup.sent = want;
+  window.tmOne.preview(want, Boolean(sound));
+}
+
+function flash(state) {
+  clearTimeout(setup.flashTimer);
+  setup.flash = state;
+  syncPreview(true);
+  play(SOUND_OF[state]);
+  setup.flashTimer = setTimeout(() => { setup.flash = null; renderSetup(); }, SHOW_FOR);
+  renderSetup();
+}
+
+function clearFlash() {
+  clearTimeout(setup.flashTimer);
+  setup.flash = null;
+}
+
+/** The plug step, from the cube's status. */
+function plugView(s) {
+  const link = s.link || { state: 'off' };
+  const name = s.cube && s.cube.name;
+  const without = setup.only ? [] : [['skip-cube', 'Continue without the cube']];
+  if (cubeReady(s)) {
+    const text = `Cube connected · firmware ${link.version}`;
+    if (setup.answer === 'no') {
+      return {
+        dot: 'ok', text,
+        help: [
+          'Look at the small orange LED on the board.',
+          'Lit: the board works but the matrix doesn\'t. Check its wiring and signal level, in firmware/README.md ("Wiring").',
+          'Off as well: unplug the cube, plug it back in, then check again.',
+        ],
+        actions: [['check', 'Check again', true], ['cube-anyway', 'Continue anyway']],
+      };
+    }
+    return {
+      dot: 'ok', text,
+      question: 'Is your cube glowing solid green?',
+      note: 'The app lights it to check the whole chain: cable, firmware and LEDs.',
+      actions: [['yes', 'Yes, it\'s green', true], ['no', 'No']],
+    };
+  }
+  if (s.cube && link.state === 'no-firmware') {
+    return {
+      dot: 'warn', text: `${name} · no TM-ONE firmware`,
+      help: [
+        'This board didn\'t answer like a TM-ONE.',
+        el('span', {}, 'Quit TM-ONE from the menu bar, run ', el('code', { textContent: 'sh firmware/flash.sh' }), ' from the repository, then open TM-ONE again: the setup picks up here.'),
+      ],
+      actions: [['retry', 'Try again', true], ...without],
+    };
+  }
+  if (s.cube && link.state === 'error') {
+    return {
+      dot: 'warn', text: `${name} · port unavailable`,
+      help: ['Another program holds the cube (a serial monitor, the Arduino IDE, esptool). Close it, then try again.', link.message],
+      actions: [['retry', 'Try again', true], ...without],
+    };
+  }
+  if (s.cube) return { dot: 'pulse', text: `Cube found on ${name}. Saying hello…`, actions: without };
+  if (s.usbError) return { dot: 'warn', text: 'USB detection unavailable', help: [s.usbError], actions: without };
+  return {
+    dot: 'pulse', text: 'Looking for the cube…',
+    note: 'Use a USB-C cable that carries data: some only charge. No cube yet? Carry on: this step comes back when you plug it in.',
+    actions: without,
+  };
+}
+
+function renderPlug(s) {
+  const body = $('plugBody');
+  if (!changed(body, [cubeReady(s), s.link, s.cube && s.cube.name, s.usbError, setup.answer, setup.only])) return;
+  const v = plugView(s);
+  $('plugTitle').textContent = cubeReady(s) ? 'Your cube is connected' : 'Plug in your cube';
+  body.replaceChildren(...[
+    el('div', { className: 'status-line' }, el('span', { className: `dot ${v.dot}` }), el('span', { textContent: v.text })),
+    v.question ? el('p', { className: 'question', textContent: v.question }) : null,
+    v.note ? el('p', { className: 'note', textContent: v.note }) : null,
+    v.help ? el('div', { className: 'help' }, ...v.help.filter(Boolean).map((h) => el('p', {}, h))) : null,
+    el('div', { className: 'actions' }, ...v.actions.map(([act, label, primary]) => el('button', {
+      type: 'button',
+      className: primary ? 'button' : act === 'no' || act === 'check' ? 'button secondary' : 'link',
+      textContent: label,
+      dataset: { act },
+    }))),
+  ].filter(Boolean));
+}
+
+function renderAgentsStep(s) {
+  const tools = s.tools || [];
+  renderTools($('setupTools'), tools, s.running || {});
+  const any = tools.some(connected);
+  $('agentsNote').hidden = tools.some((t) => t.installed);
+  $('agentsNext').textContent = any ? 'Next' : 'Skip for now';
+  $('agentsNext').className = any ? 'button' : 'button secondary';
+}
+
+function renderTry(s) {
+  for (const li of $('tryList').children) {
+    const seen = setup.seen.has(li.dataset.state);
+    li.classList.toggle('seen', seen);
+    li.querySelector('.check').setAttribute('aria-label', seen ? 'Seen' : 'Not seen yet');
+  }
+  const works = setup.seen.has('thinking') && setup.seen.has('done');
+  const any = (s.tools || []).some(connected);
+  $('tryResult').textContent = works
+    ? 'It works: your cube follows your agents.'
+    : any ? 'Waiting for an agent… Show lights each colour on its own.' : 'No agent is connected: go back a step, or press Show to see each light.';
+  $('tryResult').classList.toggle('ok', works);
+  $('tryNext').textContent = works ? 'Next' : 'Skip';
+  $('tryNext').className = works ? 'button' : 'button secondary';
+}
+
+function renderFinish(s) {
+  const login = s.login || { packaged: false, on: false };
+  $('login').checked = login.on;
+  $('login').disabled = !login.packaged;
+  $('loginHint').textContent = login.packaged
+    ? 'The cube works from the moment you sign in.'
+    : 'Only in the packaged app (not with npm start).';
+}
+
+/** The setup's cube: the light the setup asks for, otherwise the agents, like the home one. */
+function renderSetupCube(s) {
+  const preview = wantedPreview();
+  const d = s.hub ? s.display : null;
+  const bands = preview ? [preview] : d ? d.bands : ['idle'];
+  const global = preview || (d ? d.global : 'idle');
+  const key = `${bands.join(' ')}|${global}|${setup.step}`;
+  if (key === setup.cubeKey) return;
+  setup.cubeKey = key;
+  paintCube(SETUP_CUBE, bands, global);
+  $('setupState').textContent = LOOKS[global];
+  $('setupDetail').textContent = preview && setup.step === 'plug' ? 'A test light, to check your cube.' : DETAILS[global];
+}
+
+const RENDER_STEP = { plug: renderPlug, agents: renderAgentsStep, try: renderTry, finish: renderFinish };
+
+function renderSetup() {
+  const s = current;
+  if (!setup.open || !s) return;
+  const at = STEPS.indexOf(setup.step);
+  $('setupProgress').hidden = setup.only;
+  for (const li of $('setupProgress').children) {
+    const i = STEPS.indexOf(li.dataset.step);
+    li.classList.toggle('past', i < at);
+    if (i === at) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current');
+  }
+  $('setupSkip').textContent = setup.only ? 'Not now' : 'Skip setup';
+  for (const d of document.querySelectorAll('.step[data-step]')) d.hidden = d.dataset.step !== setup.step;
+  RENDER_STEP[setup.step](s);
+  syncPreview();
+  renderSetupCube(s);
+}
+
+/** "Try it" ticks a light once a real agent (not a test signal) has shown it. */
+function trackSeen(s) {
+  if (setup.step !== 'try' || !s.display) return;
+  for (const x of s.display.sessions) if (x.tracked && x.agent !== 'test') setup.seen.add(x.state);
+}
+
+// ---------------------------------------------------------------- render
 function render(s) {
+  if (!s) return;
+  current = s;
   renderCube(s);
-  renderTools(s.tools || [], s.running || {});
+  renderTools($('tools'), s.tools || [], s.running || {});
   renderDisplay(s.display, s.hub);
+  const pending = s.setup && s.setup.pending;
+  if (!setup.open && pending) openSetup(pending);
+  else if (setup.open && setup.only && pending !== 'cube') closeSetup();  // unplugged, or confirmed
+  if (setup.open) {
+    trackSeen(s);
+    renderSetup();
+  }
 }
 
 // ---------------------------------------------------------------- sound (Web Audio, off by default)
@@ -156,15 +410,17 @@ function note(freq, start, duration, volume) {
   o.stop(audio.currentTime + start + duration + 0.05);
 }
 function play(type) {
-  if (!soundOn) return;
+  if (!soundOn || !type) return;
   if (!audio) audio = new AudioContext();
   if (audio.state === 'suspended') audio.resume();
   if (type === 'chime') { note(1046.5, 0, 0.6, 0.25); note(784, 0.18, 0.9, 0.22); } else { note(1318.5, 0, 0.35, 0.12); }
 }
 function setSound(on, preview) {
   soundOn = on;
-  $('sound').textContent = on ? 'Sound on' : 'Sound off';
-  $('sound').setAttribute('aria-pressed', String(on));
+  for (const b of document.querySelectorAll('[data-sound]')) {
+    b.textContent = on ? 'Sound on' : 'Sound off';
+    b.setAttribute('aria-pressed', String(on));
+  }
   try { localStorage.setItem('tm-one-sound', on ? 'on' : 'off'); } catch { /* not saved */ }
   if (on && preview) play('ding');
 }
@@ -179,28 +435,35 @@ try {
   if (f) setFinish(f);
 } catch { /* defaults */ }
 
-function showMessage(text, error) {
-  $('messageText').textContent = text;
-  $('message').className = `message${error ? ' error' : ''}`;
-  $('message').hidden = false;
+// ---------------------------------------------------------------- actions
+function showMessage(box, text, error) {
+  box.querySelector('pre').textContent = text;
+  box.className = `message${error ? ' error' : ''}`;
+  box.hidden = false;
 }
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-dismiss]');
+  if (b) b.closest('.message').hidden = true;
+});
 
-$('tools').addEventListener('click', async (e) => {
+/** Connect and Disconnect, in the home list and in the setup's. */
+async function toolClick(e, box) {
   const b = e.target.closest('button[data-action]');
   if (!b || busy) return;
   busy = b.dataset.tool;
   render(await window.tmOne.status());
   try {
     const r = await window.tmOne[b.dataset.action](b.dataset.tool);
-    showMessage(r.message, !r.ok);
+    showMessage(box, r.message, !r.ok);
   } catch (err) {
-    showMessage(String(err && err.message || err), true);
+    showMessage(box, String(err && err.message || err), true);
   } finally {
     busy = null;
     render(await window.tmOne.status());
   }
-});
-$('messageClose').addEventListener('click', () => { $('message').hidden = true; });
+}
+$('tools').addEventListener('click', (e) => toolClick(e, $('message')));
+$('setupTools').addEventListener('click', (e) => toolClick(e, $('setupMessage')));
 
 // Every action returns the new display: show it right away, the live stream follows.
 async function act(promise) {
@@ -213,13 +476,37 @@ $('cubeView').addEventListener('click', (e) => {
   if (t.dataset.mode) act(window.tmOne.setMode(t.dataset.mode));
   if (t.dataset.cwd) act(window.tmOne.rule(t.dataset.cwd, t.dataset.ignore === 'true'));
   if (t.dataset.test) act(window.tmOne.test(t.dataset.test, $('testSession').value));
-  if (t.id === 'sound') setSound(!soundOn, true);
+  if ('sound' in t.dataset) setSound(!soundOn, true);
 });
 $('cubeView').addEventListener('change', (e) => {
   if (e.target.dataset.key) act(window.tmOne.track(e.target.dataset.key, e.target.checked));
   if (e.target.id === 'finish') setFinish(e.target.value);
 });
+
+$('setup').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.go) go(b.dataset.go);
+  if (b.dataset.mode) act(window.tmOne.setMode(b.dataset.mode));
+  if ('sound' in b.dataset) setSound(!soundOn, true);
+  switch (b.dataset.act) {
+    case 'yes':
+    case 'cube-anyway': save({ cube: true }, setup.only ? null : 'agents'); break;
+    case 'no': setup.answer = 'no'; renderSetup(); break;
+    case 'check': setup.answer = null; renderSetup(); break;
+    case 'skip-cube': go('agents'); break;
+    case 'retry': window.tmOne.retryLink(); break;
+    case 'show': flash(b.dataset.state); break;
+    case 'done': save({ done: true }); break;
+    // Skipped with a cube plugged in: don't ask about that cube again.
+    case 'skip': save(setup.only || cubeReady(current) ? { done: true, cube: true } : { done: true }); break;
+    default: break;
+  }
+});
+$('login').addEventListener('change', (e) => window.tmOne.setLogin(e.target.checked));
+
 window.tmOne.onSound(play);
+window.tmOne.onOpenSetup(() => { if (setup.open) { setup.only = false; go('plug'); } else openSetup('all'); });
 $('retryLink').addEventListener('click', () => window.tmOne.retryLink());
 
 window.tmOne.onStatus(render);

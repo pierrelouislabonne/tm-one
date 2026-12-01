@@ -8,6 +8,7 @@
  * The answer to hello tells a TM-ONE apart from any other ESP32 board: without it, the port
  * is released for other tools (Arduino, esptool). The display is sent again every 5 s: the
  * cube goes dark after 30 s without news, when the app is closed or the computer asleep.
+ * During the setup, preview() lights the cube on its own, over whatever the agents are doing.
  */
 const STATES = ['idle', 'thinking', 'waiting', 'done'];
 const MAX_BANDS = 4;
@@ -55,6 +56,7 @@ class Link {
     this.attempt = null;
     this.timers = [];
     this.last = showLine(null);
+    this.override = null;
     this.status = { state: 'off' };
   }
 
@@ -103,16 +105,27 @@ class Link {
     const hello = parseHello(line);
     if (!hello || this.ready) return;
     this.set({ state: 'ready', version: hello.version, protocol: hello.protocol });
-    this.write(this.last);
-    this.timers.push(setInterval(() => this.write(this.last), this.keepalive));
+    this.write(this.line());
+    this.timers.push(setInterval(() => this.write(this.line()), this.keepalive));
   }
 
   show(display) {
     const line = showLine(display);
     const changed = line !== this.last;
     this.last = line;
-    if (this.ready && changed) this.write(line);
+    if (this.ready && changed && !this.override) this.write(line);
   }
+
+  /** Shows these bands instead of the display, until preview(null). Kept until the cube answers. */
+  preview(bands) {
+    const line = bands ? showLine({ bands }) : null;
+    if (line === this.override) return;
+    this.override = line;
+    if (this.ready) this.write(this.line());
+  }
+
+  /** What the cube should show now. */
+  line() { return this.override || this.last; }
 
   sound(name) {
     const line = soundLine(name);
@@ -128,6 +141,7 @@ class Link {
       for (const t of this.timers) clearTimeout(t);
       this.timers = [];
       this.last = showLine(null);
+      this.override = null;
       const done = () => { this.detach(); resolve(); };
       const timer = setTimeout(done, 500);
       port.write('show idle\n', () => {

@@ -161,6 +161,7 @@ npm install
 npm start          # or, from the root: npm run desktop
 ```
 
+- **First run**: the window opens on a four-step setup. **Cube**: plug it in; once the firmware answers, the app lights it solid green and asks whether it is lit (if not, it points at the board's LED and the wiring). **Agents**: connect Claude Code and Codex. **Try it**: open a new session and watch the lights get ticked off as a real agent works and finishes; **Show** lights each color on demand. **Settings**: sound, display mode, open at login. Each step can be skipped. After a setup done without a cube, the cube step opens again on its own the first time a cube answers. Menu bar › **Set up TM-ONE…** runs it again. Progress is kept in `setup.json`, in the app's data folder.
 - **Menu bar**: the icon takes the color of the cube's state. Closing the window keeps the app running there.
 - **Cube detection**: polls the serial ports every 2 s for an Espressif board (USB vendor id `0x303A`, which the XIAO ESP32-S3 uses). When one is plugged in, the window opens and a notification appears. Any ESP32 board matches for now. Once the firmware names itself "TM-ONE" in its USB descriptors, that board wins over the others.
 - **Sending to the real cube**: once the board answers `hello` (TM-ONE firmware, see [firmware/README.md](firmware/README.md)), the app sends it the display over USB serial at every change. A board without the firmware is left alone. See "USB serial" in `PROTOCOL.md`.
@@ -203,7 +204,7 @@ CONTRIBUTING.md          commit conventions
 npm test
 ```
 
-The tests cover event mapping, a full turn, priorities across multiple agents, bands mode, tracking and per-project rules, timeouts, sounds, the server (hook, generic signal, live stream, protection against other sites, no web page), the installer (both tools, merge, backup, removal, detection, the copied relay starting the copied hub), both plugins (consistent manifests and hooks), the relay (forwarding, silence, automatic hub start) and the desktop app's logic (cube detection, USB serial link, agent detection and connection, live stream and settings, menu bar icons), without Electron.
+The tests cover event mapping, a full turn, priorities across multiple agents, bands mode, tracking and per-project rules, timeouts, sounds, the server (hook, generic signal, live stream, protection against other sites, no web page), the installer (both tools, merge, backup, removal, detection, the copied relay starting the copied hub), both plugins (consistent manifests and hooks), the relay (forwarding, silence, automatic hub start) and the desktop app's logic (cube detection, USB serial link and the setup's test light, setup progress, agent detection and connection, live stream and settings, menu bar icons), without Electron.
 
 To validate the Claude Code plugin: `claude plugin validate .`
 

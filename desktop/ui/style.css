@@ -17,6 +17,7 @@ header { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify
 .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--off); flex: none; }
 .dot.ok { background: var(--ok); }
 .dot.warn { background: var(--warn); }
+.dot.pulse { background: #5B6CFF; animation: breathe 2.6s ease-in-out infinite; }
 
 .agents { padding: 20px 32px 8px; display: flex; flex-direction: column; gap: 12px; }
 .tools { background: var(--card); border-radius: 14px; padding: 4px 16px; }
@@ -63,7 +64,7 @@ button:focus-visible { outline: 2px solid #5B6CFF; outline-offset: 2px; }
 .halo.s-done { opacity: .5; background: #2FD27A; }
 @keyframes breathe { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
 @keyframes blink { 0%, 55% { opacity: 1; } 56%, 100% { opacity: .15; } }
-@media (prefers-reduced-motion: reduce) { .s-thinking, .s-waiting, .halo { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .s-thinking, .s-waiting, .halo, .dot.pulse { animation: none !important; } }
 
 .readout { text-align: center; }
 .readout-state { font-size: 28px; font-weight: 650; letter-spacing: -0.01em; }
@@ -101,3 +102,45 @@ summary { cursor: pointer; font-weight: 600; }
 .note { margin: 12px 0 0; font-size: 13px; color: var(--ink2); }
 code { background: #E6E3DC; padding: 1px 6px; border-radius: 6px; font-size: 13px; }
 @media (max-width: 720px) { .cube-view { padding: 16px 20px 24px; gap: 24px; } }
+
+
+/* ---------- first-run setup ---------- */
+.setup { display: flex; flex-wrap: wrap; gap: 40px; padding: 28px 32px 32px; }
+.steps { flex: 999 1 420px; min-width: 0; max-width: 640px; display: flex; flex-direction: column; gap: 24px; }
+.steps-top { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+#setupSkip { margin-left: auto; }
+.progress { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 18px; counter-reset: step; }
+.progress li { counter-increment: step; display: inline-flex; align-items: center; gap: 8px; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--off); }
+.progress li::before { content: counter(step); width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--line); display: grid; place-items: center; font-size: 12px; letter-spacing: 0; }
+.progress li.past { color: var(--ink2); }
+.progress li.past::before { content: "✓"; background: var(--ok); border-color: var(--ok); color: #fff; }
+.progress li[aria-current="step"] { color: var(--ink); font-weight: 600; }
+.progress li[aria-current="step"]::before { background: var(--ink); border-color: var(--ink); color: var(--card); }
+
+.step, .stack { display: flex; flex-direction: column; gap: 16px; }
+.step-title { font-size: 28px; font-weight: 650; letter-spacing: -0.01em; color: var(--ink); outline: none; }
+.lead { margin: 0; color: var(--ink2); max-width: 60ch; }
+.step .note { margin: 0; }
+.note.ok { color: var(--ok); font-weight: 600; }
+.status-line { display: flex; align-items: center; gap: 10px; background: var(--card); border-radius: 12px; padding: 12px 16px; font-size: 14px; }
+.question { margin: 4px 0 0; font-size: 18px; font-weight: 600; }
+.help { background: var(--card); border-left: 3px solid var(--warn); border-radius: 10px; padding: 12px 16px; font-size: 14px; }
+.help p { margin: 0 0 6px; }
+.help p:first-child { font-weight: 600; }
+.help p:last-child { margin: 0; }
+.actions { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; }
+
+.checklist { list-style: none; margin: 0; padding: 4px 16px; background: var(--card); border-radius: 14px; }
+.checklist li { display: grid; grid-template-columns: 22px 1fr auto; gap: 12px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.checklist li:last-child { border-bottom: 0; }
+.check { width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--line); display: grid; place-items: center; color: #fff; font-size: 12px; }
+.seen .check { background: var(--ok); border-color: var(--ok); }
+.seen .check::after { content: "✓"; }
+
+.options { background: var(--card); border-radius: 14px; padding: 4px 16px; }
+.option { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.option:last-child { border-bottom: 0; }
+.option .name { display: block; font-weight: 600; }
+.option .hint { display: block; font-size: 13px; color: var(--ink2); }
+.option input[type="checkbox"] { width: 20px; height: 20px; flex: none; }
+@media (max-width: 720px) { .setup { padding: 16px 20px 24px; gap: 24px; } .option { flex-wrap: wrap; } }

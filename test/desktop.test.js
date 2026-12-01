@@ -13,6 +13,7 @@ const agents = require('../desktop/lib/agents');
 const hub = require('../desktop/lib/hub');
 const icon = require('../desktop/lib/icon');
 const link = require('../desktop/lib/link');
+const setup = require('../desktop/lib/setup');
 const { EventEmitter } = require('node:events');
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'tm-one-desktop-'));
@@ -291,4 +292,62 @@ test('link: a busy port, then an unplugged cube', async () => {
   assert.equal(l.ready, true);
   port.emit('close');
   assert.equal(l.status.state, 'off');
+});
+
+test('link: the setup lights the cube on its own, then gives it back to the agents', async () => {
+  const port = fakePort();
+  const l = new link.Link({ open: async () => port, keepalive: 30 });
+  l.show({ bands: ['thinking'] });
+  l.preview(['done']);  // before the cube answers: kept until it does
+  await l.attach('/dev/cu.usbmodem1');
+  await wait(10);
+  assert.deepEqual(port.written, ['hello\n', 'show done\n']);
+
+  l.show({ bands: ['waiting'] });  // the agents move on: not shown over the preview
+  l.preview(['done']);  // unchanged: nothing sent
+  assert.equal(port.written.length, 2);
+  await wait(50);  // the keepalive repeats the preview
+  assert.ok(port.written.length > 2);
+  assert.ok(port.written.slice(2).every((w) => w === 'show done\n'));
+
+  l.preview(null);
+  assert.equal(port.written.at(-1), 'show waiting\n');
+  l.preview(['waiting']);  // same line as the display, still sent: the preview takes over again
+  assert.equal(port.written.at(-1), 'show waiting\n');
+
+  await l.close();
+  assert.equal(port.written.at(-1), 'show idle\n');
+  assert.equal(l.line(), 'show idle\n', 'no preview left after quitting');
+});
+
+// ------------------------------------------------------------------ setup
+test('setup: the first run, then the first cube after a setup without one', () => {
+  const file = path.join(tmp(), 'nested', 'setup.json');
+  let p = setup.load(file);
+  assert.deepEqual(p, { done: false, cube: false });
+  assert.equal(setup.pending(p, false), 'all');
+  assert.equal(setup.pending(p, true), 'all');
+
+  p = setup.save(file, p, { done: true, cube: 'yes', extra: 1 });
+  assert.deepEqual(p, { done: true, cube: false }, 'booleans only, known keys only');
+  assert.deepEqual(setup.load(file), p, 'saved');
+  assert.equal(setup.pending(p, false), null, 'no cube: nothing to ask');
+  assert.equal(setup.pending(p, true), 'cube', 'a cube answers for the first time');
+
+  p = setup.save(file, p, { cube: true });
+  assert.equal(setup.pending(p, true), null);
+  assert.deepEqual(setup.load(file), { done: true, cube: true });
+});
+
+test('setup: a damaged or unwritable file never gets in the way', () => {
+  const dir = tmp();
+  const file = path.join(dir, 'setup.json');
+  fs.writeFileSync(file, '{not json');
+  assert.deepEqual(setup.load(file), { done: false, cube: false });
+  fs.writeFileSync(file, 'null');
+  assert.deepEqual(setup.load(file), { done: false, cube: false });
+
+  const blocked = path.join(dir, 'a-file', 'setup.json');  // its folder is a file
+  fs.writeFileSync(path.join(dir, 'a-file'), '');
+  assert.deepEqual(setup.save(blocked, { done: false, cube: false }, { done: true }), { done: true, cube: false }, 'kept for this run');
 });

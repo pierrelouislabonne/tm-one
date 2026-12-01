@@ -12,6 +12,11 @@ contextBridge.exposeInMainWorld('tmOne', {
   track: (key, track) => ipcRenderer.invoke('track', key, track),
   rule: (cwd, ignore) => ipcRenderer.invoke('rule', cwd, ignore),
   test: (state, session) => ipcRenderer.invoke('test', state, session),
+  // The first-run setup: its progress ({ done, cube }), the light it puts on the cube, open at login.
+  saveSetup: (patch) => ipcRenderer.invoke('setup', patch),
+  preview: (state, sound) => ipcRenderer.invoke('preview', state, sound),
+  setLogin: (on) => ipcRenderer.invoke('login', on),
   onStatus: (fn) => ipcRenderer.on('status', (_e, s) => fn(s)),
   onSound: (fn) => ipcRenderer.on('sound', (_e, sound) => fn(sound)),
+  onOpenSetup: (fn) => ipcRenderer.on('open-setup', () => fn()),
 });

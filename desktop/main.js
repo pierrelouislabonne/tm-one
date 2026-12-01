@@ -6,7 +6,8 @@
  *   - opens its window when the cube is plugged in (USB, Espressif vendor id),
  *   - sends it the display over USB serial, once its firmware has answered,
  *   - finds Claude Code and Codex on this computer and connects them in one click,
- *   - keeps the local hub running and shows the cube: the only place it is shown on the computer.
+ *   - keeps the local hub running and shows the cube: the only place it is shown on the computer,
+ *   - walks through a first-run setup: plug the cube in, connect the agents, try it.
  *
  *   cd desktop && npm install && npm start
  */
@@ -16,11 +17,14 @@ const usb = require('./lib/usb');
 const hub = require('./lib/hub');
 const agents = require('./lib/agents');
 const icon = require('./lib/icon');
+const setup = require('./lib/setup');
 const { Link } = require('./lib/link');
 
 const BASE = hub.BASE;
 const LABELS = { idle: 'Idle', thinking: 'Thinking', waiting: 'Waiting', done: 'Done' };
 const REFRESH_AGENTS = 5000;
+const STATES = ['idle', 'thinking', 'waiting', 'done'];
+const SOUNDS = { waiting: 'chime', done: 'ding' };
 
 const status = {
   cube: null,          // { path, name, named, vendorId, productId } or null
@@ -30,13 +34,31 @@ const status = {
   display: null,       // GET /api/state
   tools: [],           // agents.detect()
   running: {},         // { claude: n, codex: n }
+  setup: null,         // { done, cube, pending: 'all' | 'cube' | null }, see lib/setup.js
+  login: null,         // { packaged, on }: open at login
 };
 
 let tray = null;
 let win = null;
 let quitting = false;
 let released = false;
-const link = new Link({ onStatus(s) { status.link = s; publish(); } });
+let setupFile = null;
+let progress = { done: false, cube: false };
+let previewed = null;  // what the setup lights on the cube, put back when the window shows again
+
+function refreshSetup() {
+  status.setup = { ...progress, pending: setup.pending(progress, status.link.state === 'ready') };
+}
+
+const link = new Link({
+  onStatus(s) {
+    status.link = s;
+    refreshSetup();
+    // A cube answering for the first time opens the window on the setup, even at login.
+    if (s.state === 'ready' && status.setup.pending) showWindow();
+    publish();
+  },
+});
 
 function cubeLabel() {
   if (!status.cube) return 'No cube plugged in';
@@ -62,7 +84,6 @@ function updateTray() {
   if (!tray) return;
   const state = (status.display && status.display.global) || 'idle';
   const active = status.display ? status.display.sessions.filter((s) => s.tracked && s.state !== 'idle').length : 0;
-  const login = app.getLoginItemSettings();
   tray.setImage(trayImage(state));
   tray.setToolTip(`TM-ONE · ${LABELS[state]}${status.cube ? '' : ' · no cube plugged in'}`);
   tray.setContextMenu(Menu.buildFromTemplate([
@@ -71,13 +92,14 @@ function updateTray() {
     { label: status.hub ? `${LABELS[state]}${active ? ` · ${active} active session${active > 1 ? 's' : ''}` : ''}` : 'Local hub not running', enabled: false },
     { type: 'separator' },
     { label: 'Open TM-ONE', click: showWindow },
+    { label: 'Set up TM-ONE…', click: openSetup },
     { type: 'separator' },
     {
-      label: app.isPackaged ? 'Open at login' : 'Open at login (packaged app only)',
+      label: status.login.packaged ? 'Open at login' : 'Open at login (packaged app only)',
       type: 'checkbox',
-      checked: login.openAtLogin,
-      enabled: app.isPackaged,
-      click: (item) => { app.setLoginItemSettings({ openAtLogin: item.checked }); updateTray(); },
+      checked: status.login.on,
+      enabled: status.login.packaged,
+      click: (item) => setLogin(item.checked),
     },
     { type: 'separator' },
     { label: 'Quit TM-ONE', role: 'quit' },
@@ -99,6 +121,9 @@ function createWindow() {
   win.loadFile(path.join(__dirname, 'ui', 'index.html'));
   // Closing hides: the app stays in the menu bar.
   win.on('close', (e) => { if (!quitting) { e.preventDefault(); win.hide(); } });
+  // The setup's light only lasts while someone looks at it.
+  win.on('hide', () => link.preview(null));
+  win.on('show', () => link.preview(previewed));
   // A menu bar app has no Dock icon, except while its window is open (so Cmd-Tab finds it).
   if (process.platform === 'darwin' && app.dock) {
     win.on('show', () => app.dock.show());
@@ -116,6 +141,11 @@ function showWindow() {
   if (win.isMinimized()) win.restore();
   win.show();
   app.focus({ steal: true });
+}
+
+function openSetup() {
+  showWindow();
+  win.webContents.send('open-setup');
 }
 
 let lastSent = '';
@@ -150,6 +180,33 @@ function hubActions() {
     : null));
 }
 
+function loginStatus() {
+  status.login = { packaged: app.isPackaged, on: app.getLoginItemSettings().openAtLogin };
+}
+
+function setLogin(on) {
+  if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: Boolean(on) });
+  loginStatus();
+  publish();
+  return status.login;
+}
+
+/** The setup window: its progress, and the light it puts on the cube (with its sound, on request). */
+function setupActions() {
+  ipcMain.handle('setup', (_e, patch) => {
+    progress = setup.save(setupFile, progress, patch);
+    refreshSetup();
+    publish();
+    return status.setup;
+  });
+  ipcMain.handle('preview', (_e, state, sound) => {
+    previewed = STATES.includes(state) ? [state] : null;
+    if (win && win.isVisible()) link.preview(previewed);
+    if (sound && previewed && SOUNDS[state]) link.sound(SOUNDS[state]);
+  });
+  ipcMain.handle('login', (_e, on) => setLogin(on));
+}
+
 function retryLink() {
   if (status.cube) link.attach(status.cube.path);
 }
@@ -166,6 +223,11 @@ function toolAction(uninstall) {
 function start() {
   if (process.platform === 'darwin' && app.dock) app.dock.hide();
 
+  setupFile = path.join(app.getPath('userData'), 'setup.json');
+  progress = setup.load(setupFile);
+  refreshSetup();
+  loginStatus();
+
   tray = new Tray(trayImage('idle'));
   updateTray();
 
@@ -174,6 +236,7 @@ function start() {
   ipcMain.handle('disconnect', toolAction(true));
   ipcMain.handle('retry-link', retryLink);
   hubActions();
+  setupActions();
 
   usb.watch({
     onChange(cube, before, initial) {
@@ -207,7 +270,7 @@ function start() {
   // The window exists from the start, hidden, so that it can play sounds.
   // Opened by hand: show it. Opened at login: wait for the cube.
   createWindow();
-  if (!app.getLoginItemSettings().wasOpenedAtLogin) showWindow();
+  if (!app.getLoginItemSettings().wasOpenedAtLogin || status.setup.pending) showWindow();
 }
 
 if (!app.requestSingleInstanceLock()) {

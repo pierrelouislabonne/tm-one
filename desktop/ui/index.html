@@ -16,80 +16,187 @@
   </div>
 </header>
 
-<section class="agents" aria-labelledby="agentsTitle">
-  <h2 id="agentsTitle">AGENTS ON THIS COMPUTER</h2>
-  <div class="tools" id="tools" aria-live="polite"></div>
-  <div class="message" id="message" role="status" hidden>
-    <pre id="messageText"></pre>
-    <button type="button" class="link" id="messageClose">Dismiss</button>
-  </div>
-</section>
+<div id="home">
+  <section class="agents" aria-labelledby="agentsTitle">
+    <h2 id="agentsTitle">AGENTS ON THIS COMPUTER</h2>
+    <div class="tools" id="tools" aria-live="polite"></div>
+    <div class="message" id="message" role="status" hidden>
+      <pre></pre>
+      <button type="button" class="link" data-dismiss>Dismiss</button>
+    </div>
+  </section>
 
-<main class="cube-view" id="cubeView">
+  <main class="cube-view" id="cubeView">
+    <section class="scene" aria-label="Cube">
+      <div class="stage">
+        <div class="halo" id="halo" aria-hidden="true"></div>
+        <div class="cube" role="img" id="cube" aria-label="Cube: idle">
+          <div class="window">
+            <div class="bands" id="bands"><div class="band s-idle"></div></div>
+            <div class="slats"></div>
+            <div class="shade"></div>
+          </div>
+        </div>
+      </div>
+      <div class="readout" aria-live="polite">
+        <div class="readout-state" id="stateText">Idle</div>
+        <div class="readout-detail" id="stateDetail">No active agent.</div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div>
+        <h2>DISPLAY</h2>
+        <div class="settings">
+          <div class="segment" role="group" aria-label="Display mode">
+            <button type="button" data-mode="priority" aria-pressed="true">Priority</button>
+            <button type="button" data-mode="bands" aria-pressed="false">Bands</button>
+          </div>
+          <button type="button" class="button secondary" data-sound aria-pressed="false">Sound off</button>
+          <label class="field">Finish
+            <select id="finish">
+              <option value="signal">Signal</option>
+              <option value="chalk">Chalk</option>
+              <option value="graphite">Graphite</option>
+            </select>
+          </label>
+        </div>
+      </div>
+
+      <div>
+        <h2>SESSIONS</h2>
+        <div class="table">
+          <table>
+            <thead><tr><th scope="col">Track</th><th scope="col">Project</th><th scope="col">Agent</th><th scope="col">State</th><th scope="col">Since</th><th scope="col"><span class="sr">Rule</span></th></tr></thead>
+            <tbody id="sessions"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <details>
+        <summary>Test without an agent</summary>
+        <div class="test">
+          <label class="field">Session
+            <select id="testSession">
+              <option value="A">Test A</option>
+              <option value="B">Test B</option>
+              <option value="C">Test C</option>
+            </select>
+          </label>
+          <button type="button" class="button secondary" data-test="thinking">Thinking</button>
+          <button type="button" class="button secondary" data-test="waiting">Waiting</button>
+          <button type="button" class="button secondary" data-test="done">Done</button>
+          <button type="button" class="button secondary" data-test="idle">Idle</button>
+          <button type="button" class="button secondary" data-test="end">Close</button>
+        </div>
+        <p class="note">From a terminal: <code>curl "http://localhost:4747/state?s=waiting&amp;agent=codex&amp;session=1"</code></p>
+      </details>
+    </section>
+  </main>
+</div>
+
+<!-- First run: plug the cube in, connect the agents, try it, settings. -->
+<main class="setup" id="setup" hidden>
   <section class="scene" aria-label="Cube">
     <div class="stage">
-      <div class="halo" id="halo" aria-hidden="true"></div>
-      <div class="cube" role="img" id="cube" aria-label="Cube: idle">
+      <div class="halo" id="setupHalo" aria-hidden="true"></div>
+      <div class="cube" role="img" id="setupCube" aria-label="Cube: idle">
         <div class="window">
-          <div class="bands" id="bands"><div class="band s-idle"></div></div>
+          <div class="bands" id="setupBands"><div class="band s-idle"></div></div>
           <div class="slats"></div>
           <div class="shade"></div>
         </div>
       </div>
     </div>
     <div class="readout" aria-live="polite">
-      <div class="readout-state" id="stateText">Idle</div>
-      <div class="readout-detail" id="stateDetail">No active agent.</div>
+      <div class="readout-state" id="setupState">Off</div>
+      <div class="readout-detail" id="setupDetail">No active agent.</div>
     </div>
   </section>
 
-  <section class="panel">
-    <div>
-      <h2>DISPLAY</h2>
-      <div class="settings">
-        <div class="segment" role="group" aria-label="Display mode">
-          <button type="button" data-mode="priority" aria-pressed="true">Priority</button>
-          <button type="button" data-mode="bands" aria-pressed="false">Bands</button>
+  <section class="steps">
+    <div class="steps-top">
+      <ol class="progress" id="setupProgress" aria-label="Setup steps">
+        <li data-step="plug">Cube</li>
+        <li data-step="agents">Agents</li>
+        <li data-step="try">Try it</li>
+        <li data-step="finish">Settings</li>
+      </ol>
+      <button type="button" class="link" data-act="skip" id="setupSkip">Skip setup</button>
+    </div>
+
+    <div class="step" data-step="plug">
+      <h2 class="step-title" id="plugTitle" tabindex="-1">Plug in your cube</h2>
+      <div class="stack" id="plugBody"></div>
+    </div>
+
+    <div class="step" data-step="agents" hidden>
+      <h2 class="step-title" tabindex="-1">Connect your agents</h2>
+      <p class="lead">TM-ONE follows Claude Code and Codex through their hooks. Connect the ones you use: there is nothing else to install.</p>
+      <div class="tools" id="setupTools" aria-live="polite"></div>
+      <div class="message" id="setupMessage" role="status" hidden>
+        <pre></pre>
+        <button type="button" class="link" data-dismiss>Dismiss</button>
+      </div>
+      <p class="note" id="agentsNote" hidden>Neither Claude Code nor Codex is on this computer. Any other tool can drive the cube with a simple request: see "Other tools" in the README.</p>
+      <div class="actions">
+        <button type="button" class="button" id="agentsNext" data-go="try">Next</button>
+        <button type="button" class="link" data-go="plug">Back</button>
+      </div>
+    </div>
+
+    <div class="step" data-step="try" hidden>
+      <h2 class="step-title" tabindex="-1">Try it</h2>
+      <p class="lead">Open a <strong>new</strong> Claude Code or Codex session and ask it something. A session opened before you connected it isn't followed.</p>
+      <ul class="checklist" id="tryList">
+        <li data-state="thinking">
+          <span class="check" role="img" aria-label="Not seen yet"></span>
+          <span><strong>Breathing blue</strong> · an agent is working</span>
+          <button type="button" class="link" data-act="show" data-state="thinking" aria-label="Show breathing blue">Show</button>
+        </li>
+        <li data-state="waiting">
+          <span class="check" role="img" aria-label="Not seen yet"></span>
+          <span><strong>Blinking amber</strong> · an agent needs you (permission, question)</span>
+          <button type="button" class="link" data-act="show" data-state="waiting" aria-label="Show blinking amber">Show</button>
+        </li>
+        <li data-state="done">
+          <span class="check" role="img" aria-label="Not seen yet"></span>
+          <span><strong>Solid green</strong> · an agent has finished, your turn</span>
+          <button type="button" class="link" data-act="show" data-state="done" aria-label="Show solid green">Show</button>
+        </li>
+      </ul>
+      <p class="note" id="tryResult" role="status"></p>
+      <div class="actions">
+        <button type="button" class="button" id="tryNext" data-go="finish">Next</button>
+        <button type="button" class="link" data-go="agents">Back</button>
+      </div>
+    </div>
+
+    <div class="step" data-step="finish" hidden>
+      <h2 class="step-title" tabindex="-1">You're set</h2>
+      <p class="lead">TM-ONE lives in the menu bar, where its icon takes the cube's colour. Closing this window keeps it running.</p>
+      <div class="options">
+        <div class="option">
+          <div><div class="name">Sound on this computer</div><div class="hint">The chime when an agent needs you, even with the window closed.</div></div>
+          <button type="button" class="button secondary" data-sound aria-pressed="false">Sound off</button>
         </div>
-        <button type="button" class="button secondary" id="sound" aria-pressed="false">Sound off</button>
-        <label class="field">Finish
-          <select id="finish">
-            <option value="signal">Signal</option>
-            <option value="chalk">Chalk</option>
-            <option value="graphite">Graphite</option>
-          </select>
+        <div class="option">
+          <div><div class="name">Several agents at once</div><div class="hint">Priority: one colour, the most urgent. Bands: one band per agent, up to 4.</div></div>
+          <div class="segment" role="group" aria-label="Display mode">
+            <button type="button" data-mode="priority" aria-pressed="true">Priority</button>
+            <button type="button" data-mode="bands" aria-pressed="false">Bands</button>
+          </div>
+        </div>
+        <label class="option">
+          <span><span class="name">Open at login</span><span class="hint" id="loginHint">The cube works from the moment you sign in.</span></span>
+          <input type="checkbox" id="login">
         </label>
       </div>
-    </div>
-
-    <div>
-      <h2>SESSIONS</h2>
-      <div class="table">
-        <table>
-          <thead><tr><th scope="col">Track</th><th scope="col">Project</th><th scope="col">Agent</th><th scope="col">State</th><th scope="col">Since</th><th scope="col"><span class="sr">Rule</span></th></tr></thead>
-          <tbody id="sessions"></tbody>
-        </table>
+      <div class="actions">
+        <button type="button" class="button" data-act="done">Done</button>
+        <button type="button" class="link" data-go="try">Back</button>
       </div>
     </div>
-
-    <details>
-      <summary>Test without an agent</summary>
-      <div class="test">
-        <label class="field">Session
-          <select id="testSession">
-            <option value="A">Test A</option>
-            <option value="B">Test B</option>
-            <option value="C">Test C</option>
-          </select>
-        </label>
-        <button type="button" class="button secondary" data-test="thinking">Thinking</button>
-        <button type="button" class="button secondary" data-test="waiting">Waiting</button>
-        <button type="button" class="button secondary" data-test="done">Done</button>
-        <button type="button" class="button secondary" data-test="idle">Idle</button>
-        <button type="button" class="button secondary" data-test="end">Close</button>
-      </div>
-      <p class="note">From a terminal: <code>curl "http://localhost:4747/state?s=waiting&amp;agent=codex&amp;session=1"</code></p>
-    </details>
   </section>
 </main>
 
