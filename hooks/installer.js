@@ -19,7 +19,7 @@
  *
  * What it writes:
  *   ~/.tm-one/app/            a copy of the relay (the npx cache is temporary, the app may move)
- *   ~/.claude/settings.json   HTTP hooks, plus SessionStart → relay, which opens the app
+ *   ~/.claude/settings.json   HTTP hooks, plus SessionStart → relay (Claude Code only runs commands there)
  *   ~/.codex/hooks.json       command hooks → relay (Codex has no HTTP hooks)
  *
  * Each file is backed up before any change, and other hooks are kept.
@@ -97,16 +97,19 @@ function add(settings, hooks) {
 }
 
 /** `launcher`: hooks/tm-one-node, which runs the relay with the TM-ONE app's Node.js; otherwise node. */
-function relayCommand(relay, agent, start, launcher) {
-  return `${launcher ? `"${launcher}" "${relay}"` : `node "${relay}"`} --agent ${agent}${start ? ' --start' : ''}`;
+function relayCommand(relay, agent, launcher) {
+  return `${launcher ? `"${launcher}" "${relay}"` : `node "${relay}"`} --agent ${agent}`;
 }
 
-/** Claude Code: HTTP hooks, except SessionStart (commands only), which goes through the relay to open the app. */
+/**
+ * Claude Code: HTTP hooks, except SessionStart (commands only), which goes through the relay.
+ * That one also lets hooks/tm-one-node notice an app put in the Trash.
+ */
 function claudeHooks({ relay, full = false, launcher }) {
   const out = {};
   for (const ev of full ? [...EVENTS, ...FULL_EVENTS] : EVENTS) {
     out[ev] = ev === 'SessionStart'
-      ? { type: 'command', command: relayCommand(relay, 'claude', true, launcher), timeout: 10 }
+      ? { type: 'command', command: relayCommand(relay, 'claude', launcher), timeout: 3 }
       : { type: 'http', url: `${config.BASE}/hook?agent=claude`, timeout: 2, headers: { [MARKER]: '1' } };
   }
   return out;
@@ -115,10 +118,7 @@ function claudeHooks({ relay, full = false, launcher }) {
 /** Codex: command hooks only. SessionEnd and Interrupt are capped at 3 s. */
 function codexHooks({ relay, launcher }) {
   const out = {};
-  for (const ev of CODEX_EVENTS) {
-    const start = ev === 'SessionStart';
-    out[ev] = { type: 'command', command: relayCommand(relay, 'codex', start, launcher), timeout: start ? 10 : 3 };
-  }
+  for (const ev of CODEX_EVENTS) out[ev] = { type: 'command', command: relayCommand(relay, 'codex', launcher), timeout: 3 };
   return out;
 }
 
@@ -285,13 +285,13 @@ function run(args, {
 
   const out = ['TM-ONE installed', ...lines, `  ${'Files'.padEnd(12)} ${show(appDir)}`, '', 'Next:'];
   if (tools.includes('claude')) {
-    out.push(`  · Claude Code: open a new session.${bundle ? ' It opens the TM-ONE app if it isn\'t running.' : ' Keep the TM-ONE app open: it receives the events and drives the cube.'}`);
+    out.push('  · Claude Code: open a new session.');
   }
   if (tools.includes('codex')) {
     out.push('  · Codex: approve the hooks once (/hooks in the CLI, Settings › Hooks in the app). Codex skips them until then.');
     if (project) out.push('    Project hooks only run once the project is trusted.');
   }
-  out.push('', `To remove: node "${path.join(appDir, 'hooks', 'installer.js')}" uninstall`);
+  out.push('  · The cube follows your agents while the TM-ONE app runs.', '', `To remove: node "${path.join(appDir, 'hooks', 'installer.js')}" uninstall`);
   log(out.join('\n'));
   return 0;
 }

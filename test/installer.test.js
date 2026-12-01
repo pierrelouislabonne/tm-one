@@ -68,7 +68,7 @@ test('install: Claude Code gets HTTP hooks, SessionStart goes through the copied
     const mine = hooksOf(c, ev).filter((x) => x.command !== FOREIGN.command);
     assert.equal(mine.length, 1, `${ev}: one TM-ONE hook`);
     if (ev === 'SessionStart') {
-      assert.equal(mine[0].command, `node "${relay}" --agent claude --start`);
+      assert.equal(mine[0].command, `node "${relay}" --agent claude`);
     } else {
       assert.equal(mine[0].type, 'http');
       assert.equal(mine[0].url, 'http://localhost:4747/hook?agent=claude');
@@ -87,7 +87,7 @@ test('install: Codex gets command hooks to the relay, within its timeouts', () =
   for (const ev of CODEX_EVENTS) {
     const [hk] = hooksOf(c, ev);
     assert.equal(hk.type, 'command', 'Codex has no http hooks');
-    assert.equal(hk.command, `node "${relay}" --agent codex${ev === 'SessionStart' ? ' --start' : ''}`);
+    assert.equal(hk.command, `node "${relay}" --agent codex`);
     if (ev === 'SessionEnd' || ev === 'Interrupt') assert.ok(hk.timeout <= 3, 'Codex caps these hooks at 3 s');
   }
 });
@@ -112,6 +112,16 @@ test('install twice: no duplicate hooks, unchanged files are left alone', () => 
   assert.equal(fs.readdirSync(path.join(h, '.codex')).length, before, 'no new backup');
   const c = readJson(path.join(h, '.claude', 'settings.json'));
   for (const ev of EVENTS) assert.equal(hooksOf(c, ev).length, 1, ev);
+});
+
+test('install replaces hooks an earlier version wrote', () => {
+  const h = home(['.claude']);
+  const relay = path.join(h, '.tm-one', 'app', 'hooks', 'relay.js');
+  const old = { type: 'command', command: `node "${relay}" --agent claude --start`, timeout: 10 };
+  fs.writeFileSync(path.join(h, '.claude', 'settings.json'), JSON.stringify({ hooks: { SessionStart: [{ hooks: [old, FOREIGN] }] } }));
+  install(h);
+  assert.deepEqual(hooksOf(readJson(path.join(h, '.claude', 'settings.json')), 'SessionStart'),
+    [FOREIGN, { type: 'command', command: `node "${relay}" --agent claude`, timeout: 3 }]);
 });
 
 test('install: only the tools found, or the ones asked for', () => {
@@ -294,7 +304,7 @@ test('install --app: the hooks go through the launcher, which knows where the ap
   assert.ok(fs.statSync(launcher).mode & 0o111, 'executable');
   assert.equal(fs.readFileSync(path.join(appDir, 'app-path'), 'utf8').trim(), bundle);
   const start = hooksOf(readJson(path.join(h, '.claude', 'settings.json')), 'SessionStart')[0].command;
-  assert.equal(start, `"${launcher}" "${path.join(appDir, 'hooks', 'relay.js')}" --agent claude --start`);
+  assert.equal(start, `"${launcher}" "${path.join(appDir, 'hooks', 'relay.js')}" --agent claude`);
   const stop = hooksOf(readJson(path.join(h, '.codex', 'hooks.json')), 'Stop')[0].command;
   assert.match(stop, /^".*tm-one-node" ".*relay\.js" --agent codex$/);
   install(h, ['uninstall', '--claude', '--codex']);
@@ -322,9 +332,6 @@ test('launcher: runs the script with the app\'s Node.js, arguments and stdin unt
   fs.writeFileSync(script, 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(process.argv.slice(2).join(",")+"|"+s));');
   assert.equal(launch(h, [script, '--agent', 'codex'], { stdin: '{"e":1}' }), '--agent,codex|{"e":1}');
   assert.deepEqual(calls(apps), [`1 ${script} --agent codex`], 'ELECTRON_RUN_AS_NODE=1');
-  const where = path.join(h, 'where.js');
-  fs.writeFileSync(where, 'process.stdout.write(process.env.TMONE_APP)');
-  assert.equal(launch(h, [where]), path.join(apps, 'TM-ONE.app'), 'the relay knows which app to open');
 });
 
 test('launcher: an app moved since is found again by Spotlight, and remembered', unixOnly, () => {

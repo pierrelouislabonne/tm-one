@@ -350,10 +350,9 @@ async function start() {
   setInterval(refreshAgents, REFRESH_AGENTS).unref();
 
   // The window exists from the start, hidden, so that it can play sounds.
-  // Opened by hand: show it. Opened at login, or by a new agent session (--hidden): wait for the cube.
+  // Opened by hand: show it. Opened at login: wait for the cube.
   createWindow();
-  const hidden = app.getLoginItemSettings().wasOpenedAtLogin || process.argv.includes('--hidden');
-  if (!hidden || status.setup.pending) showWindow();
+  if (!app.getLoginItemSettings().wasOpenedAtLogin || status.setup.pending) showWindow();
   await offerApplicationsFolder();
 }
 

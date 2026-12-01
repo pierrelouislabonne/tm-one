@@ -29,13 +29,13 @@ The agents' events stay on the computer: the cube only receives what to display.
 3. **Codex**: approve the hooks once: `/hooks` in the CLI, or **Settings › Hooks** in the app. Codex skips hooks until you approve them, and asks again if they change.
 4. Open a **new** Claude Code or Codex session: a session opened before you connected it isn't followed.
 
-No Node.js needed: the hooks run with the app's own. The app opens at login, and when it isn't running, a new Claude Code or Codex session opens it in the background.
+No Node.js needed: the hooks run with the app's own. The cube follows your agents while the app runs: it opens at login, and quitting it stops TM-ONE until you open it again (the hooks then give up quietly).
 
 What **Connect** writes (each file is backed up first, your other hooks are kept):
 
 ```
 ~/.tm-one/app/            the relay the hooks run, refreshed at every launch of the app
-~/.claude/settings.json   HTTP hooks to localhost:4747, plus SessionStart → relay, which opens the app
+~/.claude/settings.json   HTTP hooks to localhost:4747, plus SessionStart → relay
 ~/.codex/hooks.json       command hooks → relay (Codex has no HTTP hooks)
 ```
 
@@ -57,7 +57,7 @@ npm run hooks:install                         # = node hooks/installer.js instal
 npx github:<your-account>/tm-one install      # without a clone
 ```
 
-Hooks installed this way run with your `node` and can't open the app: keep it open. A packaged app on the same computer takes them over at its next launch.
+Hooks installed this way run the relay with your `node`. A packaged app on the same computer takes them over at its next launch.
 
 ## Uninstalling
 
@@ -86,16 +86,16 @@ Left in place: the ESP32 support for Arduino that `firmware/flash.sh` installs (
 | `UserPromptSubmit`, `PreToolUse`, `PostToolUse` | Thinking |
 | `PermissionRequest`, `Notification` (`permission_prompt`…) | Waiting |
 | `Stop` (main agent) | Done |
-| `SessionStart` | Idle (the session appears in the list). Also opens the app if it isn't running. |
+| `SessionStart` | Idle (the session appears in the list) |
 | `Interrupt` (Codex) | Idle |
 | `SessionEnd` | The session disappears |
 
-- **Claude Code** sends its events over HTTP, straight to the hub. `SessionStart` only accepts commands: it goes through `hooks/relay.js`.
+- **Claude Code** sends its events over HTTP, straight to the hub. `SessionStart` only accepts commands: it goes through `hooks/relay.js`, which also lets a trashed app clean up after itself (see [Packaging](#packaging-dmg)).
 - **Codex** has no HTTP hooks: every event goes through `hooks/relay.js`, which forwards only what the hub reads (event, session, folder), never the prompt or the tools' output.
 - Codex has no `Notification` event: amber lights up for permission requests, not for a question asked in the chat (the cube turns green instead). Pressing Escape during a turn (`Interrupt`) puts the cube back to idle. Hooks must run on your computer: Codex in the cloud isn't seen.
 - **Not yet tried on a real Codex.** The hooks follow OpenAI's documentation, but the exact event payloads still need to be checked.
 - The relay never writes anything to standard output (for `SessionStart`, the agent would read that text) and always exits with code 0: a missing cube never gets in the agent's way.
-- Quit the app during a session and Claude Code reports hook errors until it runs again: the next session opens it.
+- With the app quit, nothing follows the agents: their hooks find no one and carry on, without a message.
 
 ## The installer (options)
 
@@ -159,7 +159,7 @@ To ship without that warning, an Apple Developer Program membership (99 € a ye
 
 - The app writes its location to `~/.tm-one/app/app-path` at every launch, and refreshes the relay there and the hooks of the connected tools, so they match its version. Hooks that wouldn't change aren't rewritten.
 - **Moved** since (and not opened again yet)? The launcher finds it with Spotlight, by its bundle id, and remembers the new place.
-- **In the Trash?** At the next command hook, the launcher removes TM-ONE with the Node.js of the trashed app, in the background (the hook returns at once): hooks and files. The firmware backups are moved to the Trash too (`TM-ONE firmware backups`), so they go when it is emptied, and can be put back until then. More events meanwhile don't start a second cleanup.
+- **In the Trash?** At the next command hook (a Claude Code session start, any Codex event), the launcher removes TM-ONE with the Node.js of the trashed app, in the background (the hook returns at once): hooks and files. The firmware backups are moved to the Trash too (`TM-ONE firmware backups`), so they go when it is emptied, and can be put back until then. More events meanwhile don't start a second cleanup.
 - **Nowhere** (a disk unplugged, the Trash already emptied): it does nothing and says nothing, and the agents carry on.
 
 ### The hub on its own (development)
@@ -185,7 +185,7 @@ Each session is tracked separately (key `agent:session`). Subagents are attached
 src/state.js             state logic (events → states, priorities, timeouts)
 src/config.js            the paths and the address shared by the hub, the hooks and the app
 hub/server.js            local hub, dependency-free HTTP server: /hook, /state, live stream, settings. Run by the app.
-hooks/relay.js           stdin → hub relay (Codex, SessionStart), which opens the app when it isn't running
+hooks/relay.js           stdin → hub relay (Codex, and Claude Code's SessionStart), keeping only what the hub reads
 hooks/installer.js       connects Claude Code and Codex (the app's Connect, npx), and uninstalls
 hooks/uninstall.js       the rest of an uninstall: TM-ONE's files
 hooks/tm-one-node        hook launcher for the packaged app: its Node.js, wherever it is, and cleanup once trashed
@@ -202,7 +202,7 @@ CONTRIBUTING.md          commit conventions
 npm test
 ```
 
-The tests cover event mapping, a full turn, priorities across multiple agents, bands mode, tracking and per-project rules, timeouts, sounds, the hub (hook, generic signal, live stream, settings, protection against other sites and DNS rebinding, no web page), the relay (forwarding, only the fields the hub reads, silence, opening the app), the installer (both tools, merge, backup, removal, detection, the copied relay), the uninstall (files, firmware backups kept), the launcher (the app's Node.js, a moved or trashed app) and the desktop app's logic (the hub it runs, a busy port, cube detection, USB serial link and the setup's test light, setup progress, agent detection, connection and refresh at launch, menu bar icons), without Electron.
+The tests cover event mapping, a full turn, priorities across multiple agents, bands mode, tracking and per-project rules, timeouts, sounds, the hub (hook, generic signal, live stream, settings, protection against other sites and DNS rebinding, no web page), the relay (forwarding, only the fields the hub reads, silence with the app quit), the installer (both tools, merge, backup, removal, detection, the copied relay), the uninstall (files, firmware backups kept), the launcher (the app's Node.js, a moved or trashed app) and the desktop app's logic (the hub it runs, a busy port, cube detection, USB serial link and the setup's test light, setup progress, agent detection, connection and refresh at launch, menu bar icons), without Electron.
 
 ## Contributing
 

@@ -12,7 +12,6 @@
 #     hooks and files. The firmware backups join the app in the Trash, and go when it is
 #     emptied. After that, or when the app is nowhere to be found (a disk unplugged, the Trash
 #     already emptied), this launcher does nothing.
-# The script gets the app's place in TMONE_APP: hooks/relay.js --start opens it.
 # It never prints anything and always exits 0: a missing app never gets in the agent's way.
 
 HERE=$(cd "$(dirname "$0")/.." && pwd)  # ~/.tm-one/app
@@ -45,4 +44,4 @@ if ! runs "$APP"; then
   fi
 fi
 
-TMONE_APP="$APP" ELECTRON_RUN_AS_NODE=1 exec "$APP/Contents/MacOS/TM-ONE" "$@"
+ELECTRON_RUN_AS_NODE=1 exec "$APP/Contents/MacOS/TM-ONE" "$@"

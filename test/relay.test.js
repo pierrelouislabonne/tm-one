@@ -48,30 +48,17 @@ test('relay: only the fields the hub reads leave the hook', () => {
   assert.equal(pick(''), null);
 });
 
-test('relay: no hub → still exits 0, silently', async () => {
+test('relay: the app quit (no hub) → still exits 0, silently, at once', async () => {
+  const t0 = Date.now();
   const r = await run(['--agent', 'codex'], { hook_event_name: 'Stop', session_id: 'x' }, { TMONE_URL: 'http://127.0.0.1:9' });
   assert.deepEqual(r, { code: 0, stdout: '', stderr: '' });
-  const s = await run(['--agent', 'codex', '--start'], { hook_event_name: 'SessionStart', session_id: 'x' }, { TMONE_URL: 'http://127.0.0.1:9', TMONE_APP: '' });
-  assert.deepEqual(s, { code: 0, stdout: '', stderr: '' }, 'no app to open: nothing more');
+  assert.ok(Date.now() - t0 < 1500, 'no waiting for an app that isn\'t there');
+  assert.equal(await relay({ body: '{"session_id":"x"}', env: { TMONE_URL: 'http://127.0.0.1:9' } }), 'absent');
+  assert.equal(await relay({ body: 'nope', env: { TMONE_URL: BASE } }), 'invalid');
 });
 
-test('relay --start: opens the app when its hub doesn\'t answer, then forwards', async () => {
-  const other = createHub({ dataDir: tmp() });
-  const port = 48900 + Math.floor(Math.random() * 90);
-  const opened = [];
-  try {
-    const env = { TMONE_URL: `http://127.0.0.1:${port}`, TMONE_APP: '/Applications/TM-ONE.app' };
-    const body = JSON.stringify({ hook_event_name: 'SessionStart', session_id: 'st1', cwd: '/tmp/s', prompt: 'x' });
-    // The "app" starts its hub a little later, as the real one does.
-    const open = (app) => { opened.push(app); setTimeout(() => other.listen(port), 200); };
-    assert.equal(await relay({ body, agent: 'claude', start: true, env, open }), 'started');
-    assert.deepEqual(opened, ['/Applications/TM-ONE.app']);
-    assert.ok(other.tmOne.sessions.has('claude:st1'), 'the SessionStart event is not lost');
-    assert.equal(await relay({ body, agent: 'claude', start: true, env, open }), 'sent', 'already running: not opened again');
-    assert.equal(opened.length, 1);
-    assert.equal(await relay({ body, agent: 'claude', env: { TMONE_URL: 'http://127.0.0.1:9', TMONE_APP: '/x' }, open }), 'absent', 'without --start');
-    assert.equal(opened.length, 1);
-  } finally {
-    await other.close();
-  }
+test('relay: hooks written by an earlier version (--start) still work', async () => {
+  const r = await run(['--agent', 'claude', '--start'], { hook_event_name: 'SessionStart', session_id: 'old1', cwd: '/tmp/o' }, { TMONE_URL: BASE });
+  assert.equal(r.code, 0);
+  assert.equal(hub.tmOne.sessions.get('claude:old1').state, 'idle');
 });

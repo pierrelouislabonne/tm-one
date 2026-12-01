@@ -1,8 +1,8 @@
 'use strict';
 /**
  * Runs the local hub inside the app: every hook talks to it on localhost:4747, and the app drives
- * the cube from it. Once the app has quit, nothing listens: a new Claude Code or Codex session
- * opens the app again (hooks/relay.js --start).
+ * the cube from it. Once the app has quit, nothing listens: the hooks give up quietly, and the
+ * agents aren't followed until the app is opened again.
  *
  * When the port is taken (`npm start` from a clone, or a hub left by an older version), it tries
  * again every few seconds, and reports it through onStatus(false, message) meanwhile.
