@@ -111,7 +111,8 @@ function ago(ms) {
   return m < 60 ? `${m} min` : `${Math.round(m / 60)} h`;
 }
 
-// Where a Claude Code session runs: its CLAUDE_CODE_ENTRYPOINT. Other values are shown as they are.
+// Where a session runs: Claude Code's CLAUDE_CODE_ENTRYPOINT, or Codex's originator (see
+// hooks/relay.js). Other values are shown as they are.
 const ORIGINS = {
   cli: 'Terminal',
   'claude-vscode': 'VS Code',
@@ -121,6 +122,11 @@ const ORIGINS = {
   'sdk-ts': 'Agent SDK',
   'sdk-py': 'Agent SDK',
   'sdk-cli': 'Agent SDK',
+  codex_cli_rs: 'Terminal',
+  codex_exec: 'Terminal',
+  codex_vscode: 'VS Code',
+  Codex: 'Codex app',
+  codex_sdk_ts: 'Codex SDK',
 };
 
 function sessionRow(s) {

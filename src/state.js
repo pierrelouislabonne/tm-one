@@ -71,8 +71,8 @@ class TmOne {
 
   // ------------------------------------------------------------ inputs
   /**
-   * Raw event from a Claude Code or Codex hook (its JSON). `entrypoint`, added by the relay at
-   * SessionStart, tells where a Claude Code session runs; the session keeps it for later events.
+   * Raw event from a Claude Code or Codex hook (its JSON). `entrypoint`, added by the relay,
+   * tells where the session runs; the session keeps it for the events that come without it.
    */
   hook(ev, agent = 'claude', now = Date.now()) {
     if (!ev || typeof ev !== 'object' || !ev.session_id) return null;
