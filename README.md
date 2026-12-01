@@ -19,7 +19,7 @@ Claude Code / Codex ──────────────▶ real cube (tm-
 
 ## Installation
 
-You need **Node.js 18 or later** ([nodejs.org](https://nodejs.org)). Claude Code and Codex don't necessarily install it: their native installers don't need it. No other dependency.
+For the command line and the plugins below, you need **Node.js 18 or later** ([nodejs.org](https://nodejs.org)). Claude Code and Codex don't necessarily install it: their native installers don't need it. No other dependency. The packaged [desktop app](#packaging-dmg) needs none: it connects the agents with its own.
 
 ### Quickest: one command for Claude Code and Codex
 
@@ -188,13 +188,34 @@ npm start          # or, from the root: npm run desktop
 - **Uninstall**: menu bar › **Uninstall TM-ONE…** removes TM-ONE from the computer ([Uninstalling](#uninstalling)), turns the cube off and quits. A packaged app then goes to the Trash.
 - **Cube detection**: polls the serial ports every 2 s for an Espressif board (USB vendor id `0x303A`, which the XIAO ESP32-S3 uses). When one is plugged in, the window opens and a notification appears. Any ESP32 board matches for now. Once the firmware names itself "TM-ONE" in its USB descriptors, that board wins over the others.
 - **Sending to the real cube**: once the board answers `hello` (TM-ONE firmware, see [firmware/README.md](firmware/README.md)), the app sends it the display over USB serial at every change. A board without the firmware is left alone. See "USB serial" in `PROTOCOL.md`.
-- **Agents on this computer**: Claude Code and Codex, whether they are installed, how they reach the cube (plugin, hooks, or both, which would make every event arrive twice), and how many of their processes are running. **Connect** runs the same installer as `npx … install`, for that tool only.
+- **Agents on this computer**: Claude Code and Codex, whether they are installed, how they reach the cube (plugin, hooks, or both, which would make every event arrive twice), and how many of their processes are running. **Connect** runs the same installer as `npx … install`, for that tool only (in the packaged app, the hooks then run with the app's own Node.js: see [Packaging](#packaging-dmg)).
 - **The cube on screen**: the window shows the cube live (same colors and rhythm as the real one), with the display mode, the finish, the sessions to track or ignore, and test buttons. **Sound** plays the chime on the computer, even while the window is hidden (off by default).
 - **Local hub**: the app starts it if nothing answers on `localhost:4747`.
 
-Not done yet: packaging and signing (`.dmg`). **Open at login** only works in a packaged app. The app also can't see AI chats that run in a browser.
+**Open at login** only works in the packaged app, where a first run turns it on (it can be unticked in the setup's Settings): the cube only lights up while the app runs. On its first run from Downloads or the disk image, the app offers to move itself to Applications. The app can't see AI chats that run in a browser.
 
-Electron and `serialport` are only installed in `desktop/`. The rest of the repository still has no dependencies.
+Electron, `serialport` and `electron-builder` are only installed in `desktop/`. The rest of the repository still has no dependencies.
+
+### Packaging (`.dmg`)
+
+```bash
+npm run desktop:dist     # → desktop/dist/TM-ONE-0.1.0-arm64.dmg (for this Mac's processor)
+```
+
+The app carries a copy of `hooks/`, `hub/server.js` and `src/state.js` in its resources (`Contents/Resources/core`): it starts the local hub from there, with its own binary as Node, and the installer copies them to `~/.tm-one/app`. The icon is drawn by `npm --prefix desktop run icon` (`desktop/build/icon.png`).
+
+**Signing.** Without an Apple Developer ID, the app is signed "ad hoc" (`desktop/build/adhoc-sign.js`). It opens normally on the Mac that built it. Downloaded on another Mac, macOS first refuses it ("Apple could not verify…"): the user opens **System Settings › Privacy & Security** and clicks **Open Anyway**, once. Fine for testers, not for a product.
+
+To ship without that warning, an Apple Developer Program membership (99 € a year) gives a "Developer ID Application" certificate: once it is in the keychain, `npm run desktop:dist` signs with it on its own. Notarization (Apple checking the app, so no warning at all) then needs `"notarize": true` under `build.mac` in `desktop/package.json`, and `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID` in the environment.
+
+**No Node.js needed on the user's computer.** Agents connected from the packaged app run their hooks with the app's own Node.js (Electron's, with `ELECTRON_RUN_AS_NODE=1`), through a launcher at a fixed place, `~/.tm-one/app/hooks/tm-one-node`. The hooks never change, so Codex never asks to approve them again:
+
+- The app writes its location to `~/.tm-one/app/app-path` at every launch.
+- **Moved** since (and not opened again yet)? The launcher finds it with Spotlight, by its bundle id, and remembers the new place.
+- **In the Trash?** At the next agent event, the launcher removes TM-ONE with the Node.js of the trashed app, in the background (the hook returns at once): hooks, Claude Code and Codex plugins, local hub, files. The firmware backups are moved to the Trash too (`TM-ONE firmware backups`), so they go when it is emptied, and can be put back until then. More events meanwhile don't start a second cleanup.
+- **Nowhere** (a disk unplugged, the Trash already emptied): it does nothing and says nothing, and the agents carry on.
+
+The one-command install (`npx … install`) keeps calling `node`: whoever runs it has Node.js.
 
 ## Multiple agents
 
@@ -215,6 +236,7 @@ hooks/codex.json         Codex plugin hooks
 hooks/relay.js           stdin → cube relay, and automatic start of the local hub
 hooks/installer.js       one-command install for Claude Code and Codex (without the plugins), also run by npx
 hooks/uninstall.js       the rest of an uninstall: plugins, local hub, files
+hooks/tm-one-node        hook launcher for the packaged app: its Node.js, wherever it is, and cleanup once trashed
 desktop/                 menu bar app (Electron): the cube on screen, display over USB, agent connection, settings
 firmware/                XIAO ESP32-S3 + 8×8 matrix: USB mode, and flash.sh
 test/                    npm test

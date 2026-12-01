@@ -14,6 +14,7 @@ const hub = require('../desktop/lib/hub');
 const icon = require('../desktop/lib/icon');
 const link = require('../desktop/lib/link');
 const setup = require('../desktop/lib/setup');
+const core = require('../desktop/lib/core');
 const { EventEmitter } = require('node:events');
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'tm-one-desktop-'));
@@ -351,3 +352,24 @@ test('setup: a damaged or unwritable file never gets in the way', () => {
   fs.writeFileSync(path.join(dir, 'a-file'), '');
   assert.deepEqual(setup.save(blocked, { done: false, cube: false }, { done: true }), { done: true, cube: false }, 'kept for this run');
 });
+
+// ------------------------------------------------------------------ core (packaged app)
+test('core: hooks, hub and src next to desktop/, or in the packaged app\'s resources', () => {
+  const repo = path.join(__dirname, '..');
+  assert.equal(core.coreRoot(undefined), repo, 'outside Electron');
+  assert.equal(core.coreRoot(tmp()), repo, 'Electron in development: its resources hold no copy');
+  const resources = tmp();
+  fs.mkdirSync(path.join(resources, 'core', 'hooks'), { recursive: true });
+  fs.writeFileSync(path.join(resources, 'core', 'hooks', 'installer.js'), '');
+  assert.equal(core.coreRoot(resources), path.join(resources, 'core'));
+  assert.equal(core.load('hooks/installer'), require('../hooks/installer'));
+});
+
+test('core: the packaged app carries everything the installer copies', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'desktop', 'package.json'), 'utf8'));
+  const packed = pkg.build.extraResources.flatMap((r) => (r.filter
+    ? r.filter.map((f) => path.posix.join(r.to.replace(/^core\/?/, ''), f))
+    : [r.to.replace(/^core\//, '')]));
+  for (const f of require('../hooks/installer').APP_FILES) assert.ok(packed.includes(f), f);
+});
+

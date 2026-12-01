@@ -10,7 +10,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFile } = require('child_process');
-const installer = require('../../hooks/installer');
+const installer = require('./core').load('hooks/installer');
 
 const TOOLS = [
   { id: 'claude', name: 'Claude Code' },
@@ -95,15 +95,19 @@ function running() {
   });
 }
 
-/** Adds (or removes) the TM-ONE hooks for one tool, with the same installer as `npx … install`. */
-function connect(id, { uninstall = false, home, env } = {}) {
+/**
+ * Adds (or removes) the TM-ONE hooks for one tool, with the same installer as `npx … install`.
+ * `app`: the packaged TM-ONE.app (macOS), whose own Node.js then runs the hooks.
+ */
+function connect(id, { uninstall = false, home, env, app } = {}) {
   if (!TOOLS.some((t) => t.id === id)) return { ok: false, message: `Unknown tool: ${id}` };
   const out = [];
   const opts = { log: (m) => out.push(m), error: (m) => out.push(m) };
   if (home) opts.home = home;
   if (env) opts.env = env;
   let code;
-  try { code = installer.run([uninstall ? 'uninstall' : 'install', `--${id}`], opts); } catch (e) { out.push(e.message); code = 1; }
+  const args = [uninstall ? 'uninstall' : 'install', `--${id}`, ...(app && !uninstall ? ['--app', app] : [])];
+  try { code = installer.run(args, opts); } catch (e) { out.push(e.message); code = 1; }
   return { ok: code === 0, message: out.join('\n') };
 }
 

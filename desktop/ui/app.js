@@ -334,9 +334,11 @@ function renderFinish(s) {
   const login = s.login || { packaged: false, on: false };
   $('login').checked = login.on;
   $('login').disabled = !login.packaged;
-  $('loginHint').textContent = login.packaged
-    ? 'The cube works from the moment you sign in.'
-    : 'Only in the packaged app (not with npm start).';
+  $('loginHint').textContent = !login.packaged
+    ? 'Only in the packaged app (not with npm start).'
+    : login.approval
+      ? 'Allow TM-ONE in System Settings › General › Login Items.'
+      : 'The cube only lights up while TM-ONE runs: this starts it when you sign in.';
 }
 
 /** The setup's cube: the light the setup asks for, otherwise the agents, like the home one. */

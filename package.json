@@ -11,6 +11,7 @@
     "desktop": "npm --prefix desktop start",
     "test": "node --test test/*.test.js",
     "hooks:install": "node hooks/installer.js",
-    "hooks:uninstall": "node hooks/installer.js --uninstall"
+    "hooks:uninstall": "node hooks/installer.js --uninstall",
+    "desktop:dist": "npm --prefix desktop run dist"
   }
 }

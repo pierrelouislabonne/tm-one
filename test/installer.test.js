@@ -97,7 +97,7 @@ test('install: copies everything the relay and the local hub need, and no web pa
   fs.mkdirSync(path.join(stale, 'public'), { recursive: true });  // left by a version before the rename to hub/
   install(h);
   const app = path.join(h, '.tm-one', 'app');
-  for (const f of ['hooks/relay.js', 'hooks/installer.js', 'hooks/uninstall.js', 'hub/server.js', 'src/state.js']) {
+  for (const f of ['hooks/relay.js', 'hooks/installer.js', 'hooks/uninstall.js', 'hooks/tm-one-node', 'hub/server.js', 'src/state.js']) {
     assert.ok(fs.existsSync(path.join(app, f)), f);
   }
   assert.equal(fs.existsSync(stale), false);
@@ -338,9 +338,11 @@ test('uninstall: stops the local hub, deletes TM-ONE\'s files, keeps firmware ba
   fs.mkdirSync(path.join(data, 'backups'));
   fs.writeFileSync(path.join(data, 'backups', 'xiao.bin'), 'flash');
   fs.writeFileSync(path.join(data, 'notes.txt'), 'not TM-ONE\'s');
-  const appData = uninstaller.appDataDir({ home: h, env: {} });
-  fs.mkdirSync(appData, { recursive: true });
-  fs.writeFileSync(path.join(appData, 'setup.json'), '{}');
+  const [appData, older] = uninstaller.appDataDirs({ home: h, env: {} });
+  for (const d of [appData, older]) {
+    fs.mkdirSync(d, { recursive: true });
+    fs.writeFileSync(path.join(d, 'setup.json'), '{}');
+  }
 
   // A stand-in for the hub: a node process running a file called server.js.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-one-fake-hub-'));
@@ -359,6 +361,7 @@ test('uninstall: stops the local hub, deletes TM-ONE\'s files, keeps firmware ba
   }
   assert.deepEqual(fs.readdirSync(data).sort(), ['backups', 'notes.txt']);
   assert.equal(fs.existsSync(appData), false, 'the desktop app\'s folder');
+  assert.equal(fs.existsSync(older), false, 'and the one it had before 0.1.0 was packaged');
 });
 
 test('uninstall: a stale pid that now belongs to another program is left alone', () => {
@@ -375,7 +378,7 @@ test('uninstall: a stale pid that now belongs to another program is left alone',
 
 test('uninstall: the desktop app can keep its own folder, it removes it once quit', () => {
   const h = home();
-  const appData = uninstaller.appDataDir({ home: h, env: {} });
+  const [appData] = uninstaller.appDataDirs({ home: h, env: {} });
   fs.mkdirSync(appData, { recursive: true });
   uninstallAll(h, { cli: fakeCli(), appData: false });
   assert.ok(fs.existsSync(appData));
@@ -394,3 +397,169 @@ test('uninstall: finds a command line in PATH, or where installers put it', () =
   fs.writeFileSync(path.join(local, 'claude'), '#!/bin/sh\n', { mode: 0o755 });
   assert.equal(uninstaller.findCli('claude', { home: h, env, platform: 'linux' }), path.join(local, 'claude'), 'the native installer\'s place, for an app with a short PATH');
 });
+
+// ------------------------------------------------------------------ the app's own Node.js (hooks/tm-one-node)
+/**
+ * A stand-in for TM-ONE.app: its binary runs this test's node (as ELECTRON_RUN_AS_NODE would make
+ * the real one do), after writing down how it was called.
+ */
+function fakeApp(dir, name = 'TM-ONE.app') {
+  const bundle = path.join(dir, name);
+  const bin = path.join(bundle, 'Contents', 'MacOS', 'TM-ONE');
+  fs.mkdirSync(path.dirname(bin), { recursive: true });
+  fs.writeFileSync(bin, [
+    '#!/bin/sh',
+    `echo "$ELECTRON_RUN_AS_NODE $*" >> "${path.join(dir, 'calls.log')}"`,
+    `exec "${process.execPath}" "$@"`,
+  ].join('\n'), { mode: 0o755 });
+  return bundle;
+}
+const calls = (dir) => { try { return fs.readFileSync(path.join(dir, 'calls.log'), 'utf8').trim().split('\n'); } catch { return []; } };
+
+/** Runs the launcher the way a hook does: a script, arguments, and the event on stdin. */
+function launch(h, args, { stdin = '', mdfind = '/usr/bin/false', bin } = {}) {
+  const launcher = path.join(h, '.tm-one', 'app', 'hooks', 'tm-one-node');
+  const env = { PATH: [bin, '/usr/bin', '/bin'].filter(Boolean).join(':'), HOME: h, TMONE_MDFIND: mdfind };
+  return execFileSync(launcher, args, { env, input: stdin, encoding: 'utf8' });
+}
+
+const unixOnly = { skip: process.platform === 'win32' && 'the launcher is a shell script, for macOS' };
+
+test('install --app: the hooks go through the launcher, which knows where the app is', unixOnly, () => {
+  const h = home();
+  const apps = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-one-apps-'));
+  const bundle = fakeApp(apps);
+  assert.equal(install(h, ['--app', path.join(apps, 'Nope.app')]).code, 1, 'not a TM-ONE app');
+  const r = install(h, ['--app', bundle]);
+  assert.equal(r.code, 0, r.err);
+  const appDir = path.join(h, '.tm-one', 'app');
+  const launcher = path.join(appDir, 'hooks', 'tm-one-node');
+  assert.ok(fs.statSync(launcher).mode & 0o111, 'executable');
+  assert.equal(fs.readFileSync(path.join(appDir, 'app-path'), 'utf8').trim(), bundle);
+  const start = hooksOf(readJson(path.join(h, '.claude', 'settings.json')), 'SessionStart')[0].command;
+  assert.equal(start, `"${launcher}" "${path.join(appDir, 'hooks', 'relay.js')}" --agent claude --start`);
+  const stop = hooksOf(readJson(path.join(h, '.codex', 'hooks.json')), 'Stop')[0].command;
+  assert.match(stop, /^".*tm-one-node" ".*relay\.js" --agent codex$/);
+  install(h, ['uninstall', '--claude', '--codex']);
+  assert.deepEqual(readJson(path.join(h, '.claude', 'settings.json')), {}, 'still recognised as TM-ONE hooks');
+});
+
+test('recordApp: only once installed, and never a translocated copy', unixOnly, () => {
+  const h = home();
+  const apps = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-one-apps-'));
+  const bundle = fakeApp(apps);
+  assert.equal(require('../hooks/installer').recordApp(bundle, { home: h, env: {} }), false, 'no hooks yet');
+  install(h, ['--app', bundle]);
+  const moved = fakeApp(apps, 'Moved.app');
+  assert.equal(require('../hooks/installer').recordApp(moved, { home: h, env: {} }), true);
+  assert.equal(fs.readFileSync(path.join(h, '.tm-one', 'app', 'app-path'), 'utf8').trim(), moved);
+  const translocated = fakeApp(path.join(apps, 'AppTranslocation', 'X1'));
+  assert.equal(require('../hooks/installer').recordApp(translocated, { home: h, env: {} }), false);
+});
+
+test('launcher: runs the script with the app\'s Node.js, arguments and stdin untouched', unixOnly, () => {
+  const h = home();
+  const apps = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-one-apps-'));
+  install(h, ['--app', fakeApp(apps)]);
+  const script = path.join(h, 'echo.js');
+  fs.writeFileSync(script, 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(process.argv.slice(2).join(",")+"|"+s));');
+  assert.equal(launch(h, [script, '--agent', 'codex'], { stdin: '{"e":1}' }), '--agent,codex|{"e":1}');
+  assert.deepEqual(calls(apps), [`1 ${script} --agent codex`], 'ELECTRON_RUN_AS_NODE=1');
+});
+
+test('launcher: an app moved since is found again by Spotlight, and remembered', unixOnly, () => {
+  const h = home();
+  const apps = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-one-apps-'));
+  const first = fakeApp(apps);
+  install(h, ['--app', first]);
+  const moved = fakeApp(path.join(apps, 'Applications'));
+  fs.rmSync(first, { recursive: true });
+  const mdfind = path.join(apps, 'mdfind');
+  fs.writeFileSync(mdfind, `#!/bin/sh\necho "${h}/.Trash/TM-ONE.app"\necho "${moved}"\n`, { mode: 0o755 });
+  const script = path.join(h, 'ok.js');
+  fs.writeFileSync(script, 'process.stdout.write("ran")');
+  assert.equal(launch(h, [script], { mdfind }), 'ran');
+  assert.equal(fs.readFileSync(path.join(h, '.tm-one', 'app', 'app-path'), 'utf8').trim(), moved);
+});
+
+async function waitFor(check, ms = 10000) {
+  const until = Date.now() + ms;
+  while (!check()) {
+    if (Date.now() > until) throw new Error('timed out');
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+
+test('launcher: the app in the Trash removes TM-ONE in the background, plugins included; backups join it', unixOnly, async () => {
+  const h = home();
+  withPlugins(h);
+  const settings = path.join(h, '.claude', 'settings.json');
+  fs.writeFileSync(settings, JSON.stringify({ ...readJson(settings), hooks: { Stop: [{ hooks: [FOREIGN] }] } }));
+  const apps = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-one-apps-'));
+  const bundle = fakeApp(apps);
+  // Command lines that take their time, as the real ones do: the hook must not wait for them.
+  const bin = path.join(apps, 'bin');
+  fs.mkdirSync(bin);
+  for (const t of ['claude', 'codex']) {
+    fs.writeFileSync(path.join(bin, t), `#!/bin/sh\nsleep 0.5\necho "${t} $*" >> "${path.join(apps, 'cli.log')}"\n`, { mode: 0o755 });
+  }
+  install(h, ['--app', bundle]);
+  fs.mkdirSync(path.join(h, '.tm-one', 'backups'));
+  fs.writeFileSync(path.join(h, '.tm-one', 'backups', 'xiao.bin'), 'flash');
+  // Dragged to the Trash.
+  fs.mkdirSync(path.join(h, '.Trash'));
+  fs.renameSync(bundle, path.join(h, '.Trash', 'TM-ONE.app'));
+
+  const t0 = Date.now();
+  assert.equal(launch(h, ['ignored.js', '--agent', 'codex'], { stdin: '{}', bin }), '', 'silent');
+  assert.ok(Date.now() - t0 < 2000, 'the hook returns at once');
+  assert.equal(launch(h, ['ignored.js', '--agent', 'codex'], { bin }), '', 'another event meanwhile');
+  assert.deepEqual(calls(apps).map((c) => c.replace(h, '~')),
+    ['1 ~/.tm-one/app/hooks/installer.js uninstall --backups-to-trash --background'], 'one cleanup only');
+
+  await waitFor(() => !fs.existsSync(path.join(h, '.tm-one')));
+  assert.deepEqual(readJson(settings).hooks, { Stop: [{ hooks: [FOREIGN] }] }, 'only TM-ONE\'s hooks went');
+  assert.equal(fs.existsSync(path.join(h, '.codex', 'hooks.json')), false);
+  assert.deepEqual(fs.readFileSync(path.join(apps, 'cli.log'), 'utf8').trim().split('\n'), [
+    'claude plugin uninstall tm-one@tm-one',
+    'claude plugin uninstall tm-one@fork',
+    'claude plugin marketplace remove tm-one',
+    'codex plugin remove tm-one@tm-one',
+    'codex plugin marketplace remove tm-one',
+  ]);
+  assert.equal(fs.readFileSync(path.join(h, '.Trash', 'TM-ONE firmware backups', 'xiao.bin'), 'utf8'), 'flash');
+});
+
+test('uninstall --backups-to-trash: a second set of backups gets a dated name', () => {
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-one-data-'));
+  const trash = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-one-trash-'));
+  for (let i = 0; i < 2; i++) {
+    fs.mkdirSync(path.join(data, 'backups'), { recursive: true });
+    fs.writeFileSync(path.join(data, 'backups', `b${i}.bin`), String(i));
+    const r = uninstaller.removeData(data, { trash });
+    assert.equal(r.kept, null);
+    assert.ok(r.trashed.startsWith(path.join(trash, 'TM-ONE firmware backups')));
+  }
+  assert.equal(fs.readdirSync(trash).length, 2);
+  assert.equal(fs.existsSync(data), false);
+});
+
+test('launcher: an app nowhere to be found (disk unplugged, Trash emptied): silent, nothing removed', unixOnly, () => {
+  const h = home();
+  const apps = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-one-apps-'));
+  const bundle = fakeApp(apps);
+  install(h, ['--app', bundle]);
+  fs.rmSync(bundle, { recursive: true });
+  assert.equal(launch(h, ['x.js', '--agent', 'codex']), '');
+  assert.ok(readJson(path.join(h, '.codex', 'hooks.json')).hooks.Stop, 'hooks kept: the app may come back');
+});
+
+test('uninstall --keep-plugins: the plugins of Claude Code and Codex stay', () => {
+  const h = home();
+  withPlugins(h);
+  const cli = fakeCli();
+  const r = uninstallAll(h, { cli, args: ['--keep-plugins'] });
+  assert.equal(r.code, 0);
+  assert.deepEqual(cli.calls, []);
+});
+

@@ -15,7 +15,7 @@
 const { app, BrowserWindow, Tray, Menu, Notification, nativeImage, ipcMain, shell, dialog } = require('electron');
 const path = require('path');
 const { spawn } = require('child_process');
-const installer = require('../hooks/installer');
+const installer = require('./lib/core').load('hooks/installer');
 const usb = require('./lib/usb');
 const hub = require('./lib/hub');
 const agents = require('./lib/agents');
@@ -186,7 +186,30 @@ function hubActions() {
 }
 
 function loginStatus() {
-  status.login = { packaged: app.isPackaged, on: app.getLoginItemSettings().openAtLogin };
+  const login = app.getLoginItemSettings();
+  // macOS may ask the user to allow it first: System Settings › General › Login Items.
+  status.login = { packaged: app.isPackaged, on: login.openAtLogin, approval: login.status === 'requires-approval' };
+}
+
+/** The packaged app on macOS: TM-ONE.app, whose Node.js runs the hooks (hooks/tm-one-node). */
+const bundle = () => (app.isPackaged && process.platform === 'darwin' ? path.resolve(process.execPath, '..', '..', '..') : null);
+
+/**
+ * First run of the packaged app, opened from Downloads or from the disk image: offer to move it
+ * to Applications first. Elsewhere macOS may run it from a temporary place, which the hooks would lose.
+ */
+async function offerApplicationsFolder() {
+  if (!bundle() || progress.done || app.isInApplicationsFolder()) return;
+  const { response } = await dialog.showMessageBox({
+    type: 'question',
+    buttons: ['Move to Applications', 'Not now'],
+    defaultId: 0,
+    cancelId: 1,
+    message: 'Move TM-ONE to the Applications folder?',
+    detail: 'It will keep working from there, and open again on its own.',
+  });
+  if (response !== 0) return;
+  try { app.moveToApplicationsFolder(); } catch (e) { dialog.showErrorBox('TM-ONE could not be moved', e.message); }
 }
 
 function setLogin(on) {
@@ -264,20 +287,24 @@ function retryLink() {
 
 function toolAction(uninstall) {
   return (_e, id) => {
-    const result = agents.connect(id, { uninstall });
+    const result = agents.connect(id, { uninstall, app: bundle() });
     refreshAgents();
     return result;
   };
 }
 
 // ---------------------------------------------------------------- start
-function start() {
+async function start() {
   if (process.platform === 'darwin' && app.dock) app.dock.hide();
 
   setupFile = path.join(app.getPath('userData'), 'setup.json');
   progress = setup.load(setupFile);
   refreshSetup();
+  // The cube only lights up while the app runs: on a first run, open at login by default (unticked in Settings).
+  if (app.isPackaged && !progress.done) app.setLoginItemSettings({ openAtLogin: true });
   loginStatus();
+  // The hooks find the app where it is now, even after it was moved.
+  if (bundle()) installer.recordApp(bundle());
 
   tray = new Tray(trayImage('idle'));
   updateTray();
@@ -322,6 +349,7 @@ function start() {
   // Opened by hand: show it. Opened at login: wait for the cube.
   createWindow();
   if (!app.getLoginItemSettings().wasOpenedAtLogin || status.setup.pending) showWindow();
+  await offerApplicationsFolder();
 }
 
 if (!app.requestSingleInstanceLock()) {

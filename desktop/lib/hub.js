@@ -5,7 +5,7 @@
  * The app does not host the server itself: hooks may already have started one, and it must
  * outlive the app. When it is missing, the app starts it the same way the relay does.
  */
-const relay = require('../../hooks/relay');
+const relay = require('./core').load('hooks/relay');
 
 const { isUp, localPort } = relay;
 

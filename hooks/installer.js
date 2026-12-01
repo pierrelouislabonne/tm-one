@@ -12,6 +12,11 @@
  *   --project <dir>       a single project: <dir>/.claude/settings.json and <dir>/.codex/hooks.json
  *   --url <address>       the cube's address (default http://localhost:4747, e.g. http://tm-one.local)
  *   --full                Claude Code: also recent events (API errors, MCP dialogs)
+ *   --app <TM-ONE.app>    the hooks run with the Node.js inside this app (macOS), through
+ *                         hooks/tm-one-node: no Node.js needed on the computer. The desktop app passes it.
+ *   --keep-plugins        uninstall: leave the Claude Code and Codex plugins alone
+ *   --backups-to-trash    uninstall: move the firmware backups to the Trash instead of keeping them
+ *   --background          return at once, and do the rest in a detached process (hooks/tm-one-node)
  *   --dry-run             prints the result without writing anything
  *
  * What it writes:
@@ -42,7 +47,8 @@ const CODEX_EVENTS = [
   'PostToolUse', 'Stop', 'Interrupt', 'SessionEnd',
 ];
 // Everything the relay and the local hub need, copied to ~/.tm-one/app.
-const APP_FILES = ['package.json', 'hooks/relay.js', 'hooks/installer.js', 'hooks/uninstall.js', 'hub/server.js', 'src/state.js'];
+const APP_FILES = ['package.json', 'hooks/relay.js', 'hooks/installer.js', 'hooks/uninstall.js', 'hooks/tm-one-node', 'hub/server.js', 'src/state.js'];
+const LAUNCHER = 'hooks/tm-one-node';
 const MARKER = 'X-TM-One';
 
 const HELP = `TM-ONE: connects Claude Code and Codex to the cube.
@@ -57,6 +63,8 @@ Options:
   --project <dir>       a single project instead of all of them
   --url <address>       the cube's address (default ${DEFAULT_BASE}, e.g. http://tm-one.local)
   --full                Claude Code: also recent events (API errors, MCP dialogs)
+  --app <TM-ONE.app>    run the hooks with the Node.js inside the TM-ONE app (macOS)
+  --keep-plugins        uninstall: leave the Claude Code and Codex plugins alone
   --dry-run             print the result without writing anything`;
 
 /** TM-ONE hooks: the HTTP ones carry the X-TM-One header, the command ones call relay.js. */
@@ -97,29 +105,30 @@ function baseUrl(url) {
   return (url || DEFAULT_BASE).replace(/\/hook(\?.*)?$/, '').replace(/\/+$/, '');
 }
 
-function relayCommand(relay, agent, base, start) {
-  return `node "${relay}" --agent ${agent}`
+/** `launcher`: hooks/tm-one-node, which runs the relay with the TM-ONE app's Node.js; otherwise node. */
+function relayCommand(relay, agent, base, start, launcher) {
+  return `${launcher ? `"${launcher}" "${relay}"` : `node "${relay}"`} --agent ${agent}`
     + (base === DEFAULT_BASE ? '' : ` --url ${base}`)
     + (start ? ' --start' : '');
 }
 
 /** Claude Code: HTTP hooks, except SessionStart, which goes through the relay to start the local hub. */
-function claudeHooks({ relay, base = DEFAULT_BASE, full = false }) {
+function claudeHooks({ relay, base = DEFAULT_BASE, full = false, launcher }) {
   const out = {};
   for (const ev of full ? [...EVENTS, ...FULL_EVENTS] : EVENTS) {
     out[ev] = ev === 'SessionStart'
-      ? { type: 'command', command: relayCommand(relay, 'claude', base, true), timeout: 10 }
+      ? { type: 'command', command: relayCommand(relay, 'claude', base, true, launcher), timeout: 10 }
       : { type: 'http', url: `${base}/hook?agent=claude`, timeout: 2, headers: { [MARKER]: '1' } };
   }
   return out;
 }
 
 /** Codex: command hooks only. SessionEnd and Interrupt are capped at 3 s. */
-function codexHooks({ relay, base = DEFAULT_BASE }) {
+function codexHooks({ relay, base = DEFAULT_BASE, launcher }) {
   const out = {};
   for (const ev of CODEX_EVENTS) {
     const start = ev === 'SessionStart';
-    out[ev] = { type: 'command', command: relayCommand(relay, 'codex', base, start), timeout: start ? 10 : 3 };
+    out[ev] = { type: 'command', command: relayCommand(relay, 'codex', base, start, launcher), timeout: start ? 10 : 3 };
   }
   return out;
 }
@@ -144,6 +153,21 @@ function copyApp(root, appDir) {
   if (realpath(root) === realpath(appDir)) return false;
   fs.rmSync(appDir, { recursive: true, force: true });
   for (const f of APP_FILES) fs.cpSync(path.join(root, f), path.join(appDir, f), { recursive: true });
+  fs.chmodSync(path.join(appDir, LAUNCHER), 0o755);
+  return true;
+}
+
+const runsApp = (bundle) => fs.existsSync(path.join(bundle, 'Contents', 'MacOS', 'TM-ONE'));
+
+/**
+ * Tells hooks/tm-one-node where the TM-ONE app is: the app calls it at every launch.
+ * Only once the hooks are installed, and never for a copy macOS runs from a temporary place
+ * (App Translocation, for a downloaded app opened where it was): the launcher would lose it.
+ */
+function recordApp(bundle, { home = os.homedir(), env = process.env } = {}) {
+  const appDir = path.join(env.TMONE_DATA_DIR || path.join(home, '.tm-one'), 'app');
+  if (!fs.existsSync(appDir) || /\/AppTranslocation\//.test(bundle) || !runsApp(bundle)) return false;
+  fs.writeFileSync(path.join(appDir, 'app-path'), `${bundle}\n`);
   return true;
 }
 
@@ -167,7 +191,7 @@ function runningHub(dataDir) {
 function run(args, {
   env = process.env, home = os.homedir(), root = ROOT, log = console.log, error = console.error, cli, appData = true,
 } = {}) {
-  const VALUED = ['--project', '--url'];
+  const VALUED = ['--project', '--url', '--app'];
   const val = (n) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : undefined; };
   const words = args.filter((x, i) => !x.startsWith('-') && !VALUED.includes(args[i - 1]));
   if (words[0] && !['install', 'uninstall', 'help'].includes(words[0])) {
@@ -176,6 +200,14 @@ function run(args, {
   }
   if (words[0] === 'help' || args.includes('--help') || args.includes('-h')) { log(HELP); return 0; }
   const uninstall = words[0] === 'uninstall' || args.includes('--uninstall');
+  // From the hook launcher: answer at once and work in a process of its own, which outlives the hook
+  // (Codex stops a hook after 3 s; removing the plugins takes longer).
+  if (args.includes('--background')) {
+    require('child_process').spawn(process.execPath, [__filename, ...args.filter((a) => a !== '--background')], {
+      detached: true, stdio: 'ignore', env,
+    }).unref();
+    return 0;
+  }
   const dryRun = args.includes('--dry-run');
   const show = (p) => (p.startsWith(home + path.sep) ? `~${p.slice(home.length)}` : p);
 
@@ -194,12 +226,17 @@ function run(args, {
   const appDir = path.join(dataDir, 'app');
   const relay = path.join(appDir, 'hooks', 'relay.js');
   const base = baseUrl(val('--url'));
+  const appArg = val('--app');
+  const bundle = appArg && path.resolve(appArg.replace(/^~(?=$|[\\/])/, home));
+  if (bundle && !runsApp(bundle)) { error(`Not a TM-ONE app: ${appArg}`); return 1; }
+  const launcher = bundle ? path.join(appDir, LAUNCHER) : null;
 
   const explicit = ['claude', 'codex'].filter((t) => args.includes(`--${t}`));
   // Everything TM-ONE added, not only one tool's or one project's hooks.
   const full = uninstall && !project && !explicit.length;
+  const keepPlugins = args.includes('--keep-plugins');
   const plugins = full ? { claude: uninstaller.claudePlugins(dirs.claude), codex: uninstaller.codexPlugins(dirs.codex) } : {};
-  const appDataDir = uninstaller.appDataDir({ home, env });
+  const appDataDirs = uninstaller.appDataDirs({ home, env });
   const tools = explicit.length ? explicit
     : ['claude', 'codex'].filter((t) => fs.existsSync(uninstall ? files[t] : dirs[t]));
   if (!uninstall && !tools.length) {
@@ -214,25 +251,26 @@ function run(args, {
     for (const t of tools) {
       const { config, exists } = readConfig(files[t]);
       if (uninstall && !exists) continue;
-      const hooks = t === 'claude' ? claudeHooks({ relay, base, full: args.includes('--full') }) : codexHooks({ relay, base });
+      const hooks = t === 'claude' ? claudeHooks({ relay, base, full: args.includes('--full'), launcher }) : codexHooks({ relay, base, launcher });
       plan.push({ t, config, exists, result: uninstall ? remove(config) : add(config, hooks) });
     }
   } catch (e) { error(e.message); return 1; }
 
   if (dryRun) {
-    if (!uninstall) log(`Would copy the relay and the local hub to ${show(appDir)}\n`);
+    if (!uninstall) log(`Would copy the relay and the local hub to ${show(appDir)}${bundle ? `, run by the Node.js inside ${show(bundle)}` : ''}\n`);
     for (const { t, result } of plan) log(`--- ${names[t]}: ${show(files[t])}\n${JSON.stringify(result, null, 2)}\n`);
     if (full) {
-      for (const t of ['claude', 'codex']) {
+      for (const t of keepPlugins ? [] : ['claude', 'codex']) {
         for (const step of uninstaller.pluginSteps(t, plugins[t])) log(`Would run: ${t} ${step.args.join(' ')}`);
       }
       log(`Would stop the local hub, then delete TM-ONE's files in ${show(dataDir)} (firmware backups kept)`
-        + `${appData ? ` and ${show(appDataDir)}` : ''}`);
+        + `${appData ? `, and the desktop app's settings (${appDataDirs.map(show).join(', ')})` : ''}`);
     }
     return 0;
   }
 
   const copied = uninstall ? false : copyApp(root, appDir);
+  if (!uninstall && bundle) recordApp(bundle, { home, env });
   const lines = [];
   const removed = [];  // uninstall: the files whose hooks were taken out
   let changed = 0;
@@ -266,7 +304,7 @@ function run(args, {
         find: (t) => uninstaller.findCli(t, { home, env }),
         exec: (bin, a) => uninstaller.runCli(bin, a, env),
       };
-      for (const t of ['claude', 'codex']) {
+      for (const t of keepPlugins ? [] : ['claude', 'codex']) {
         const r = uninstaller.removePlugins(t, plugins[t], tools);
         for (const d of r.done) report.push(`  ${names[t].padEnd(12)} ${d}, removed`);
         if (r.byHand) byHand.push(`${names[t]}: ${r.byHand}`);
@@ -274,15 +312,18 @@ function run(args, {
       const pid = uninstaller.stopHub(dataDir);
       if (pid) report.push(`  ${'Local hub'.padEnd(12)} stopped (pid ${pid})`);
       if (uninstaller.hasData(dataDir)) {
-        const kept = uninstaller.removeData(dataDir);
+        const trash = args.includes('--backups-to-trash') ? path.join(home, '.Trash') : null;
+        const { kept, trashed } = uninstaller.removeData(dataDir, { trash });
         report.push(`  ${'Files'.padEnd(12)} ${show(dataDir)}, deleted${kept ? ' except the firmware backups' : ''}`);
+        if (trashed) report.push(`  ${'Backups'.padEnd(12)} moved to the Trash: ${show(trashed)}`);
         if (kept) notes.push(`Kept: ${show(kept)}, what the board held before TM-ONE (see firmware/flash.sh). Delete it once you no longer need it.`);
       }
-      if (appData && fs.existsSync(appDataDir)) {
-        fs.rmSync(appDataDir, { recursive: true, force: true });
-        report.push(`  ${'App data'.padEnd(12)} ${show(appDataDir)}, deleted`);
-        notes.push('If the TM-ONE app is still open, quit it: it would start the local hub again.');
+      const appDirs = appData ? appDataDirs.filter((d) => fs.existsSync(d)) : [];
+      for (const d of appDirs) {
+        fs.rmSync(d, { recursive: true, force: true });
+        report.push(`  ${'App data'.padEnd(12)} ${show(d)}, deleted`);
       }
+      if (appDirs.length) notes.push('If the TM-ONE app is still open, quit it: it would start the local hub again.');
     }
     if (!report.length && !byHand.length) { log('TM-ONE is not installed here: nothing to remove.'); return 0; }
     const out = [full ? 'TM-ONE uninstalled.' : 'TM-ONE hooks removed.', ...report];
@@ -314,4 +355,4 @@ function run(args, {
 }
 
 if (require.main === module) process.exitCode = run(process.argv.slice(2));
-module.exports = { run, add, remove, isTmOne, claudeHooks, codexHooks, baseUrl, EVENTS, FULL_EVENTS, CODEX_EVENTS, APP_FILES };
+module.exports = { run, add, remove, isTmOne, claudeHooks, codexHooks, baseUrl, recordApp, EVENTS, FULL_EVENTS, CODEX_EVENTS, APP_FILES };

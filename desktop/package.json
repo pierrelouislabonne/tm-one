@@ -1,17 +1,77 @@
 {
   "name": "tm-one-desktop",
+  "productName": "TM-ONE",
   "version": "0.1.0",
   "description": "TM-ONE menu bar app: opens when the cube is plugged in, connects Claude Code and Codex in one click.",
   "license": "MIT",
   "private": true,
   "main": "main.js",
   "scripts": {
-    "start": "electron ."
+    "start": "electron .",
+    "icon": "node build/icon.js",
+    "dist": "electron-builder --mac"
   },
   "dependencies": {
     "serialport": "^13.0.0"
   },
   "devDependencies": {
-    "electron": "^45.5.0"
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.tm-one.desktop",
+    "productName": "TM-ONE",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "lib/**",
+      "ui/**",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../hooks",
+        "to": "core/hooks",
+        "filter": [
+          "relay.js",
+          "installer.js",
+          "uninstall.js",
+          "tm-one-node"
+        ]
+      },
+      {
+        "from": "../hub",
+        "to": "core/hub",
+        "filter": [
+          "server.js"
+        ]
+      },
+      {
+        "from": "../src",
+        "to": "core/src",
+        "filter": [
+          "state.js"
+        ]
+      },
+      {
+        "from": "../package.json",
+        "to": "core/package.json"
+      }
+    ],
+    "afterPack": "build/adhoc-sign.js",
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.developer-tools",
+      "icon": "build/icon.png"
+    },
+    "dmg": {
+      "title": "TM-ONE"
+    }
   }
 }

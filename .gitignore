@@ -2,3 +2,4 @@ node_modules/
 hub/settings.local.json
 *.before-tm-one-*
 .DS_Store
+desktop/dist/

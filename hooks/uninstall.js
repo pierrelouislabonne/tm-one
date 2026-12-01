@@ -20,7 +20,8 @@ const ours = (id) => id.startsWith('tm-one@');
 // Everything TM-ONE writes in its folder. Nothing else there is touched, whatever TMONE_DATA_DIR points to.
 const DATA_ENTRIES = ['app', 'tools', 'hub.log', 'hub.pid', 'simulator.log', 'simulator.pid', 'settings.local.json'];
 const BACKUPS = 'backups';
-const APP_NAME = 'tm-one-desktop';  // desktop/package.json: Electron names the app's data folder after it
+// desktop/package.json: Electron names the app's data folder after its productName (its name, before 0.1.0 was packaged).
+const APP_NAMES = ['TM-ONE', 'tm-one-desktop'];
 
 function readJson(file) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch { return {}; }
@@ -143,26 +144,41 @@ function hasData(dataDir) {
   return [...DATA_ENTRIES, BACKUPS].some((e) => fs.existsSync(path.join(dataDir, e)));
 }
 
-/** Deletes what TM-ONE wrote in its folder, except non-empty firmware backups. Returns the backups folder if kept. */
-function removeData(dataDir) {
+/**
+ * Deletes what TM-ONE wrote in its folder. Firmware backups are kept where they are or, with
+ * `trash` (the Trash folder), moved there: they go when the Trash is emptied, like the app.
+ * Returns { kept, trashed }: where the backups now are, if any.
+ */
+function removeData(dataDir, { trash } = {}) {
   for (const e of DATA_ENTRIES) fs.rmSync(path.join(dataDir, e), { recursive: true, force: true });
   const backups = path.join(dataDir, BACKUPS);
   let kept = null;
+  let trashed = null;
   try {
-    if (fs.readdirSync(backups).length) kept = backups; else fs.rmdirSync(backups);
+    if (!fs.readdirSync(backups).length) fs.rmdirSync(backups);
+    else if (trash && fs.existsSync(trash)) trashed = moveTo(backups, trash, 'TM-ONE firmware backups');
+    if (fs.existsSync(backups)) kept = backups;
   } catch { /* none */ }
   try { fs.rmdirSync(dataDir); } catch { /* not empty: backups, or someone else's files */ }
-  return kept;
+  return { kept, trashed };
 }
 
-/** The desktop app's own folder (setup progress, preferences), where Electron puts it. */
-function appDataDir({ home = os.homedir(), env = process.env, platform = process.platform } = {}) {
-  if (platform === 'darwin') return path.join(home, 'Library', 'Application Support', APP_NAME);
-  if (platform === 'win32') return path.join(env.APPDATA || path.join(home, 'AppData', 'Roaming'), APP_NAME);
-  return path.join(env.XDG_CONFIG_HOME || path.join(home, '.config'), APP_NAME);
+/** Moves a folder into `dir` under `name`, or `name <date>` when taken. Returns the new path, or null. */
+function moveTo(from, dir, name) {
+  let to = path.join(dir, name);
+  if (fs.existsSync(to)) to = path.join(dir, `${name} ${new Date().toISOString().slice(0, 19).replace(/[T:]/g, (c) => (c === 'T' ? ' ' : '.'))}`);
+  try { fs.renameSync(from, to); return to; } catch { return null; }
+}
+
+/** The desktop app's own folders (setup progress, preferences), where Electron puts them. */
+function appDataDirs({ home = os.homedir(), env = process.env, platform = process.platform } = {}) {
+  let base = path.join(env.XDG_CONFIG_HOME || path.join(home, '.config'));
+  if (platform === 'darwin') base = path.join(home, 'Library', 'Application Support');
+  if (platform === 'win32') base = env.APPDATA || path.join(home, 'AppData', 'Roaming');
+  return APP_NAMES.map((name) => path.join(base, name));
 }
 
 module.exports = {
   claudePlugins, codexPlugins, findCli, runCli, pluginSteps, removePlugins,
-  stopHub, hasData, removeData, appDataDir, TOOLS, MARKETPLACE, DATA_ENTRIES,
+  stopHub, hasData, removeData, appDataDirs, TOOLS, MARKETPLACE, DATA_ENTRIES,
 };
