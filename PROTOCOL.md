@@ -105,6 +105,6 @@ When the cube is plugged into the computer, the desktop app (`desktop/`) sends i
 | app → cube | `sound chime` / `sound ding` | Same as the `sound` event of `/api/stream`. |
 | any → cube | `test` | Wiring test: lights 1 LED through D0, 2 through D1 … 11 through D10, 3 s each, until the next `show` line. For diagnosis only. |
 
-- **Handshake**: the app sends `hello` on opening the port, and again 1.25 s later. Without an answer after 2.5 s, it closes the port so other tools (Arduino, esptool) can use the board.
+- **Handshake**: the app sends `hello` on opening the port, and again 1.25 s later. Without an answer after 2.5 s, it closes the port so other tools (Arduino, esptool) can use the board. It does the same when the answer gives another protocol than its own, and says which side to update: the app for a newer protocol, the firmware for an older one.
 - **Keepalive**: the app sends the current `show` and `led` lines again every 5 s. Without any valid line for 30 s (app closed, computer asleep), the cube goes back to `idle`.
 - **Quitting**: the app sends `show idle` and `led idle` before closing the port.

@@ -33,7 +33,7 @@ const SOUNDS = { waiting: 'chime', done: 'ding' };
 const status = {
   cube: null,          // { path, name, named, vendorId, productId } or null
   usbError: null,
-  link: { state: 'off' },  // the USB serial link: off | connecting | ready | no-firmware | error
+  link: { state: 'off' },  // the USB serial link: off | connecting | ready | no-firmware | incompatible | error
   hub: false,          // the local hub listens on localhost:4747
   hubError: null,      // why it doesn't, when it doesn't
   display: null,       // GET /api/state
@@ -74,6 +74,9 @@ function cubeLabel() {
   const { state, version } = status.link;
   if (state === 'ready') return `Cube connected · firmware ${version}`;
   if (state === 'no-firmware') return `Board plugged in · no TM-ONE firmware`;
+  if (state === 'incompatible') {
+    return status.link.update === 'app' ? `Cube firmware ${version} · needs a newer TM-ONE` : `Cube firmware ${version} too old · flash it again`;
+  }
   if (state === 'error') return 'Cube plugged in · port unavailable';
   return `Cube plugged in · ${status.cube.name}`;
 }
@@ -97,7 +100,7 @@ function updateTray() {
   tray.setToolTip(`TM-ONE · ${LABELS[state]}${status.cube ? '' : ' · no cube plugged in'}`);
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: cubeLabel(), enabled: false },
-    ...(status.cube && ['no-firmware', 'error'].includes(status.link.state) ? [{ label: 'Connect to the cube again', click: retryLink }] : []),
+    ...(status.cube && ['no-firmware', 'incompatible', 'error'].includes(status.link.state) ? [{ label: 'Connect to the cube again', click: retryLink }] : []),
     { label: status.hub ? `${LABELS[state]}${active ? ` · ${active} active session${active > 1 ? 's' : ''}` : ''}` : status.hubError ? 'Not receiving events' : 'Starting…', enabled: false },
     { type: 'separator' },
     ...(status.update ? [{ label: `Download TM-ONE ${status.update.version}…`, click: openUpdate }] : []),

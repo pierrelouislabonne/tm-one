@@ -65,6 +65,11 @@ function cubeStatus(s) {
   if (s.cube) {
     if (link.state === 'ready') return ['ok', `CUBE CONNECTED · FIRMWARE ${link.version}`, s.cube.path];
     if (link.state === 'no-firmware') return ['warn', 'BOARD PLUGGED IN · NO TM-ONE FIRMWARE', 'The board did not answer. Flash it: sh firmware/flash.sh'];
+    if (link.state === 'incompatible') {
+      return link.update === 'app'
+        ? ['warn', `CUBE FIRMWARE ${link.version} · NEEDS A NEWER TM-ONE`, 'The cube speaks a newer protocol than this app. Update TM-ONE: menu bar › Check for updates…']
+        : ['warn', `CUBE FIRMWARE ${link.version} TOO OLD`, 'The cube speaks an older protocol than this app. Flash it again: sh firmware/flash.sh'];
+    }
     if (link.state === 'error') return ['warn', 'CUBE PLUGGED IN · PORT UNAVAILABLE', link.message || ''];
     return ['', `CUBE PLUGGED IN · ${s.cube.name} · CONNECTING…`, s.cube.path];
   }
@@ -77,7 +82,7 @@ function renderCube(s) {
   $('cubeDot').className = `dot ${dot}`;
   $('cubeText').textContent = text;
   $('cubeText').title = title;
-  $('retryLink').hidden = !(s.cube && s.link && ['no-firmware', 'error'].includes(s.link.state));
+  $('retryLink').hidden = !(s.cube && s.link && ['no-firmware', 'incompatible', 'error'].includes(s.link.state));
   $('update').hidden = !s.update;
   $('update').textContent = s.update ? `Download TM-ONE ${s.update.version}` : '';
 }
@@ -268,6 +273,19 @@ function plugView(s) {
         'This board didn\'t answer like a TM-ONE.',
         el('span', {}, 'Quit TM-ONE from the menu bar, run ', el('code', { textContent: 'sh firmware/flash.sh' }), ' from the repository, then open TM-ONE again: the setup picks up here.'),
       ],
+      actions: [['retry', 'Try again', true], ...without],
+    };
+  }
+  if (s.cube && link.state === 'incompatible') {
+    const newer = link.update === 'app';
+    return {
+      dot: 'warn', text: `${name} · firmware ${link.version} ${newer ? 'needs a newer TM-ONE' : 'too old'}`,
+      help: newer
+        ? ['The cube speaks a newer protocol than this app.', 'Update TM-ONE (menu bar › Check for updates…), then try again.']
+        : [
+          'The cube speaks an older protocol than this app.',
+          el('span', {}, 'Quit TM-ONE from the menu bar, run ', el('code', { textContent: 'sh firmware/flash.sh' }), ' from the repository, then open TM-ONE again: the setup picks up here.'),
+        ],
       actions: [['retry', 'Try again', true], ...without],
     };
   }

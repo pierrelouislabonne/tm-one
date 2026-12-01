@@ -10,6 +10,7 @@
  * cube goes dark after 30 s without news, when the app is closed or the computer asleep.
  * During the setup, preview() lights the cube on its own, over whatever the agents are doing.
  */
+const PROTOCOL = 1;  // the lines of PROTOCOL.md, "USB serial", that this app speaks
 const STATES = ['idle', 'thinking', 'waiting', 'done'];
 const MAX_BANDS = 4;
 
@@ -53,7 +54,8 @@ function openPort(path) {
 
 class Link {
   /**
-   * onStatus({ state: 'off' | 'connecting' | 'ready' | 'no-firmware' | 'error', version?, message? })
+   * onStatus({ state: 'off' | 'connecting' | 'ready' | 'no-firmware' | 'incompatible' | 'error', version?, protocol?, update?, message? })
+   * incompatible: the firmware speaks another protocol; update says which side is behind, 'app' or 'firmware'.
    * open(path) → a port: write(text, cb), close(), and 'data', 'error', 'close' events.
    */
   constructor({ open = openPort, onStatus = () => {}, keepalive = 5000, helloTimeout = 2500 } = {}) {
@@ -113,7 +115,17 @@ class Link {
 
   receive(line) {
     const hello = parseHello(line);
-    if (!hello || this.ready) return;
+    if (!hello || this.ready || !this.port) return;
+    if (hello.protocol !== PROTOCOL) {
+      // Its lines would mean something else: let go of the board, so it can be flashed.
+      this.release();
+      this.set({
+        state: 'incompatible', version: hello.version, protocol: hello.protocol,
+        update: hello.protocol > PROTOCOL ? 'app' : 'firmware',
+        message: `protocol ${hello.protocol}, this app speaks ${PROTOCOL}`,
+      });
+      return;
+    }
     this.set({ state: 'ready', version: hello.version, protocol: hello.protocol });
     this.write(this.line());
     this.timers.push(setInterval(() => this.write(this.line()), this.keepalive));
@@ -193,4 +205,4 @@ class Link {
   }
 }
 
-module.exports = { Link, showLine, ledLine, displayLines, soundLine, parseHello, devicePath };
+module.exports = { Link, PROTOCOL, showLine, ledLine, displayLines, soundLine, parseHello, devicePath };

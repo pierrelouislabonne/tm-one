@@ -228,14 +228,14 @@ test('link: the lines sent to the cube', () => {
   assert.equal(link.devicePath('/dev/ttyACM0', 'linux'), '/dev/ttyACM0');
 });
 
-/** A serial port that records what it receives. `firmware`: answers hello like the cube. */
-function fakePort({ firmware = true } = {}) {
+/** A serial port that records what it receives. `firmware`: answers hello like the cube, with `hello`. */
+function fakePort({ firmware = true, hello = 'tm-one 1 0.1.0' } = {}) {
   const port = new EventEmitter();
   port.written = [];
   port.closed = false;
   port.write = (text, cb) => {
     port.written.push(text);
-    if (firmware && text === 'hello\n') setImmediate(() => port.emit('data', Buffer.from('tm-one 1 0.1.0\r\n')));
+    if (firmware && text === 'hello\n') setImmediate(() => port.emit('data', Buffer.from(`${hello}\r\n`)));
     if (cb) setImmediate(cb);
   };
   port.close = () => { port.closed = true; };
@@ -277,6 +277,22 @@ test('link: a board without the firmware is released for other tools', async () 
   assert.equal(port.closed, true);
   l.show({ bands: ['done'] });
   assert.equal(port.written.length, 2, 'nothing sent once released');
+});
+
+test('link: a firmware speaking another protocol is released, saying which side to update', async () => {
+  for (const [protocol, update] of [[link.PROTOCOL + 1, 'app'], [link.PROTOCOL - 1, 'firmware']]) {
+    const port = fakePort({ hello: `tm-one ${protocol} 9.9.9` });
+    const l = new link.Link({ open: async () => port, helloTimeout: 40 });
+    l.show({ bands: ['done'], global: 'done' });
+    await l.attach('/dev/cu.usbmodem1');
+    await wait(80);  // past the hello timeout: still incompatible, not no-firmware
+    assert.equal(l.status.state, 'incompatible');
+    assert.equal(l.status.version, '9.9.9');
+    assert.equal(l.status.protocol, protocol);
+    assert.equal(l.status.update, update);
+    assert.deepEqual(port.written, ['hello\n'], 'nothing shown, no second hello');
+    assert.equal(port.closed, true, 'the board is free to be flashed');
+  }
 });
 
 test('link: a busy port, then an unplugged cube', async () => {
