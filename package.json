@@ -1,6 +1,6 @@
 {
   "name": "tm-one",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "TM-ONE — a light cube that shows the state of your AI agents. Desktop app with its local hub, Claude Code and Codex hooks, and XIAO ESP32-S3 firmware.",
   "license": "MIT",
   "private": true,
