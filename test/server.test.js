@@ -34,6 +34,19 @@ test('the hook replies 200 with an empty body (success for Claude Code)', async 
   assert.equal(state.global, 'thinking');
 });
 
+test('Claude Code HTTP hooks tell where the session runs in a header, even for a session not seen starting', async () => {
+  const send = (body, entry) => fetch(`${BASE}/hook?agent=claude`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-TM-One-Entrypoint': entry }, body: JSON.stringify(body),
+  });
+  const origin = async (id) => (await (await fetch(`${BASE}/api/state`)).json()).sessions.find((x) => x.key === `claude:${id}`).origin;
+  await send({ hook_event_name: 'UserPromptSubmit', session_id: 'hdr1', cwd: '/tmp/demo' }, 'claude-desktop');
+  assert.equal(await origin('hdr1'), 'app');
+  await send({ hook_event_name: 'UserPromptSubmit', session_id: 'hdr2', cwd: '/tmp/demo' }, 'cli');
+  assert.equal(await origin('hdr2'), '');
+  await send({ hook_event_name: 'UserPromptSubmit', session_id: 'hdr3', cwd: '/tmp/demo', entrypoint: 'claude-desktop' }, 'cli');
+  assert.equal(await origin('hdr3'), 'app', 'the body wins over the header');
+});
+
 test('an invalid or huge body breaks nothing', async () => {
   const r = await fetch(`${BASE}/hook`, { method: 'POST', body: 'not json' });
   assert.equal(r.status, 200);

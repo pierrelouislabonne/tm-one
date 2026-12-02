@@ -73,6 +73,8 @@ test('install: Claude Code gets HTTP hooks, SessionStart goes through the copied
       assert.equal(mine[0].type, 'http');
       assert.equal(mine[0].url, 'http://localhost:4747/hook?agent=claude');
       assert.ok('X-TM-One' in mine[0].headers);
+      assert.equal(mine[0].headers['X-TM-One-Entrypoint'], '$CLAUDE_CODE_ENTRYPOINT', 'where the session runs');
+      assert.deepEqual(mine[0].allowedEnvVars, ['CLAUDE_CODE_ENTRYPOINT'], 'Claude Code fills in only the variables listed');
     }
   }
   assert.ok(fs.readdirSync(path.join(h, '.claude')).some((f) => f.startsWith('settings.json.before-tm-one-')), 'backup');

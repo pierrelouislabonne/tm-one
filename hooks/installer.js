@@ -48,6 +48,9 @@ const CODEX_EVENTS = [
 const APP_FILES = ['package.json', 'hooks/relay.js', 'hooks/installer.js', 'hooks/uninstall.js', 'hooks/tm-one-node', 'src/config.js'];
 const LAUNCHER = 'hooks/tm-one-node';
 const MARKER = 'X-TM-One';
+// Where the session runs (cli, claude-vscode, claude-desktop…), on every HTTP hook: Claude Code
+// fills in the variable itself (allowedEnvVars), so the hub knows it even for a session it didn't see start.
+const ENTRYPOINT_HEADER = 'X-TM-One-Entrypoint';
 
 const HELP = `TM-ONE: connects Claude Code and Codex to the TM-ONE app.
 
@@ -103,14 +106,19 @@ function relayCommand(relay, agent, launcher) {
 
 /**
  * Claude Code: HTTP hooks, except SessionStart (commands only), which goes through the relay.
- * That one also lets hooks/tm-one-node notice an app put in the Trash.
+ * That one also lets hooks/tm-one-node notice an app put in the Trash. The HTTP ones send
+ * CLAUDE_CODE_ENTRYPOINT in a header, as the relay does in its body.
  */
 function claudeHooks({ relay, full = false, launcher }) {
   const out = {};
   for (const ev of full ? [...EVENTS, ...FULL_EVENTS] : EVENTS) {
     out[ev] = ev === 'SessionStart'
       ? { type: 'command', command: relayCommand(relay, 'claude', launcher), timeout: 3 }
-      : { type: 'http', url: `${config.BASE}/hook?agent=claude`, timeout: 2, headers: { [MARKER]: '1' } };
+      : {
+        type: 'http', url: `${config.BASE}/hook?agent=claude`, timeout: 2,
+        headers: { [MARKER]: '1', [ENTRYPOINT_HEADER]: '$CLAUDE_CODE_ENTRYPOINT' },
+        allowedEnvVars: ['CLAUDE_CODE_ENTRYPOINT'],
+      };
   }
   return out;
 }

@@ -21,6 +21,7 @@ const { TmOne } = require('../src/state');
 const config = require('../src/config');
 
 const MAX_BODY = 8 * 1024 * 1024;  // PreToolUse may carry a large file (Write): read it, then discard it
+const MAX_ENTRYPOINT = 40;          // as the relay caps it
 
 function readBody(req) {
   return new Promise((resolve) => {
@@ -130,6 +131,9 @@ function createHub({ dataDir = config.dataDir(), log = null, lan = false } = {})
       res.writeHead(200); res.end();
       let ev; try { ev = JSON.parse(body); } catch { return; }
       if (!ev || typeof ev !== 'object') return;
+      // Claude Code's HTTP hooks send where the session runs in a header (the relay, in the body).
+      const entry = req.headers['x-tm-one-entrypoint'];
+      if (!ev.entrypoint && entry) ev.entrypoint = String(entry).slice(0, MAX_ENTRYPOINT);
       const agent = url.searchParams.get('agent') || 'claude';
       const key = `${agent}:${ev.session_id}`;
       const before = tmOne.sessions.get(key)?.state;

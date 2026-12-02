@@ -18,7 +18,7 @@ Priority, highest first: `waiting` › `thinking` › `done` › `idle`. The pse
 ### `POST /hook?agent=claude`
 Body: the JSON of a Claude Code or Codex hook. Claude Code sends it whole (HTTP hook), Codex through `hooks/relay.js` (`?agent=codex`), which keeps only the fields used: `hook_event_name`, `session_id`, `cwd`, `notification_type` (for `Notification`) and `agent_id` (present inside a subagent).
 
-The relay also adds `entrypoint`, where the session runs, as the tool says it: `CLAUDE_CODE_ENTRYPOINT` for Claude Code (its `SessionStart` goes through the relay), `CODEX_INTERNAL_ORIGINATOR_OVERRIDE` for Codex. Each tool only reads its own: they inherit each other's. The hub turns it into `origin` (see Outputs) and keeps it for the events that come without it.
+The relay also adds `entrypoint`, where the session runs, as the tool says it: `CLAUDE_CODE_ENTRYPOINT` for Claude Code (its `SessionStart` goes through the relay), `CODEX_INTERNAL_ORIGINATOR_OVERRIDE` for Codex. Each tool only reads its own: they inherit each other's. Claude Code's HTTP hooks send `CLAUDE_CODE_ENTRYPOINT` in the `X-TM-One-Entrypoint` header (`allowedEnvVars`), used when the body has no `entrypoint`: the hub learns where a session runs even when it didn't see it start (the app opened, or restarted, after it). The hub turns it into `origin` (see Outputs) and keeps it for the events that come without it.
 
 Response: **always `200` with an empty body**, sent immediately. Claude Code treats an empty body as success and never blocks. Invalid JSON is ignored.
 
@@ -61,7 +61,7 @@ Response: `200` with the current display as JSON, or `400` if the state is unkno
 }
 ```
 - `global`: the highest-priority state among tracked sessions.
-- `origin`: `app` when the session runs in a desktop app, from `entrypoint`: `claude-desktop…` (the Claude app), `local-agent` (Cowork), `Codex` or any name with both `codex` and `desktop`, such as `codex_work_desktop` (the Codex app). Empty otherwise: terminal, IDE, unknown, or a session the hub didn't see start.
+- `origin`: `app` when the session runs in a desktop app, from `entrypoint`: `claude-desktop…` (the Claude app), `local-agent` (Cowork), `Codex` or any name with both `codex` and `desktop`, such as `codex_work_desktop` (the Codex app). Empty otherwise: terminal, IDE, unknown, or a session the hub didn't see start whose hooks predate the `X-TM-One-Entrypoint` header.
 - `project`: the name of the session's folder. Empty when there is none, or when the folder is one an app made for itself rather than a project: inside the system's app data (`~/Library` on macOS, `%APPDATA%` and `%LOCALAPPDATA%` on Windows, where the Claude app keeps its scratch sessions and Cowork's) or temporary folders, or the Codex app's folder for a conversation without a project (`~/Documents/Codex/<date>/…`). `cwd` keeps the folder either way.
 - `bands`: in `priority` mode, `[global]`. In `bands` mode, one state per active tracked session, at most 4, in order of arrival. Equals `["idle"]` when no session is active.
 
