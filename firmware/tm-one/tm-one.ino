@@ -50,7 +50,7 @@ const bool STATUS_LED_ACTIVE_LOW = true;
 
 // ------------------------------------------------------------------ protocol
 const int PROTOCOL = 1;
-const char *VERSION = "0.4.1";
+const char *VERSION = "0.4.2";
 const uint32_t STALE_MS = 30000;
 const uint8_t MAX_BANDS = 4;
 
@@ -347,10 +347,9 @@ void bleEvent(BleEvent &e) {
   }
 }
 
-void updateBle(uint32_t now) {
+void updateBle() {
   BleEvent e;
   while (bleEvents && xQueueReceive(bleEvents, &e, 0) == pdTRUE) bleEvent(e);
-  if (peer.connected && !peer.authed && now - peer.since > AUTH_MS) dropPeer();
 }
 
 // Notifications carry at most MTU - 3 bytes: longer answers go in pieces, put back together by the app.
@@ -497,9 +496,14 @@ void setup() {
 
 void loop() {
   static uint32_t lastFrame = 0;
-  uint32_t now = millis();
   readSerial();
-  updateBle(now);
+  updateBle();
+  // The clock is read after the lines, which stamp themselves with millis() (lastMessage, peer.since,
+  // melodyStart, testSince). Read before, it could be a millisecond older than those stamps, and
+  // `now - lastMessage` would wrap around to 49 days: the cube would drop its display for the white
+  // dot until the next keepalive, at random.
+  uint32_t now = millis();
+  if (peer.connected && !peer.authed && now - peer.since > AUTH_MS) dropPeer();
   if (lastMessage && now - lastMessage > STALE_MS) {
     bands[0] = IDLE; bandCount = 1; led = IDLE; lastMessage = 0;
   }

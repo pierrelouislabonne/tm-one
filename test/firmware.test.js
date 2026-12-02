@@ -26,6 +26,16 @@ test('firmware: its version and protocol, read from the sketch', () => {
   assert.throws(() => script.readSketch('void setup() {}'), /VERSION or PROTOCOL not found/);
 });
 
+test('firmware: the loop reads the clock after the lines, which stamp themselves with millis()', () => {
+  // Read before, `now` could be older than lastMessage: `now - lastMessage` wraps around (uint32_t)
+  // and the cube drops its display for the white dot, at random.
+  const source = fs.readFileSync(path.join(ROOT, 'firmware', 'tm-one', 'tm-one.ino'), 'utf8');
+  const loop = /\nvoid loop\(\) \{([\s\S]*?)\n\}/.exec(source)[1];
+  const clock = loop.indexOf('millis()');
+  assert.ok(clock > loop.indexOf('readSerial();') && clock > loop.indexOf('updateBle();'), 'millis() after readSerial() and updateBle()');
+  assert.ok(loop.indexOf('readSerial();') >= 0 && loop.indexOf('updateBle();') >= 0);
+});
+
 test('firmware: built again only when it changed, and only with a new version', () => {
   assert.equal(script.decide({ before: null, changed: true, now: '0.4.0' }), 'build', 'no firmware in the previous release');
   assert.equal(script.decide({ before: '0.4.0', changed: false, now: '0.4.0' }), 'reuse');
