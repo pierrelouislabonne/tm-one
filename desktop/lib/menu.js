@@ -94,7 +94,7 @@ function sessions(status, item) {
   const rows = list.slice(0, MAX_SESSIONS).map((s) => {
     const agent = AGENTS[s.agent] || s.agent;
     const where = [STATES[s.state] || s.state, agent, s.origin === 'app' ? 'Desktop app' : null].filter(Boolean).join(' · ');
-    return item(s.project || agent, where, { icon: `state:${s.state}`, action: 'open', toolTip: s.cwd || undefined });
+    return item(s.project || agent, where, { icon: `state:${s.state}`, action: 'open', toolTip: (s.project && s.cwd) || undefined });
   });
   if (list.length > MAX_SESSIONS) rows.push(item(`${list.length - MAX_SESSIONS} more in TM-ONE…`, null, { action: 'open' }));
   return rows;

@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { TmOne, stateFromHook, originOf } = require('../src/state');
+const { TmOne, stateFromHook, originOf, projectName, appPlaces } = require('../src/state');
 
 const ev = (name, session = 's1', extra = {}) => ({ hook_event_name: name, session_id: session, cwd: '/Users/me/Projects/feedae', ...extra });
 
@@ -110,6 +110,36 @@ test('origin: kept from the event that carries it, empty when unknown', () => {
 });
 
 test('origin: only the desktop apps are marked, Claude and Codex', () => {
-  for (const e of ['claude-desktop', 'claude-desktop-3p', 'local-agent', 'Codex']) assert.equal(originOf(e), 'app', e);
-  for (const e of ['cli', 'claude-vscode', 'codex_vscode', 'codex_cli_rs', 'sdk-ts', '', undefined, 42]) assert.equal(originOf(e), '', String(e));
+  for (const e of ['claude-desktop', 'claude-desktop-3p', 'local-agent', 'Codex', 'codex_work_desktop']) assert.equal(originOf(e), 'app', e);
+  for (const e of ['cli', 'claude-vscode', 'codex_vscode', 'codex_cli_rs', 'sdk-ts', 'desktop', '', undefined, 42]) assert.equal(originOf(e), '', String(e));
+});
+
+test('project: the folder\'s name, none in a folder an app made for itself', () => {
+  const mac = appPlaces({ home: '/Users/me', tmp: '/var/folders/ab/xyz/T', env: {} });
+  for (const cwd of [
+    '/Users/me/Library/Application Support/Claude/scratch-workspaces/2ac9/90b6/scratch-2026-12-02-d9f99d',
+    '/Users/me/Library/Application Support/Claude/local-agent-mode-sessions/2ac9/90b6',
+    '/Users/me/Documents/Codex/2026-12-02/te',
+    '/Users/me/Documents/Codex/2026-12-02/que-penses-tu-de-mon-devis/outputs',
+    '/var/folders/ab/xyz/T/run', '/private/var/folders/ab/xyz/T/run', '/tmp/demo', '/private/tmp/demo',
+  ]) assert.equal(projectName(cwd, mac), '', cwd);
+  for (const [cwd, name] of [
+    ['/Users/me/Projects/tm-one', 'tm-one'], ['/Users/me/Projects/tm-one/', 'tm-one'],
+    ['/Users/me/Documents/Codex', 'Codex'], ['/Users/me/Documents/Codex/my-plugin', 'my-plugin'],
+    ['/Users/me/Library-notes', 'Library-notes'], ['/tmpfiles/x', 'x'],
+  ]) assert.equal(projectName(cwd, mac), name, cwd);
+  assert.equal(projectName('', mac), '');
+
+  const win = appPlaces({ home: 'C:\\Users\\me', tmp: 'C:\\Users\\me\\AppData\\Local\\Temp', env: { APPDATA: 'C:\\Users\\me\\AppData\\Roaming', LOCALAPPDATA: 'C:\\Users\\me\\AppData\\Local' } });
+  assert.equal(projectName('C:\\Users\\me\\AppData\\Roaming\\Claude\\scratch-workspaces\\a\\b', win), '');
+  assert.equal(projectName('c:\\users\\me\\documents\\codex\\2026-12-02\\te', win), '');
+  assert.equal(projectName('C:\\Users\\me\\code\\tm-one', win), 'tm-one');
+
+  const t = new TmOne({ places: mac });
+  t.hook(ev('UserPromptSubmit', 'scratch', { cwd: '/Users/me/Documents/Codex/2026-12-02/te' }));
+  t.hook(ev('UserPromptSubmit', 'real', { cwd: '/Users/me/Projects/tm-one' }));
+  const [scratch, real] = t.display().sessions;
+  assert.equal(scratch.project, '');
+  assert.equal(scratch.cwd, '/Users/me/Documents/Codex/2026-12-02/te', 'the folder is still known');
+  assert.equal(real.project, 'tm-one');
 });

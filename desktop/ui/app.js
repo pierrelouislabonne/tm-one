@@ -222,6 +222,7 @@ function sessionRow(x, same) {
   const time = el('span', { className: 'sub' });
   since(time, x.since);
   // A project is the session's folder: its name ends with a slash, as a folder does in a terminal.
+  // A session without one (an app's scratch folder, for instance) shows its agent's name, without a slash.
   const label = x.project
     ? el('span', { className: 'label name', title: x.cwd }, x.project, el('span', { className: 'slash', textContent: '/' }))
     : el('span', { className: 'label name', textContent: name });
@@ -231,7 +232,8 @@ function sessionRow(x, same) {
       label,
       el('span', { className: 'sub', textContent: same.has(`${x.agent}|${x.project}`) ? `${where} · ${id}` : where })),
     el('span', { className: 'when' }, el('span', { className: 'label', textContent: LABELS[x.state] }), time),
-    x.cwd
+    // Its menu ignores the whole project: a session without one has none.
+    x.project
       ? el('button', { type: 'button', className: 'icon-button', title: 'More', 'aria-label': `More for ${name}`, dataset: { menu: x.key } }, icon(ICONS.more))
       : el('span', { className: 'icon-spacer' }),
     el('button', {

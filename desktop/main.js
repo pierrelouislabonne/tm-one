@@ -206,8 +206,8 @@ async function refreshAgents() {
  */
 function sessionMenu(key) {
   const s = ((status.display && status.display.sessions) || []).find((x) => x.key === key);
-  if (!s || !s.cwd || !win || win.isDestroyed()) return;
-  const name = s.project || s.cwd;
+  if (!s || !s.cwd || !s.project || !win || win.isDestroyed()) return;
+  const name = s.project;
   Menu.buildFromTemplate([s.tracked
     ? { label: `Always Ignore “${name}”`, click: () => hub.apply('rule', { cwd: s.cwd, ignore: true }) }
     : { label: `Always Follow “${name}”`, click: () => hub.apply('rule', { cwd: s.cwd, ignore: false }) },

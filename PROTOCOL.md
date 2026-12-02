@@ -61,7 +61,8 @@ Response: `200` with the current display as JSON, or `400` if the state is unkno
 }
 ```
 - `global`: the highest-priority state among tracked sessions.
-- `origin`: `app` when the session runs in a desktop app, from `entrypoint`: `claude-desktop…` (the Claude app), `local-agent` (Cowork), `Codex` (the Codex app). Empty otherwise: terminal, IDE, unknown, or a session the hub didn't see start.
+- `origin`: `app` when the session runs in a desktop app, from `entrypoint`: `claude-desktop…` (the Claude app), `local-agent` (Cowork), `Codex` or any name with both `codex` and `desktop`, such as `codex_work_desktop` (the Codex app). Empty otherwise: terminal, IDE, unknown, or a session the hub didn't see start.
+- `project`: the name of the session's folder. Empty when there is none, or when the folder is one an app made for itself rather than a project: inside the system's app data (`~/Library` on macOS, `%APPDATA%` and `%LOCALAPPDATA%` on Windows, where the Claude app keeps its scratch sessions and Cowork's) or temporary folders, or the Codex app's folder for a conversation without a project (`~/Documents/Codex/<date>/…`). `cwd` keeps the folder either way.
 - `bands`: in `priority` mode, `[global]`. In `bands` mode, one state per active tracked session, at most 4, in order of arrival. Equals `["idle"]` when no session is active.
 
 ### `GET /api/stream` (Server-Sent Events)

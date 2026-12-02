@@ -7,6 +7,9 @@
  * No dependencies. The hub (hub/server.js) runs it, inside the desktop app.
  */
 
+const os = require('os');
+const path = require('path');
+
 const STATES = ['idle', 'thinking', 'done', 'waiting'];
 // An agent at work (or waiting for the user) always wins over one that has finished.
 const PRIORITY = { idle: 0, done: 1, thinking: 2, waiting: 3 };
@@ -54,15 +57,50 @@ const DEFAULTS = {
 
 /**
  * 'app' when the session runs in a desktop app (the Claude app, Cowork, the Codex app), from the
- * `entrypoint` the relay sends; '' otherwise (terminal, IDE, unknown).
+ * `entrypoint` the relay sends; '' otherwise (terminal, IDE, unknown). The Codex app has called
+ * itself `Codex`, then `codex_work_desktop`: any name with both words counts.
  */
 function originOf(entrypoint) {
   const e = typeof entrypoint === 'string' ? entrypoint : '';
-  return /^claude-desktop/.test(e) || e === 'local-agent' || e === 'Codex' ? 'app' : '';
+  const codexApp = e === 'Codex' || (/codex/i.test(e) && /desktop/i.test(e));
+  return /^claude-desktop/.test(e) || e === 'local-agent' || codexApp ? 'app' : '';
 }
 
-function projectName(cwd) {
-  if (!cwd) return '';
+/**
+ * Folders where apps work without a project, so a session there is in no one's project:
+ * - the system's folders for app data (macOS ~/Library, Windows %APPDATA% and %LOCALAPPDATA%):
+ *   the Claude app's scratch sessions and Cowork's live there;
+ * - the temporary folders;
+ * - `codex`: the Codex app's folder for a conversation without a project,
+ *   ~/Documents/Codex/<date>/<first words of the conversation>.
+ * No app promises these places: if one moves its folders, its sessions show the folder's name again.
+ */
+function appPlaces({ home = os.homedir(), tmp = os.tmpdir(), env = process.env } = {}) {
+  const temp = [tmp, '/tmp'].filter(Boolean);
+  return {
+    folders: [
+      home && path.join(home, 'Library'), env.APPDATA, env.LOCALAPPDATA,
+      ...temp, ...temp.filter((t) => /^\/(tmp|var)\//.test(`${t}/`)).map((t) => `/private${t}`),
+    ].filter(Boolean),
+    codex: home ? path.join(home, 'Documents', 'Codex') : '',
+  };
+}
+
+const norm = (p) => String(p).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+const within = (p, dir) => Boolean(dir) && (p === dir || p.startsWith(`${dir}/`));
+
+/** True when the session's folder is one an app made for itself, not a project (see appPlaces). */
+function appFolder(cwd, places = appPlaces()) {
+  if (!cwd) return false;
+  const p = norm(cwd);
+  if (places.folders.some((d) => within(p, norm(d)))) return true;
+  const codex = places.codex && norm(places.codex);
+  return within(p, codex) && /^\d{4}-\d{2}-\d{2}(\/|$)/.test(p.slice(codex.length + 1));
+}
+
+/** The name of the session's project: its folder's, or '' when it has none (no folder, or an app's own). */
+function projectName(cwd, places = appPlaces()) {
+  if (!cwd || appFolder(cwd, places)) return '';
   const parts = String(cwd).replace(/[\\/]+$/, '').split(/[\\/]/);
   return parts[parts.length - 1] || cwd;
 }
@@ -76,6 +114,7 @@ class TmOne {
     this.choices = new Map(Object.entries(options.choices || {})); // key → true/false (checkbox)
     this.order = 0;
     this.listeners = new Set();
+    this.places = options.places || appPlaces(); // folders that are no one's project
   }
 
   // ------------------------------------------------------------ inputs
@@ -113,10 +152,10 @@ class TmOne {
     const key = `${agent}:${session}`;
     let s = this.sessions.get(key);
     if (!s) {
-      s = { key, agent, session, cwd: cwd || '', project: projectName(cwd), origin: '', state: 'idle', since: now, updated: now, rank: this.order++ };
+      s = { key, agent, session, cwd: cwd || '', project: projectName(cwd, this.places), origin: '', state: 'idle', since: now, updated: now, rank: this.order++ };
       this.sessions.set(key, s);
     }
-    if (cwd && cwd !== s.cwd) { s.cwd = cwd; s.project = projectName(cwd); }
+    if (cwd && cwd !== s.cwd) { s.cwd = cwd; s.project = projectName(cwd, this.places); }
     if (origin) s.origin = origin;
     s.updated = now;
     return s;
@@ -210,4 +249,4 @@ class TmOne {
   }
 }
 
-module.exports = { TmOne, stateFromHook, originOf, projectName, STATES, PRIORITY };
+module.exports = { TmOne, stateFromHook, originOf, projectName, appPlaces, appFolder, STATES, PRIORITY };
