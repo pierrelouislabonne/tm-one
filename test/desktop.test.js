@@ -718,6 +718,29 @@ test('bluetooth: says why the cube can\'t be reached', async () => {
   assert.equal(missing.prepare(), false, 'not tried again');
 });
 
+test('bluetooth: quitting lets go of noble, so that the app can exit', async () => {
+  const noble = fakeNoble([]);
+  let stops = 0;
+  noble.stop = () => { stops += 1; };
+  const radio = new bluetooth.Radio({ load: () => noble, retry: 5 });
+  radio.start('ab'.repeat(16));
+  noble.power('poweredOn');
+  radio.shutdown();
+  assert.equal(stops, 1);
+  assert.equal(noble.listenerCount('stateChange') + noble.listenerCount('discover'), 0, 'no callback after that');
+  await wait(20);
+  assert.equal(noble.scans <= 1, true, 'no new search');
+  radio.shutdown();
+  assert.equal(stops, 1, 'once');
+
+  const unstarted = fakeNoble([]);
+  unstarted.stop = () => { throw new Error('NobleMac::Stop: BLEManager has already been cleaned up'); };
+  const quiet = new bluetooth.Radio({ load: () => unstarted });
+  quiet.prepare();
+  assert.doesNotThrow(() => quiet.shutdown());
+  assert.doesNotThrow(() => new bluetooth.Radio().shutdown(), 'never loaded');
+});
+
 // ------------------------------------------------------------------ setup
 test('setup: the first run, then the first cube after a setup without one', () => {
   const file = path.join(tmp(), 'nested', 'setup.json');

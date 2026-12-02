@@ -248,6 +248,21 @@ class Radio {
     if (!this.port && !this.busy && this.searchState()) this.set({ state: 'off' });
   }
 
+  /**
+   * The app is quitting: lets go of Bluetooth for good, after the link said bye. Otherwise noble's
+   * native side is torn down with Node's environment, and its thread-safe callback deadlocks there:
+   * the app stops responding but never exits, and keeps its single-instance lock.
+   */
+  shutdown() {
+    this.wanted = false;
+    clearTimeout(this.timer);
+    const noble = this.noble;
+    this.noble = null;
+    if (!noble) return;
+    noble.removeAllListeners();
+    try { noble.stop(); } catch { /* never started: nothing to let go of */ }
+  }
+
   /** Try Again: every cube gets a new chance. */
   retry() {
     this.refused.clear();

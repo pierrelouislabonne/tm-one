@@ -644,6 +644,8 @@ if (!app.requestSingleInstanceLock()) {
   // Ctrl-C in `npm start`, `kill`, a closed terminal: Node would exit at once, without
   // before-quit, and the cube would stay lit for 30 s. Quit properly instead.
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => app.quit());
+  // After the goodbye (a cube over Bluetooth hears it too): otherwise the app never exits (lib/bluetooth.js, shutdown).
+  app.on('will-quit', () => radio.shutdown());
   app.on('window-all-closed', () => { /* stay in the menu bar */ });
   app.whenReady().then(start);
 }
