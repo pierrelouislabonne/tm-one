@@ -176,7 +176,7 @@ git push origin main --tags    # GitHub builds the .dmg and publishes the releas
 
 `.github/workflows/release.yml` checks that the tag matches the version, runs the tests, gets the cube's firmware, builds the `.dmg` on a Mac (Apple Silicon, signed ad hoc) with the firmware inside, and attaches both to the GitHub release. The installed apps offer it within 6 hours. The repository must stay public: the apps read its releases without a token.
 
-**The firmware** has its own version, `VERSION` in `firmware/tm-one/tm-one.ino`: the apps offer it to cubes that run an older one. It is only compiled when `firmware/tm-one` changed since the previous release (ESP32 support 4.0.0, cached); otherwise the release takes back the previous one's `tm-one-firmware-<version>.zip`. A change to `firmware/tm-one` without a new `VERSION` stops `npm run release`, and the workflow too: the apps would never offer it.
+**The firmware** has its own version, `VERSION` in `firmware/tm-one/tm-one.ino`: the apps offer it to cubes that run an older one. It is only compiled when `firmware/tm-one` changed since the previous release (ESP32 support 4.0.0, about 3 minutes more); otherwise the release takes back the previous one's `tm-one-firmware-<version>.zip`. A change to `firmware/tm-one` without a new `VERSION` stops `npm run release`, and the workflow too: the apps would never offer it.
 
 ### The hub on its own (development)
 

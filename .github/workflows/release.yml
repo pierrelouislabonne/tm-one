@@ -65,13 +65,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
-      - name: Cache the ESP32 support for Arduino
-        if: steps.firmware.outputs.build
-        uses: actions/cache@v4
-        with:
-          path: ~/Library/Arduino15
-          key: arduino-esp32-${{ env.ESP32_CORE }}
-
+      # No cache: one saved on this tag could not be read by the next release (GitHub scopes caches
+      # to their branch or tag), and installing takes about 3 minutes, only when the firmware changed.
       - name: Compile the firmware
         if: steps.firmware.outputs.build
         run: |
