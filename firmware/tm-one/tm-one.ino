@@ -50,7 +50,7 @@ const bool STATUS_LED_ACTIVE_LOW = true;
 
 // ------------------------------------------------------------------ protocol
 const int PROTOCOL = 1;
-const char *VERSION = "0.4.2";
+const char *VERSION = "0.4.3";
 const uint32_t STALE_MS = 30000;
 const uint8_t MAX_BANDS = 4;
 
@@ -295,7 +295,8 @@ void startBle() {
   BLEService service = bleServer.createService(SERVICE_UUID);
   if (!service) return;
   BLECharacteristic rx = service.createCharacteristic(RX_UUID, BLEProperty::Write | BLEProperty::WriteNR, BLEPermission::WriteOpen);
-  bleTx = service.createCharacteristic(TX_UUID, BLEProperty::Notify, BLEPermission::ReadOpen);
+  // Notify only, and nothing to read: the library refuses a read permission without the Read property.
+  bleTx = service.createCharacteristic(TX_UUID, BLEProperty::Notify, BLEPermission::None);
   if (!rx || !bleTx) return;
   rx.onWrite([](BLECharacteristic &c, const BLEConnInfo &conn) {
     size_t length = 0;

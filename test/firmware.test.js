@@ -36,6 +36,19 @@ test('firmware: the loop reads the clock after the lines, which stamp themselves
   assert.ok(loop.indexOf('readSerial();') >= 0 && loop.indexOf('updateBle();') >= 0);
 });
 
+test('firmware: its Bluetooth characteristics pass the BLE library\'s checks', () => {
+  // The library refuses a read permission without the Read property, and a write permission without
+  // a write property: createCharacteristic() then fails, startBle() stops, and the cube never
+  // advertises, while it still works over USB. That is how firmware 0.4.0 to 0.4.2 shipped.
+  const source = fs.readFileSync(path.join(ROOT, 'firmware', 'tm-one', 'tm-one.ino'), 'utf8');
+  const made = [...source.matchAll(/createCharacteristic\(\s*\w+\s*,([^,]+),([^)]+)\)/g)];
+  assert.equal(made.length, 2, 'RX and TX');
+  for (const [call, properties, permissions] of made) {
+    if (/\bRead/.test(permissions)) assert.match(properties, /BLEProperty::Read\b/, call);
+    if (/\bWrite/.test(permissions)) assert.match(properties, /BLEProperty::Write/, call);
+  }
+});
+
 test('firmware: built again only when it changed, and only with a new version', () => {
   assert.equal(script.decide({ before: null, changed: true, now: '0.4.0' }), 'build', 'no firmware in the previous release');
   assert.equal(script.decide({ before: '0.4.0', changed: false, now: '0.4.0' }), 'reuse');
