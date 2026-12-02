@@ -2,12 +2,13 @@
 /**
  * Talks to the cube over USB serial (PROTOCOL.md, "USB serial"). One text line per message.
  *
- *   app → cube   hello | show <state> [<state>…] | led <state> | sound chime|ding
+ *   app → cube   hello | show <state> [<state>…] | led <state> | sound chime|ding | bye
  *   cube → app   tm-one <protocol> <version>   (answer to hello)
  *
  * The answer to hello tells a TM-ONE apart from any other ESP32 board: without it, the port
- * is released for other tools (Arduino, esptool). The display is sent again every 5 s: the
- * cube goes dark after 30 s without news, when the app is closed or the computer asleep.
+ * is released for other tools (Arduino, esptool). The display is sent again every 5 s. On quitting,
+ * the app says bye: the cube shows its waiting dot at once. Without bye (a crash, the computer
+ * asleep), it does so after 30 s without news.
  * During the setup, preview() lights the cube on its own, over whatever the agents are doing.
  */
 const PROTOCOL = 1;  // the lines of PROTOCOL.md, "USB serial", that this app speaks
@@ -24,6 +25,9 @@ function showLine(display) {
 function ledLine(display) {
   return `led ${display && STATES.includes(display.global) ? display.global : 'idle'}\n`;
 }
+
+/** The app is leaving: the cube shows its waiting dot. Firmware before 0.3.0 ignores it. */
+const BYE = 'bye\n';
 
 /** Everything the cube shows for a display, in one write: the matrix, then the LED. */
 function displayLines(display) {
@@ -154,7 +158,10 @@ class Link {
     if (line && this.ready) this.write(line);
   }
 
-  /** Turns the cube off, then lets go of the port (the app is quitting). */
+  /**
+   * Says goodbye, then lets go of the port (the app is quitting): idle first, so that firmware
+   * before 0.3.0, which ignores bye, goes dark at once; then bye, which brings the waiting dot back.
+   */
   close() {
     return new Promise((resolve) => {
       const port = this.port;
@@ -166,7 +173,7 @@ class Link {
       this.override = null;
       const done = () => { this.detach(); resolve(); };
       const timer = setTimeout(done, 500);
-      port.write(this.last, () => {
+      port.write(this.last + BYE, () => {
         const finish = () => { clearTimeout(timer); done(); };
         if (typeof port.drain === 'function') port.drain(finish); else finish();
       });
@@ -205,4 +212,4 @@ class Link {
   }
 }
 
-module.exports = { Link, PROTOCOL, showLine, ledLine, displayLines, soundLine, parseHello, devicePath };
+module.exports = { Link, PROTOCOL, BYE, showLine, ledLine, displayLines, soundLine, parseHello, devicePath };

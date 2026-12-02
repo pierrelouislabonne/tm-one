@@ -95,6 +95,7 @@ Errors are returned as `{ "error": "<message>" }`.
 When the cube is plugged into the computer, the desktop app (`desktop/`) sends it the display over USB serial: hooks post to the hub in the app, and the app forwards `bands` and `global` to the cube. The hub makes every choice: the cube applies no priority order of its own. The Wi-Fi mode (to do) will carry the same lines over the network.
 
 - **Port**: the XIAO ESP32-S3's built-in USB serial (Espressif vendor id `0x303A`). The baud rate is ignored over USB.
+- **Without the app**: from power-up until the app's first line, at once after `bye`, and after 30 s without any line, the cube pulses a dim white dot, so that a cube plugged in without the app running looks alive.
 - **Format**: one ASCII text line per message, ending with `\n` (a `\r` before it is ignored). At most 95 characters. Unknown lines are ignored.
 
 | Direction | Line | Meaning |
@@ -104,8 +105,9 @@ When the cube is plugged into the computer, the desktop app (`desktop/`) sends i
 | app → cube | `show <state> [<state>…]` | The display: 1 to 4 bands, each `idle`, `thinking`, `waiting` or `done`. In priority mode, a single band. A line with an unknown state is ignored entirely. |
 | app → cube | `led <state>` | The board's own LED, which shows a single state: `global` from `GET /api/state`. Sent right after every `show` line. A `show` line also puts its first band on this LED, so an app that never sends `led` still lights it right in priority mode. Firmware before 0.2.0 ignores this line and picks the state itself. |
 | app → cube | `sound chime` / `sound ding` | Same as the `sound` event of `/api/stream`. |
+| app → cube | `bye` | The app is leaving (quit, uninstall): the cube shows its waiting dot at once instead of after 30 s. Sent after `show idle` and `led idle`, which firmware before 0.3.0 (which ignores `bye`) needs to go dark. |
 | any → cube | `test` | Wiring test: lights 1 LED through D0, 2 through D1 … 11 through D10, 3 s each, until the next `show` line. For diagnosis only. |
 
 - **Handshake**: the app sends `hello` on opening the port, and again 1.25 s later. Without an answer after 2.5 s, it closes the port so other tools (Arduino, esptool) can use the board. It does the same when the answer gives another protocol than its own, and says which side to update: the app for a newer protocol, the firmware for an older one.
-- **Keepalive**: the app sends the current `show` and `led` lines again every 5 s. Without any valid line for 30 s (app closed, computer asleep), the cube goes back to `idle`.
-- **Quitting**: the app sends `show idle` and `led idle` before closing the port.
+- **Keepalive**: the app sends the current `show` and `led` lines again every 5 s. Without any valid line for 30 s (app closed, computer asleep), the cube goes back to `idle` and shows the white dot again.
+- **Quitting**: the app sends `show idle`, `led idle` and `bye`, in one write, before closing the port.

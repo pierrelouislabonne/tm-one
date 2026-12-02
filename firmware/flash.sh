@@ -137,7 +137,7 @@ step "Compiling $SKETCH"
 step "Flashing"
 "$CLI" upload --fqbn "$FQBN" --port "$PORT" "$HERE/$SKETCH"
 
-printf '\nDone. The matrix flashes briefly at start-up. Open the TM-ONE app again.\n'
+printf '\nDone. The matrix flashes briefly at start-up, then a white dot pulses until the app talks to it. Open the TM-ONE app again.\n'
 if [ "$BACKUP" = 1 ]; then
   printf 'To put the old program back: "%s" --chip esp32s3 --port %s write_flash 0 "%s"\n' "$ESPTOOL" "$PORT" "$SAVED"
 fi

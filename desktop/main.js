@@ -297,7 +297,7 @@ async function uninstall() {
   });
   if (response !== 0) return;
   await hub.stop();  // nothing must save settings once they are deleted
-  await link.close();  // the cube goes dark
+  await link.close();  // the cube goes back to its waiting dot
   const out = [];
   let code;
   try {
@@ -453,7 +453,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on('second-instance', showWindow);
   app.on('before-quit', (e) => {
     quitting = true;
-    // Turn the cube off before leaving: otherwise it would show the last state for 30 s.
+    // Say goodbye to the cube before leaving: otherwise it would show the last state for 30 s.
     if (!released && link.ready) {
       e.preventDefault();
       released = true;

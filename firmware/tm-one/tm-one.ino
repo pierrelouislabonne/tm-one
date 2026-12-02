@@ -1,5 +1,5 @@
 /*
- * TM-ONE firmware, USB mode (v0.2).
+ * TM-ONE firmware, USB mode (v0.3).
  *
  * Board: Seeed XIAO ESP32-S3. Receives the display over USB serial from the desktop app
  * (PROTOCOL.md, "USB serial") and shows it on an 8×8 WS2812 matrix, on the board's own LED,
@@ -9,8 +9,11 @@
  *                show <state> [<state>…]    1 to 4 bands: idle | thinking | waiting | done
  *                led <state>                the board's own LED: the state the app picked
  *                sound chime | sound ding
+ *                bye                        the app is leaving: back to the waiting dot
  *   The app makes every choice: the cube applies no priority order of its own.
- *   With no message for 30 s (app closed, computer asleep), the cube goes dark.
+ *   Whenever the app isn't talking to it, a dim white dot pulses in the middle: the cube is alive and
+ *   waiting for the app. From power-up until the app's first line, at once when the app says bye
+ *   (quit), and after 30 s without any line (app crashed, computer asleep).
  *
  * Flash: sh firmware/flash.sh [--pin D0]
  */
@@ -35,7 +38,7 @@ const bool STATUS_LED_ACTIVE_LOW = true;
 
 // ------------------------------------------------------------------ protocol
 const int PROTOCOL = 1;
-const char *VERSION = "0.2.0";
+const char *VERSION = "0.3.0";
 const uint32_t STALE_MS = 30000;
 const uint8_t MAX_BANDS = 4;
 
@@ -48,7 +51,7 @@ Adafruit_NeoPixel matrix(MATRIX_W * MATRIX_H, MATRIX_PIN, NEO_GRB + NEO_KHZ800);
 State bands[MAX_BANDS] = { IDLE };
 uint8_t bandCount = 1;
 State led = IDLE;  // the board's own LED ("led" line)
-uint32_t lastMessage = 0;
+uint32_t lastMessage = 0;  // the app's last valid line; 0 when it isn't talking: the waiting dot
 
 // Wiring test ("test" line): lights 1 LED through D0, 2 through D1 … 11 through D10, 3 s each,
 // until the next "show" line. The number of lit LEDs tells which pin the matrix is on.
@@ -105,6 +108,17 @@ void render(uint32_t now) {
   }
   matrix.show();
   statusLed(level(led, now));
+}
+
+// No app yet: a dim white dot, 2×2 in the middle, pulsing over 3 s. Unlike any state's light.
+void renderWaitingForApp(uint32_t now) {
+  float k = 0.1f + 0.9f * (0.5f - 0.5f * cosf(2 * PI * (now % 3000) / 3000.0f));
+  uint8_t v = (uint8_t)(160 * k);
+  matrix.clear();
+  for (uint8_t y = MATRIX_H / 2 - 1; y <= MATRIX_H / 2; y++)
+    for (uint8_t x = MATRIX_W / 2 - 1; x <= MATRIX_W / 2; x++) matrix.setPixelColor(pixel(x, y), matrix.Color(v, v, v));
+  matrix.show();
+  statusLed(0);
 }
 
 void statusLed(float k) {
@@ -178,6 +192,11 @@ void handle(char *line) {
   }
   if (!strcmp(line, "sound chime")) { play(CHIME, 2); lastMessage = millis(); return; }
   if (!strcmp(line, "sound ding")) { play(DING, 1); lastMessage = millis(); return; }
+  if (!strcmp(line, "bye")) {  // the app is quitting: back to the waiting dot, no 30 s wait
+    stopTest();
+    bands[0] = IDLE; bandCount = 1; led = IDLE; lastMessage = 0;
+    return;
+  }
 }
 
 void readSerial() {
@@ -225,6 +244,8 @@ void loop() {
   updateSound(now);
   if (now - lastFrame >= 20) {  // 50 frames per second
     lastFrame = now;
-    if (testing) renderTest(now); else render(now);
+    if (testing) renderTest(now);
+    else if (!lastMessage) renderWaitingForApp(now);
+    else render(now);
   }
 }

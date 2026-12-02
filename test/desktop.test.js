@@ -350,7 +350,7 @@ test('link: says hello, then sends the display, its changes and the sounds', asy
   assert.ok(port.written.filter((w) => w === 'show done waiting\nled waiting\n').length >= 2);
 
   await l.close();
-  assert.equal(port.written.at(-1), 'show idle\nled idle\n');
+  assert.equal(port.written.at(-1), 'show idle\nled idle\nbye\n', 'idle for older firmware, then bye');
   assert.equal(port.closed, true);
   assert.equal(l.status.state, 'off');
 });
@@ -419,7 +419,7 @@ test('link: the setup lights the cube on its own, then gives it back to the agen
   assert.equal(port.written.at(-1), 'show waiting\nled waiting\n');
 
   await l.close();
-  assert.equal(port.written.at(-1), 'show idle\nled idle\n');
+  assert.equal(port.written.at(-1), 'show idle\nled idle\nbye\n', 'idle for older firmware, then bye');
   assert.equal(l.line(), 'show idle\nled idle\n', 'no preview left after quitting');
 });
 
