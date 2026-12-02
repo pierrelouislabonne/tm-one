@@ -362,7 +362,7 @@ async function uninstall() {
   });
   if (response !== 0) return;
   await hub.stop();  // nothing must save settings once they are deleted
-  await link.close();  // the cube goes back to its waiting dot
+  await link.close();  // the cube goes back to its white dot
   const out = [];
   let code;
   try {

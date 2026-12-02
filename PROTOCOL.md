@@ -6,7 +6,7 @@ The local hub (`hub/server.js`) runs inside the desktop app, on `localhost:4747`
 
 | State | Light | Meaning |
 |---|---|---|
-| `idle` | off | no active agent |
+| `idle` | pulsing white dot (off before firmware 0.4.1) | no active agent |
 | `thinking` | breathing blue | an agent is working |
 | `waiting` | blinking amber + chime | an agent needs the user |
 | `done` | solid green + ding | an agent has finished |
@@ -95,7 +95,7 @@ Errors are returned as `{ "error": "<message>" }`.
 When the cube is plugged into the computer, the desktop app (`desktop/`) sends it the display over USB serial: hooks post to the hub in the app, and the app forwards `bands` and `global` to the cube. The hub makes every choice: the cube applies no priority order of its own. Unplugged, the same lines go over Bluetooth (next part).
 
 - **Port**: the XIAO ESP32-S3's built-in USB serial (Espressif vendor id `0x303A`). The baud rate is ignored over USB.
-- **Without the app**: from power-up until the app's first line, at once after `bye`, and after 30 s without any line, the cube pulses a dim white dot, so that a cube plugged in without the app running looks alive.
+- **White dot**: whenever there is nothing to show, the cube pulses a dim white dot, so that it always looks alive. While every band is `idle` (no active agent; from firmware 0.4.1), and without the app: from power-up until the app's first line, at once after `bye`, and after 30 s without any line.
 - **Format**: one ASCII text line per message, ending with `\n` (a `\r` before it is ignored). At most 95 characters. Unknown lines are ignored.
 
 | Direction | Line | Meaning |
@@ -105,7 +105,7 @@ When the cube is plugged into the computer, the desktop app (`desktop/`) sends i
 | app → cube | `show <state> [<state>…]` | The display: 1 to 4 bands, each `idle`, `thinking`, `waiting` or `done`. In priority mode, a single band. A line with an unknown state is ignored entirely. |
 | app → cube | `led <state>` | The board's own LED, which shows a single state: `global` from `GET /api/state`. Sent right after every `show` line. A `show` line also puts its first band on this LED, so an app that never sends `led` still lights it right in priority mode. Firmware before 0.2.0 ignores this line and picks the state itself. |
 | app → cube | `sound chime` / `sound ding` | Same as the `sound` event of `/api/stream`. |
-| app → cube | `bye` | The app is leaving (quit, uninstall): the cube shows its waiting dot at once instead of after 30 s. Sent after `show idle` and `led idle`, which firmware before 0.3.0 (which ignores `bye`) needs to go dark. |
+| app → cube | `bye` | The app is leaving (quit, uninstall): the cube shows its white dot at once instead of after 30 s. Sent after `show idle` and `led idle`, which firmware before 0.3.0 (which ignores `bye`) needs to go dark. |
 | any → cube | `test` | Wiring test: lights 1 LED through D0, 2 through D1 … 11 through D10, 3 s each, until the next `show` line. For diagnosis only. |
 | app → cube | `pair <secret>` | USB only. The secret that lets this app drive the cube over Bluetooth: 16 bytes in 32 hex digits. The cube keeps it in its flash (written only when it changes) and drops a Bluetooth connection proved with the previous one. Firmware before 0.4.0 ignores this line. |
 | cube → app | `paired` | Answer to `pair`. Without an answer within 2 s, the app takes it that the firmware has no Bluetooth. |
@@ -139,6 +139,6 @@ A paired cube that isn't plugged in is reached over Bluetooth Low Energy: the li
 
 - **Then**: `hello`, the display, the keepalive and `bye`, exactly as over USB. `pair` isn't accepted over Bluetooth.
 - **One connection**: the cube listens to a single connection. Another one, while the app is connected and has proved itself, is dropped at once.
-- **Losing the connection** (out of reach, the computer asleep): as with USB without `bye`, the cube keeps the last display for 30 s, then shows its waiting dot. The app looks for it again.
+- **Losing the connection** (out of reach, the computer asleep): as with USB without `bye`, the cube keeps the last display for 30 s, then shows its white dot. The app looks for it again.
 - **Several cubes nearby**: the app tries each cube advertising the service. One that turns it away (`unpaired`, `auth failed`) is left alone for a minute.
 - **Security**: the secret never goes over the air, and an old proof is worth nothing against a new challenge: without the secret, someone nearby can't drive the cube. The link itself isn't encrypted: a radio sniffer nearby could read the states the cube shows, nothing more (no session, project or prompt ever reaches the cube), and a determined attacker could in theory inject lines into a connection the app has already proved. BLE link encryption would close that; it isn't there yet.

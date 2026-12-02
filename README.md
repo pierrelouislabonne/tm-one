@@ -4,11 +4,11 @@ A light cube that shows at a glance what your AI agents are doing.
 
 | Light | State | What it means |
 |---|---|---|
-| Off | Idle | No active agent |
+| Pulsing white dot | Idle | No active agent |
 | Breathing blue | Thinking | An agent is working, nothing to do |
 | Blinking amber + chime | Waiting | An agent needs you (permission, question) |
 | Solid green | Done | An agent has finished, your turn |
-| Pulsing white dot | No app | The TM-ONE app isn't running (or isn't installed yet) |
+| Pulsing white dot | No app | The TM-ONE app isn't running (or isn't installed yet): same light as Idle |
 
 This repository contains the **software V1**: the **desktop app**, which runs the local hub, shows the cube on screen and drives the real one over USB or Bluetooth; the **hooks** that connect Claude Code and Codex to it; and the cube's **firmware** (XIAO ESP32-S3).
 
@@ -137,7 +137,7 @@ A menu bar app that runs the local hub and opens its window when the cube is plu
 - **Log**: one line per event worth knowing when the cube doesn't light up: the hub, the board and its USB or Bluetooth link, the pairing, the agents' state changes, Connect. macOS: `~/Library/Logs/TM-ONE/tm-one.log` (Console.app shows it too), started afresh past 1 MB, the previous one kept as `tm-one.old.log`.
 - **Updates**: the packaged app checks the repository's latest GitHub release at launch, then every 6 h. A newer one shows a notification, a menu bar item and a card at the bottom of the window's sidebar, which download its `.dmg`: quit TM-ONE, drag the new one to Applications, open it. The window's **General** section › **Check for Updates** checks at once. Settings and connections are kept. See [Releasing](#releasing).
 - **Menu bar**: the icon takes the color of the cube's state. Its menu shows the cube and the sessions it follows (most urgent first), opens the window, and **Settings…** opens it on its **General** section: launch at login, updates, setup, uninstall. Closing the window keeps the app running there.
-- **Uninstall**: the window's **General** section › **Uninstall TM-ONE…** removes TM-ONE from the computer ([Uninstalling](#uninstalling)), puts the cube back to its waiting dot and quits. A packaged app then goes to the Trash.
+- **Uninstall**: the window's **General** section › **Uninstall TM-ONE…** removes TM-ONE from the computer ([Uninstalling](#uninstalling)), puts the cube back to its white dot and quits. A packaged app then goes to the Trash.
 - **Cube detection**: polls the serial ports every 2 s for an Espressif board (USB vendor id `0x303A`, which the XIAO ESP32-S3 uses). When one is plugged in, the window opens and a notification appears. Any ESP32 board matches for now. Once the firmware names itself "TM-ONE" in its USB descriptors, that board wins over the others.
 - **Sending to the real cube**: once the board answers `hello` (TM-ONE firmware, see [firmware/README.md](firmware/README.md)), the app sends it the display over USB serial at every change. A board without the firmware, or whose firmware speaks another protocol, is left alone: the app says whether to update itself or to flash the cube again. See "USB serial" in `PROTOCOL.md`.
 - **Bluetooth**: every time the cube answers over USB, the app pairs with it (`pair`, a secret kept in `cube.json` in the app's data folder, readable by you only). Once it is unplugged, the app looks for it over Bluetooth Low Energy, proves it holds the secret, and sends it the same lines. Plugged in again, USB takes over. A cube paired with another computer refuses this app: the cube belongs to the last computer it was plugged into. macOS asks for Bluetooth access right after the first pairing; the app only loads Bluetooth once a cube is paired. Firmware 0.4.0 or later (older firmware doesn't answer `pair`: the window says so). See "Bluetooth" in `PROTOCOL.md`. **Not yet tried on a real cube**: written to the protocol and the ESP32 BLE library, the firmware compiles, and the app's side is tested against a simulated cube.
@@ -193,7 +193,7 @@ Each session is tracked separately (key `agent:session`). Subagents are attached
 - **Priority mode** (default): a single color, that of the most urgent state. The order is Waiting › Thinking › Done › Idle: as long as an agent is working or needs you, a finished one doesn't hide it.
 - **Bands mode**: one vertical band per active agent, up to 4, left to right in order of arrival. Beyond 4, the most urgent ones are kept.
 - **Choosing which agents are tracked**: in the window's **Sessions** section, switch a session off, or pick **Always Ignore** in its menu (its ⋯ button, or a right click) to leave out its whole project. Ignored projects are saved in the settings.
-- **Timeouts**: "Thinking" with no news for 20 min goes idle. "Done" turns off after 10 min. Unhandled "Waiting" turns off after 30 min. A session silent for 1 h is removed.
+- **Timeouts**: "Thinking" with no news for 20 min goes idle. "Done" goes idle after 10 min. Unhandled "Waiting" goes idle after 30 min. A session silent for 1 h is removed.
 
 ## Layout
 

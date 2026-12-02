@@ -11,7 +11,7 @@
  *
  * The answer to hello tells a TM-ONE apart from any other ESP32 board: without it, the port
  * is released for other tools (Arduino, esptool). The display is sent again every 5 s. On quitting,
- * the app says bye: the cube shows its waiting dot at once. Without bye (a crash, the computer
+ * the app says bye: the cube shows its white dot at once. Without bye (a crash, the computer
  * asleep), it does so after 30 s without news.
  * During the setup, preview() lights the cube on its own, over whatever the agents are doing.
  */
@@ -30,7 +30,7 @@ function ledLine(display) {
   return `led ${display && STATES.includes(display.global) ? display.global : 'idle'}\n`;
 }
 
-/** The app is leaving: the cube shows its waiting dot. Firmware before 0.3.0 ignores it. */
+/** The app is leaving: the cube shows its white dot. Firmware before 0.3.0 ignores it. */
 const BYE = 'bye\n';
 
 /** Everything the cube shows for a display, in one write: the matrix, then the LED. */
@@ -187,7 +187,7 @@ class Link {
 
   /**
    * Says goodbye, then lets go of the port (the app is quitting): idle first, so that firmware
-   * before 0.3.0, which ignores bye, goes dark at once; then bye, which brings the waiting dot back.
+   * before 0.3.0, which ignores bye, goes dark at once; then bye, which brings the white dot back.
    */
   close() {
     return new Promise((resolve) => {

@@ -43,7 +43,7 @@ function changed(node, key) {
 
 // ---------------------------------------------------------------- words
 const LABELS = { idle: 'Idle', thinking: 'Thinking', waiting: 'Waiting', done: 'Done' };
-const LOOKS = { idle: 'Off', thinking: 'Breathing blue', waiting: 'Blinking amber', done: 'Solid green' };
+const LOOKS = { idle: 'Pulsing white dot', thinking: 'Breathing blue', waiting: 'Blinking amber', done: 'Solid green' };
 const MEANINGS = {
   idle: 'No active agent.',
   thinking: 'An agent is working.',
