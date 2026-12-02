@@ -314,6 +314,19 @@ test('menu: the cube over Bluetooth, or looked for once paired', () => {
   assert.ok(find(never, 'No cube plugged in'), 'never paired: only USB');
 });
 
+test('menu: a newer firmware to write, a bare board to install, and the update being written', () => {
+  const update = menu.template(menuStatus({ offer: { action: 'update', from: '0.4.0', to: '0.5.0', usb: true } }), MAC);
+  assert.deepEqual(labels(update).slice(1, 3), ['Cube connected', 'Update the Cube to 0.5.0…']);
+  assert.deepEqual(find(update, 'Update the Cube to 0.5.0…'), { label: 'Update the Cube to 0.5.0…', sublabel: 'Firmware 0.4.0 now', icon: 'symbol:arrow.down.circle', action: 'flash' });
+  const away = menu.template(menuStatus({ cube: null, via: 'bluetooth', offer: { action: 'update', from: '0.4.0', to: '0.5.0', usb: false } }), MAC);
+  assert.equal(find(away, 'Firmware 0.5.0 available').sublabel, 'Plug the cube in to update it');
+  const bare = menu.template(menuStatus({ link: { state: 'no-firmware' }, offer: { action: 'install', to: '0.5.0', usb: true } }), MAC);
+  assert.equal(find(bare, 'Install TM-ONE on the Board…').action, 'flash');
+  const busy = menu.template(menuStatus({ link: { state: 'off' }, offer: null, flash: { state: 'flashing', to: '0.5.0', progress: 0.416 } }), MAC);
+  assert.deepEqual(find(busy, 'Updating the cube to 0.5.0…'), { label: 'Updating the cube to 0.5.0…', sublabel: '42 % · keep it plugged in', icon: 'symbol:arrow.down.circle', enabled: false });
+  assert.equal(labels(menu.template(menuStatus(), MAC)).some((l) => /Update|Install/.test(l)), false, 'up to date: nothing');
+});
+
 // ------------------------------------------------------------------ link (USB serial)
 test('link: the lines sent to the cube', () => {
   assert.equal(link.showLine({ bands: ['waiting'] }), 'show waiting\n');
@@ -761,5 +774,14 @@ test('core: the packaged app carries the hub it runs and everything the installe
     ? r.filter.map((f) => path.posix.join(r.to.replace(/^core\/?/, ''), f))
     : [r.to.replace(/^core\//, '')]));
   for (const f of [...require('../hooks/installer').APP_FILES, 'hub/server.js', 'src/state.js']) assert.ok(packed.includes(f), f);
+});
+
+test('core: the packaged app carries the cube\'s firmware where lib/firmware.js looks for it', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'desktop', 'package.json'), 'utf8'));
+  const entry = pkg.build.extraResources.find((r) => r.from === 'firmware');
+  assert.ok(entry, 'desktop/firmware/, built by scripts/firmware.js');
+  assert.equal(entry.to, 'firmware');
+  assert.deepEqual(entry.filter, ['manifest.json', '*.bin']);
+  assert.equal(pkg.build.npmRebuild, false, 'serialport, noble: their prebuilt N-API binaries');
 });
 

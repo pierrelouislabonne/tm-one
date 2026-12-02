@@ -15,7 +15,9 @@ Plugged into the computer, the cube gets the display from the desktop app (`../d
 
 ### Flashing
 
-Quit the TM-ONE app first (menu bar › Quit TM-ONE): it holds the serial port. Don't open a new Claude Code or Codex session meanwhile: it would open the app again. Then, from the repository root:
+**From the app**: it carries this firmware, built for a matrix on D0. A cube with an older one gets **Update the Cube** (window, menu bar), a board without TM-ONE gets **Install TM-ONE**. Nothing else to install. Changing anything in `tm-one/` means raising `VERSION` in `tm-one.ino`: the apps only offer a newer version, and a release refuses otherwise.
+
+**With `flash.sh`**: for another matrix pin, to keep a backup of what the board held, or without the app. Quit the TM-ONE app first (menu bar › Quit TM-ONE): it holds the serial port. Don't open a new Claude Code or Codex session meanwhile: it would open the app again. Then, from the repository root:
 
 ```bash
 sh firmware/flash.sh              # matrix DIN on D0

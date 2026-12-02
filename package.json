@@ -17,6 +17,7 @@
     "hooks:install": "node hooks/installer.js",
     "hooks:uninstall": "node hooks/installer.js uninstall",
     "desktop:dist": "npm --prefix desktop run dist",
-    "release": "node scripts/release.js"
+    "release": "node scripts/release.js",
+    "firmware": "node scripts/firmware.js build"
   }
 }

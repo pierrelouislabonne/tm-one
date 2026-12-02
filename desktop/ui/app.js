@@ -130,8 +130,30 @@ function bluetoothView(b) {
   };
 }
 
-/** The link to the cube: a dot, a few words for the sidebar, a row for Cube › Connection. */
+const percent = (p) => `${Math.round((p || 0) * 100)} %`;
+
+/**
+ * The link to the cube, with what the app can write on it: the update being written, the one that
+ * failed, or the one to offer. A dot, a few words for the sidebar, a row for Cube › Connection.
+ */
 function linkView(s) {
+  const f = s.flash;
+  if (f && f.state === 'flashing') {
+    return { tone: 'pulse', short: 'Updating the cube…', title: `Updating the cube to ${f.to}…`, detail: 'Keep it plugged in: it restarts on its own.', aside: percent(f.progress) };
+  }
+  if (f && f.state === 'failed') {
+    return { tone: 'warn', short: 'Update failed', title: `The update to ${f.to} failed`, detail: `${f.message} Try again, or flash it by hand: sh firmware/flash.sh.`, update: 'Try Again' };
+  }
+  const v = baseLinkView(s);
+  const o = s.offer;
+  if (!o) return v;
+  if (o.action === 'install') return { ...v, detail: 'If this board is your cube\'s, TM-ONE can install its firmware: it replaces what the board runs now.', retry: false, update: 'Install TM-ONE' };
+  if (!o.usb) return { ...v, detail: `Firmware ${o.to} is available: plug the cube in to update it.` };
+  if (o.required) return { ...v, detail: `TM-ONE can update it to ${o.to}.`, retry: false, update: 'Update the Cube' };
+  return { ...v, detail: `Firmware ${o.to} is available.`, update: 'Update the Cube' };
+}
+
+function baseLinkView(s) {
   const link = s.link || { state: 'off' };
   if (overBluetooth(s)) {
     if (link.state === 'ready') return { tone: 'ok', short: 'Cube connected', title: 'Connected over Bluetooth', aside: `Firmware ${link.version}` };
@@ -172,6 +194,7 @@ function renderConnection(s) {
       el('span', { className: 'label', textContent: v.title }),
       v.detail ? el('span', { className: 'detail', textContent: v.detail }) : null),
     v.aside ? el('span', { className: 'aside', textContent: v.aside }) : null,
+    v.update ? el('button', { type: 'button', className: 'button primary', textContent: v.update, dataset: { updateCube: '' } }) : null,
     v.retry ? el('button', { type: 'button', className: 'button', textContent: 'Try Again', dataset: { retry: '' } }) : null));
 }
 
@@ -544,6 +567,14 @@ function plugView(s) {
   const name = s.cube && s.cube.name;
   const without = setup.only ? [] : [['skip-cube', 'Continue without the cube']];
   const flashIt = () => el('span', {}, 'Quit TM-ONE from the menu bar, run ', el('code', { textContent: 'sh firmware/flash.sh' }), ' from the repository, then open TM-ONE again: the setup picks up here.');
+  const f = s.flash;
+  const o = s.offer;
+  if (f && f.state === 'flashing') {
+    return { dot: 'pulse', text: `Updating the cube to ${f.to}… ${percent(f.progress)}`, note: 'Keep it plugged in: it restarts on its own, then this step goes on.', actions: [] };
+  }
+  if (f && f.state === 'failed') {
+    return { dot: 'warn', text: `The update to ${f.to} failed`, help: [f.message, flashIt()], actions: [['update-cube', 'Try Again', true], ...without] };
+  }
   if (cubeReady(s)) {
     const text = `Cube connected${overBluetooth(s) ? ' over Bluetooth' : ''}, firmware ${link.version}`;
     if (setup.answer === 'no') {
@@ -565,10 +596,24 @@ function plugView(s) {
     };
   }
   if (s.cube && link.state === 'no-firmware') {
+    if (o && o.action === 'install') {
+      return {
+        dot: 'warn', text: `${name}: no TM-ONE firmware`,
+        help: ['This board didn\'t answer like a TM-ONE.', 'If it is your cube\'s board, TM-ONE can install its firmware. It replaces what the board runs now.'],
+        actions: [['update-cube', 'Install TM-ONE', true], ['retry', 'Try Again'], ...without],
+      };
+    }
     return {
       dot: 'warn', text: `${name}: no TM-ONE firmware`,
       help: ['This board didn\'t answer like a TM-ONE.', flashIt()],
       actions: [['retry', 'Try Again', true], ...without],
+    };
+  }
+  if (s.cube && link.state === 'incompatible' && o && o.usb) {
+    return {
+      dot: 'warn', text: `${name}: firmware ${link.version} too old`,
+      help: ['The cube speaks an older protocol than this app.', `TM-ONE can update it to ${o.to}.`],
+      actions: [['update-cube', 'Update the Cube', true], ...without],
     };
   }
   if (s.cube && link.state === 'incompatible') {
@@ -606,7 +651,7 @@ function plugView(s) {
 
 function renderPlug(s) {
   const body = $('plugBody');
-  if (!changed(body, [cubeReady(s), s.link, s.cube && s.cube.name, s.via, s.paired, s.usbError, setup.answer, setup.only])) return null;
+  if (!changed(body, [cubeReady(s), s.link, s.cube && s.cube.name, s.via, s.paired, s.usbError, s.offer, s.flash, setup.answer, setup.only])) return null;
   const v = plugView(s);
   $('plugTitle').textContent = cubeReady(s) ? 'Your cube is connected' : 'Plug in your cube';
   body.replaceChildren(...[
@@ -798,6 +843,7 @@ $('home').addEventListener('click', (e) => {
   if (b.dataset.show) flashLight(b.dataset.show);
   if (b.dataset.open) show(b.dataset.open, true);
   if ('retry' in b.dataset) tm.retryLink();
+  if ('updateCube' in b.dataset) tm.updateCube();
   if (b.dataset.track) act(tm.track(b.dataset.track, flip(b)));
   if (b.dataset.menu) tm.sessionMenu(b.dataset.menu);
 });
@@ -841,6 +887,7 @@ $('setup').addEventListener('click', (e) => {
     case 'check': setup.answer = null; renderSetup(); break;
     case 'skip-cube': go('agents'); break;
     case 'retry': tm.retryLink(); break;
+    case 'update-cube': tm.updateCube(); break;
     case 'show': flashLight(b.dataset.state); break;
     case 'done': save({ done: true }); break;
     // Skipped with a cube plugged in: don't ask about that cube again.

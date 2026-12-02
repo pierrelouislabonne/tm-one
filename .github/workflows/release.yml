@@ -3,8 +3,10 @@
 #   npm run release -- 0.2.0      (sets the version, commits, tags v0.2.0)
 #   git push origin main --tags
 #
-# It runs the tests, builds the .dmg on a Mac (Apple Silicon) and attaches it to the GitHub
-# release, where the installed apps find it (desktop/lib/updates.js).
+# It runs the tests, gets the cube's firmware (compiled only when firmware/tm-one changed since the
+# previous release, otherwise that release's), builds the .dmg on a Mac (Apple Silicon) with the
+# firmware inside, and attaches both to the GitHub release, where the installed apps find the .dmg
+# (desktop/lib/updates.js).
 name: Release
 
 on:
@@ -17,8 +19,13 @@ permissions:
 jobs:
   release:
     runs-on: macos-latest
+    env:
+      ESP32_CORE: '4.0.0'  # the ESP32 support for Arduino the firmware is compiled with
+      ESP32_INDEX: https://espressif.github.io/arduino-esp32/package_esp32_index.json
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the previous release's tag: has the firmware changed since?
 
       - uses: actions/setup-node@v4
         with:
@@ -38,6 +45,46 @@ jobs:
       - name: Tests
         run: npm test
 
+      # "reuse": unchanged since the previous release, whose firmware is taken back.
+      # "build": changed, with a new version. Changed with the same version: the release stops here.
+      - name: The cube's firmware, changed since the previous release?
+        id: firmware
+        run: |
+          previous=$(git describe --tags --abbrev=0 "${GITHUB_REF_NAME}^" 2>/dev/null || true)
+          plan=$(node scripts/firmware.js check "$previous")
+          version=$(node scripts/firmware.js version)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          asset="tm-one-firmware-$version.zip"
+          if [ "$plan" = reuse ] && gh release download "$previous" --pattern "$asset" --dir "$RUNNER_TEMP"; then
+            mkdir -p desktop/firmware
+            unzip -o "$RUNNER_TEMP/$asset" -d desktop/firmware
+            echo "Firmware $version unchanged since $previous: reused."
+          else
+            echo "build=1" >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Cache the ESP32 support for Arduino
+        if: steps.firmware.outputs.build
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Arduino15
+          key: arduino-esp32-${{ env.ESP32_CORE }}
+
+      - name: Compile the firmware
+        if: steps.firmware.outputs.build
+        run: |
+          curl -fsSL https://downloads.arduino.cc/arduino-cli/arduino-cli_latest_macOS_ARM64.tar.gz | tar -xz -C "$RUNNER_TEMP" arduino-cli
+          cli="$RUNNER_TEMP/arduino-cli"
+          "$cli" core update-index --additional-urls "$ESP32_INDEX"
+          "$cli" core install "esp32:esp32@$ESP32_CORE" --additional-urls "$ESP32_INDEX"
+          "$cli" lib install "Adafruit NeoPixel"
+          ARDUINO_CLI="$cli" node scripts/firmware.js build
+
+      - name: The firmware, for the next release to reuse
+        run: (cd desktop/firmware && zip -r "$RUNNER_TEMP/tm-one-firmware-${{ steps.firmware.outputs.version }}.zip" manifest.json ./*.bin)
+
       - name: Build the .dmg
         run: |
           npm --prefix desktop ci
@@ -47,6 +94,9 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
 
       - name: Publish the release
-        run: gh release create "$GITHUB_REF_NAME" desktop/dist/*.dmg --title "TM-ONE ${GITHUB_REF_NAME#v}" --generate-notes
+        run: |
+          gh release create "$GITHUB_REF_NAME" desktop/dist/*.dmg \
+            "$RUNNER_TEMP/tm-one-firmware-${{ steps.firmware.outputs.version }}.zip" \
+            --title "TM-ONE ${GITHUB_REF_NAME#v}" --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}

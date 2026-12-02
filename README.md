@@ -48,6 +48,7 @@ You need **Node.js 18 or later** ([nodejs.org](https://nodejs.org)).
 
 ```bash
 npm --prefix desktop install
+npm run firmware                              # optional: the cube's firmware, for the app to flash it (needs firmware/flash.sh's tools)
 npm run desktop                               # the app, then Connect in its window
 ```
 
@@ -140,11 +141,12 @@ A menu bar app that runs the local hub and opens its window when the cube is plu
 - **Cube detection**: polls the serial ports every 2 s for an Espressif board (USB vendor id `0x303A`, which the XIAO ESP32-S3 uses). When one is plugged in, the window opens and a notification appears. Any ESP32 board matches for now. Once the firmware names itself "TM-ONE" in its USB descriptors, that board wins over the others.
 - **Sending to the real cube**: once the board answers `hello` (TM-ONE firmware, see [firmware/README.md](firmware/README.md)), the app sends it the display over USB serial at every change. A board without the firmware, or whose firmware speaks another protocol, is left alone: the app says whether to update itself or to flash the cube again. See "USB serial" in `PROTOCOL.md`.
 - **Bluetooth**: every time the cube answers over USB, the app pairs with it (`pair`, a secret kept in `cube.json` in the app's data folder, readable by you only). Once it is unplugged, the app looks for it over Bluetooth Low Energy, proves it holds the secret, and sends it the same lines. Plugged in again, USB takes over. A cube paired with another computer refuses this app: the cube belongs to the last computer it was plugged into. macOS asks for Bluetooth access right after the first pairing; the app only loads Bluetooth once a cube is paired. Firmware 0.4.0 or later (older firmware doesn't answer `pair`: the window says so). See "Bluetooth" in `PROTOCOL.md`. **Not yet tried on a real cube**: written to the protocol and the ESP32 BLE library, the firmware compiles, and the app's side is tested against a simulated cube.
+- **The cube's firmware**: the app carries one (`Contents/Resources/firmware`, built by `scripts/firmware.js`). A cube plugged in with an older firmware gets a notification once, an **Update the Cube** button in **Cube › Connection** and an item in the menu bar; a cube too old to talk to gets it in place of the error, in the setup too. A board without TM-ONE gets **Install TM-ONE**, after a warning: it replaces what the board runs. The app lets go of the port, writes the firmware with [esptool-js](https://github.com/espressif/esptool-js) (bootloader, partition table and program; the Bluetooth pairing is kept), restarts the cube and talks to it again; quitting meanwhile waits for the end. The firmware it writes drives the matrix on D0: another pin takes `firmware/flash.sh --pin`. Run from a clone, the app carries the firmware built by `npm run firmware`, or none: it then points at `firmware/flash.sh`. **Not yet tried on a real cube**: tested against a simulated esptool-js and serial port, and esptool-js loads in the packaged app.
 - **The window**: a sidebar with four sections, light or dark like the system. **Cube**: the cube live (same colors and rhythm as the real one), which session it shows and why, **Try a light**, the display mode, **Sound**, and the link to the cube, over USB or Bluetooth (with what to do when it fails). **Sessions**: the sessions the cube follows, most urgent first, and the ones it doesn't, each named after its folder (`tm-one/`). **Agents**: Claude Code and Codex, whether they are installed, whether they are connected, and how many of their processes are running; **Connect** runs the same installer as `npx … install`, for that tool only. **General**: launch at login, updates, setup, uninstall. **Sound** plays the chime on the computer, even while the window is hidden (off by default).
 
 **Launch at login** only works in the packaged app, where a first run turns it on (it can be switched off in the setup's Settings, or in the window's **General** section): the cube only lights up while the app runs. On its first run from Downloads or the disk image, the app offers to move itself to Applications. The app can't see AI chats that run in a browser.
 
-Electron, `serialport`, `@stoprocent/noble` (Bluetooth) and `electron-builder` are only installed in `desktop/`. The rest of the repository has no dependencies.
+Electron, `serialport`, `@stoprocent/noble` (Bluetooth), `esptool-js` (firmware updates) and `electron-builder` are only installed in `desktop/`. The rest of the repository has no dependencies.
 
 ### Packaging (`.dmg`)
 
@@ -172,7 +174,9 @@ npm run release -- 0.2.0       # sets the version everywhere, runs the tests, co
 git push origin main --tags    # GitHub builds the .dmg and publishes the release
 ```
 
-`.github/workflows/release.yml` checks that the tag matches the version, runs the tests, builds the `.dmg` on a Mac (Apple Silicon, signed ad hoc) and attaches it to the GitHub release. The installed apps offer it within 6 hours. The repository must stay public: the apps read its releases without a token.
+`.github/workflows/release.yml` checks that the tag matches the version, runs the tests, gets the cube's firmware, builds the `.dmg` on a Mac (Apple Silicon, signed ad hoc) with the firmware inside, and attaches both to the GitHub release. The installed apps offer it within 6 hours. The repository must stay public: the apps read its releases without a token.
+
+**The firmware** has its own version, `VERSION` in `firmware/tm-one/tm-one.ino`: the apps offer it to cubes that run an older one. It is only compiled when `firmware/tm-one` changed since the previous release (ESP32 support 4.0.0, cached); otherwise the release takes back the previous one's `tm-one-firmware-<version>.zip`. A change to `firmware/tm-one` without a new `VERSION` stops `npm run release`, and the workflow too: the apps would never offer it.
 
 ### The hub on its own (development)
 
@@ -201,10 +205,12 @@ hooks/relay.js           stdin → hub relay (Codex, and Claude Code's SessionSt
 hooks/installer.js       connects Claude Code and Codex (the app's Connect, npx), and uninstalls
 hooks/uninstall.js       the rest of an uninstall: TM-ONE's files
 hooks/tm-one-node        hook launcher for the packaged app: its Node.js, wherever it is, and cleanup once trashed
-desktop/                 menu bar app (Electron): the hub, the cube on screen, display over USB or Bluetooth, agent connection, settings
+desktop/                 menu bar app (Electron): the hub, the cube on screen, display over USB or Bluetooth, firmware updates, agent connection, settings
+desktop/firmware/        the cube's firmware the app carries: built by scripts/firmware.js, not in git
 firmware/                XIAO ESP32-S3 + 8×8 matrix: USB and Bluetooth, and flash.sh
 test/                    npm test
 scripts/release.js       npm run release: the version everywhere, tests, commit, tag
+scripts/firmware.js      the firmware's version, the release's check on it, and its build for the app (npm run firmware)
 .github/workflows/       release.yml: builds the .dmg for a version tag and publishes the release
 PROTOCOL.md              the hub's HTTP interface, and the lines the cube receives
 CONTRIBUTING.md          commit conventions
@@ -216,7 +222,7 @@ CONTRIBUTING.md          commit conventions
 npm test
 ```
 
-The tests cover event mapping, a full turn, priorities across multiple agents, bands mode, tracking and per-project rules, timeouts, sounds, the hub (hook, generic signal, live stream, settings, protection against other sites and DNS rebinding, no web page), the relay (forwarding, only the fields the hub reads, silence with the app quit), the installer (both tools, merge, backup, removal, detection, the copied relay), the uninstall (files, firmware backups kept), the launcher (the app's Node.js, a moved or trashed app) and the desktop app's logic (the hub it runs, a busy port, cube detection, USB serial link and the setup's test light, pairing, the Bluetooth link against a simulated cube (proof, pieces, a cube paired elsewhere, searching again) and its UUIDs matching the firmware's, setup progress, agent detection, connection and refresh at launch, the log, menu bar icons), update checks and the release (one version everywhere, the workflow), without Electron.
+The tests cover event mapping, a full turn, priorities across multiple agents, bands mode, tracking and per-project rules, timeouts, sounds, the hub (hook, generic signal, live stream, settings, protection against other sites and DNS rebinding, no web page), the relay (forwarding, only the fields the hub reads, silence with the app quit), the installer (both tools, merge, backup, removal, detection, the copied relay), the uninstall (files, firmware backups kept), the launcher (the app's Node.js, a moved or trashed app) and the desktop app's logic (the hub it runs, a busy port, cube detection, USB serial link and the setup's test light, pairing, the Bluetooth link against a simulated cube (proof, pieces, a cube paired elsewhere, searching again) and its UUIDs matching the firmware's, the firmware it carries (manifest, every byte checked, what to offer), the flasher (serialport as a Web Serial port, each part at its address, another chip left alone), setup progress, agent detection, connection and refresh at launch, the log, menu bar icons), update checks and the release (one version everywhere, the workflow, the firmware rebuilt only with a new version), without Electron.
 
 ## Contributing
 

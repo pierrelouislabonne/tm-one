@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('tmOne', {
   connect: (id) => ipcRenderer.invoke('connect', id),
   disconnect: (id) => ipcRenderer.invoke('disconnect', id),
   retryLink: () => ipcRenderer.invoke('retry-link'),
+  updateCube: () => ipcRenderer.invoke('update-cube'),  // writes the firmware the app carries (asks first on a bare board)
   openUpdate: () => ipcRenderer.invoke('open-update'),  // downloads the newer release's .dmg
   checkUpdates: () => ipcRenderer.invoke('check-updates'),  // { update } or { error }
   uninstall: () => ipcRenderer.invoke('uninstall'),  // asks first, in a native dialog

@@ -6,6 +6,7 @@
  *   TM-ONE
  *   ● Cube connected              the cube, over USB or Bluetooth, and how to get it back when it doesn't answer
  *     Bluetooth · Firmware 0.4.0
+ *   ↓ Update the Cube to 0.5.0…   a newer firmware in this app, or the update being written
  *   ───────
  *   Sessions
  *   ■ tm-one                      the sessions the cube follows, most urgent first
@@ -17,7 +18,7 @@
  *   Quit TM-ONE
  *
  * Icons are names: `state:<idle|thinking|waiting|done>` (the menu bar cube), `dot:<ok|warn|off>`,
- * or `symbol:<SF Symbol>` (macOS only). Actions: open, settings, retry, update.
+ * or `symbol:<SF Symbol>` (macOS only). Actions: open, settings, retry, update, flash.
  */
 
 const STATES = { idle: 'Idle', thinking: 'Thinking', waiting: 'Waiting', done: 'Done' };
@@ -45,6 +46,7 @@ function template(status, options = {}) {
   return [
     header('TM-ONE'),
     ...cube(status, item),
+    ...cubeFirmware(status, item),
     separator,
     header('Sessions'),
     ...sessions(status, item),
@@ -77,6 +79,20 @@ function cube(status, item) {
   }
   if (state === 'error') return [item('Cube port unavailable', name, { icon: 'dot:warn', ...open }), retry];
   return [item('Connecting to the cube…', name, { icon: 'dot:off', ...open })];
+}
+
+/** Writing the firmware, or what there is to write: a newer one, or TM-ONE on a bare board. */
+function cubeFirmware(status, item) {
+  const icon = 'symbol:arrow.down.circle';
+  const f = status.flash;
+  if (f && f.state === 'flashing') {
+    return [item(`Updating the cube to ${f.to}…`, `${Math.round((f.progress || 0) * 100)} % · keep it plugged in`, { icon, enabled: false })];
+  }
+  const o = status.offer;
+  if (!o) return [];
+  if (!o.usb) return [item(`Firmware ${o.to} available`, 'Plug the cube in to update it', { icon, action: 'open' })];
+  if (o.action === 'install') return [item('Install TM-ONE on the Board…', `Firmware ${o.to}`, { icon, action: 'flash' })];
+  return [item(`Update the Cube to ${o.to}…`, `Firmware ${o.from} now`, { icon, action: 'flash' })];
 }
 
 const OUT_OF_REACH = { unauthorized: 'Allow Bluetooth for TM-ONE', 'powered-off': 'Bluetooth is off', unavailable: 'Bluetooth unavailable' };

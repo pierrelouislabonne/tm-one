@@ -53,6 +53,8 @@ Optional, but use one when the change is confined to a single area:
 
 `npm run release -- <x.y.z>` sets the version in `package.json` and `desktop/`, runs the tests, commits `build: release <x.y.z>` and tags `v<x.y.z>`. `git push origin main --tags` then publishes it (`.github/workflows/release.yml`). Follow [SemVer](https://semver.org/): a breaking change bumps the major version (the minor one while it is `0.x`).
 
+The cube's firmware has a version of its own, `VERSION` in `firmware/tm-one/tm-one.ino`. Raise it with any change to `firmware/tm-one/`, in the same commit: the apps only offer a newer firmware, and `npm run release` stops otherwise (`node scripts/firmware.js check <last tag>`).
+
 ### Breaking changes
 
 Any change to `PROTOCOL.md` that breaks existing clients (hooks, other tools, the cube's firmware) is a breaking change. Mark it with `!` after the type/scope **and** a `BREAKING CHANGE:` footer:

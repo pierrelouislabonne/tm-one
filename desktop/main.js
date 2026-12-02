@@ -6,6 +6,7 @@
  *   - opens its window when the cube is plugged in (USB, Espressif vendor id),
  *   - sends it the display over USB serial, once its firmware has answered,
  *   - pairs with it over USB, then reaches it over Bluetooth while it isn't plugged in,
+ *   - updates its firmware over USB (or installs it on a bare board), from the one it carries,
  *   - finds Claude Code and Codex on this computer and connects them in one click,
  *   - runs the local hub, which every hook talks to, and shows the cube: the only place it is shown,
  *   - walks through a first-run setup: plug the cube in, connect the agents, try it,
@@ -25,8 +26,10 @@ const menu = require('./lib/menu');
 const setup = require('./lib/setup');
 const journal = require('./lib/log');
 const updates = require('./lib/updates');
-const { Link } = require('./lib/link');
+const { Link, devicePath } = require('./lib/link');
 const bluetooth = require('./lib/bluetooth');
+const firmware = require('./lib/firmware');
+const flasher = require('./lib/flasher');
 
 const REFRESH_AGENTS = 5000;
 const STATES = ['idle', 'thinking', 'waiting', 'done'];
@@ -40,6 +43,9 @@ const status = {
   paired: false,       // a cube took this app's secret: it can be reached over Bluetooth
   wireless: null,      // the cube plugged in now: 'paired' | 'unsupported' (firmware without Bluetooth) | null
   bluetooth: { state: 'off' },  // the search over Bluetooth, see lib/bluetooth.js (Radio)
+  firmware: null,      // { version, pin }: the firmware this app carries, or null (see lib/firmware.js)
+  offer: null,         // what to offer for the cube: install, or update (lib/firmware.js, offer)
+  flash: null,         // { state: 'flashing' | 'done' | 'failed', to, progress?, message? }
   hub: false,          // the local hub listens on localhost:4747
   hubError: null,      // why it doesn't, when it doesn't
   display: null,       // GET /api/state
@@ -63,6 +69,10 @@ let log = () => {};    // the app's log (lib/log.js), opened at start
 let pairingFile = null;
 let pairing = { secret: null, paired: false };  // see lib/bluetooth.js (loadPairing)
 let held = false;      // Bluetooth stopped on a cube it can't talk to, until Try Again
+let bundled = null;    // the firmware this app carries (lib/firmware.js, load)
+let flashing = false;  // writing it: nothing else may touch the port, and quitting waits
+let quitAfterFlash = false;
+let announced = null;  // the update already announced in a notification
 
 function refreshSetup() {
   status.setup = { ...progress, pending: setup.pending(progress, status.link.state === 'ready') };
@@ -81,6 +91,7 @@ const link = new Link({
     // A cube answering for the first time opens the window on the setup, even at login.
     if (s.state === 'ready' && status.setup.pending) showWindow();
     if (s.state === 'ready' && status.via === 'usb') pairOverUsb();
+    if (s.state === 'ready' && status.flash && status.flash.state !== 'flashing') status.flash = null;
     publish();
   },
 });
@@ -149,7 +160,7 @@ function menuIcon(name) {
   });
 }
 
-const MENU_ACTIONS = { open: showWindow, settings: showSettings, retry: retryLink, update: openUpdate };
+const MENU_ACTIONS = { open: showWindow, settings: showSettings, retry: retryLink, update: openUpdate, flash: updateCube };
 
 function electronMenu(items) {
   return items.map(({ icon: name, action, submenu, ...item }) => ({
@@ -235,6 +246,7 @@ function showSettings() {
 
 let lastSent = '';
 function publish() {
+  refreshOffer();
   updateTray();
   const json = JSON.stringify(status);
   if (json === lastSent) return;
@@ -408,6 +420,90 @@ async function checkForUpdates() {
   }
 }
 
+// ---------------------------------------------------------------- the cube's firmware
+/** What to offer for the cube; a newer firmware is announced once, in a notification. */
+function refreshOffer() {
+  status.offer = flashing ? null : firmware.offer(status, bundled);
+  const o = status.offer;
+  if (!o || o.action !== 'update' || announced === `${o.from}>${o.to}`) return;
+  announced = `${o.from}>${o.to}`;
+  log(`cube firmware ${o.from}: ${o.to} available`);
+  if (!Notification.isSupported()) return;
+  const n = new Notification({
+    title: 'Update your cube',
+    body: `TM-ONE can update its firmware from ${o.from} to ${o.to}.${o.usb ? '' : ' Plug it in first.'}`,
+    silent: true,
+  });
+  n.on('click', showWindow);
+  n.show();
+}
+
+/**
+ * Writes the firmware this app carries onto the cube plugged in (lib/flasher.js): an update, or an
+ * install on a board without it, asked first. The link lets go of the port meanwhile, and takes it
+ * back once the board has restarted.
+ */
+async function updateCube() {
+  const o = firmware.offer(status, bundled);
+  const cube = status.cube;
+  if (flashing || !o || !o.usb || !cube) return;
+  if (o.action === 'install') {
+    const parent = win && !win.isDestroyed() && win.isVisible() ? [win] : [];
+    app.focus({ steal: true });
+    const { response } = await dialog.showMessageBox(...parent, {
+      type: 'warning',
+      buttons: ['Install', 'Cancel'],
+      defaultId: 1,
+      cancelId: 1,
+      message: `Install TM-ONE on the board on ${cube.name}?`,
+      detail: 'This replaces whatever the board runs now. Do it only on the board of your cube, a XIAO ESP32-S3. '
+        + `The matrix must be wired to ${bundled.pin}; for another pin, use firmware/flash.sh --pin.`,
+    });
+    if (response !== 0 || flashing || status.cube !== cube) return;
+  }
+  let parts;
+  try {
+    parts = firmware.read(bundled);
+  } catch (e) {
+    status.flash = { state: 'failed', to: o.to, message: e.message };
+    publish();
+    return;
+  }
+  flashing = true;
+  status.flash = { state: 'flashing', to: o.to, progress: 0 };
+  publish();
+  log(`firmware ${o.to}: writing it on ${cube.name}${o.from ? `, over ${o.from}` : ''}`);
+  await link.close();  // the cube says goodbye, and the port is free
+  let shown = 0;
+  try {
+    await flasher.flash({
+      path: devicePath(cube.path), usb: cube, parts, log,
+      onProgress(p) {
+        if (p - shown < 0.02 && p < 1) return;
+        shown = p;
+        status.flash = { state: 'flashing', to: o.to, progress: p };
+        publish();
+      },
+    });
+    status.flash = { state: 'done', to: o.to };
+    log(`firmware ${o.to}: written`);
+    notify('Cube updated', `Firmware ${o.to}: it restarts, then connects again.`);
+  } catch (e) {
+    status.flash = { state: 'failed', to: o.to, message: e.message };
+    log(`firmware ${o.to}: failed: ${e.message}`);
+  } finally {
+    flashing = false;
+    publish();
+  }
+  if (quitAfterFlash) { app.quit(); return; }
+  // The board restarts on its new firmware: talk to it again once it is up.
+  setTimeout(() => {
+    if (flashing || !status.cube) return;
+    status.via = 'usb';
+    link.attach(status.cube.path);
+  }, 1500);
+}
+
 function retryLink() {
   if (status.cube) { link.attach(status.cube.path); return; }
   held = false;
@@ -436,6 +532,9 @@ async function start() {
   pairingFile = path.join(app.getPath('userData'), 'cube.json');
   pairing = bluetooth.loadPairing(pairingFile);
   status.paired = pairing.paired;
+  bundled = firmware.load(firmware.firmwareDir());
+  status.firmware = bundled && { version: bundled.version, pin: bundled.pin };
+  log(bundled ? `carries the cube's firmware ${bundled.version}` : 'carries no cube firmware: scripts/firmware.js build adds it');
   // The cube only lights up while the app runs: on a first run, open at login by default (unticked in Settings).
   if (app.isPackaged && !progress.done) app.setLoginItemSettings({ openAtLogin: true });
   loginStatus();
@@ -453,6 +552,7 @@ async function start() {
   ipcMain.handle('connect', toolAction(false));
   ipcMain.handle('disconnect', toolAction(true));
   ipcMain.handle('retry-link', retryLink);
+  ipcMain.handle('update-cube', () => { updateCube(); });
   ipcMain.handle('open-update', openUpdate);
   ipcMain.handle('check-updates', checkForUpdates);
   ipcMain.handle('uninstall', () => { uninstall(); });
@@ -462,6 +562,9 @@ async function start() {
   usb.watch({
     onChange(cube, before, initial) {
       log(cube ? `board plugged in: ${cube.name} (USB ${cube.vendorId}:${cube.productId})` : 'board unplugged');
+      // Writing the firmware: the board may come and go as it restarts. updateCube() takes it back.
+      if (flashing) { status.cube = cube; publish(); return; }
+      if (status.flash && status.flash.state === 'failed') status.flash = null;
       status.cube = cube;
       status.usbError = null;
       status.wireless = null;
@@ -522,6 +625,13 @@ if (!app.requestSingleInstanceLock()) {
 } else {
   app.on('second-instance', showWindow);
   app.on('before-quit', (e) => {
+    // Never in the middle of writing the cube's firmware: quit once it is done.
+    if (flashing) {
+      e.preventDefault();
+      if (!quitAfterFlash) notify('Updating the cube', 'TM-ONE quits as soon as the update is written.');
+      quitAfterFlash = true;
+      return;
+    }
     quitting = true;
     // Say goodbye to the cube before leaving: otherwise it would show the last state for 30 s.
     if (!released && link.ready) {
