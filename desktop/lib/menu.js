@@ -67,10 +67,11 @@ function cube(status, item) {
       : [item('No cube plugged in', 'Plug it in over USB', { icon: 'dot:off', action: 'open' })];
   }
   const { state, version, update } = status.link || {};
-  const name = bluetooth ? 'Bluetooth' : status.cube.name;
+  const over = bluetooth ? 'Bluetooth' : 'USB';
+  const name = bluetooth ? over : `${over} · ${status.cube.name}`;
   const retry = item('Connect to the cube again', null, { icon: 'symbol:arrow.clockwise', action: 'retry' });
   const open = { action: 'open' };
-  if (state === 'ready') return [item('Cube connected', `${bluetooth ? 'Bluetooth · ' : ''}Firmware ${version}`, { icon: 'dot:ok', ...open })];
+  if (state === 'ready') return [item('Cube connected', `${over} · Firmware ${version}`, { icon: 'dot:ok', ...open })];
   if (state === 'no-firmware') return [item('Board without TM-ONE firmware', name, { icon: 'dot:warn', ...open }), retry];
   if (state === 'incompatible') {
     return [update === 'app'

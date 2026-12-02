@@ -258,6 +258,16 @@ body.inactive .nav-item[aria-current="page"] .nav-badge { color: var(--ink2); }
   background: var(--group); border: 1px solid var(--group-edge); border-radius: 12px; box-shadow: var(--group-shadow);
 }
 .hero.offline .stage { opacity: .45; }
+/* How the cube is reached: a tag across its bottom edge, over the frame, clear of the lights.
+   The cube is 79% of the stage, centred: its edge is 10.5% above the stage's bottom. */
+.via {
+  position: absolute; left: 50%; bottom: calc(10.5% - 9px); transform: translateX(-50%);
+  display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 7px 0 5px; border-radius: 9px;
+  background: var(--button); border: .5px solid var(--button-edge); box-shadow: var(--button-shadow);
+  font-size: 11px; font-weight: 500; color: var(--ink2); white-space: nowrap;
+}
+.via[hidden] { display: none; }
+.via svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .readout { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .readout-live { display: flex; flex-direction: column; gap: 6px; }
 .readout-state { margin: 0; font-size: 28px; line-height: 1.1; font-weight: 600; letter-spacing: -.02em; }

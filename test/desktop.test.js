@@ -240,7 +240,7 @@ test('menu: the cube, the sessions, then the window, with Quit on its own; the s
   const items = menu.template(menuStatus(), MAC);
   assert.deepEqual(labels(items), ['TM-ONE', 'Cube connected', '—', 'Sessions', 'No sessions yet', '—', 'Open TM-ONE', 'Settings…', '—', 'Quit TM-ONE']);
   assert.equal(items[0].type, 'header');
-  assert.deepEqual(find(items, 'Cube connected'), { label: 'Cube connected', sublabel: 'Firmware 0.1.0', icon: 'dot:ok', action: 'open' });
+  assert.deepEqual(find(items, 'Cube connected'), { label: 'Cube connected', sublabel: 'USB · Firmware 0.1.0', icon: 'dot:ok', action: 'open' });
   assert.equal(find(items, 'No sessions yet').enabled, false);
   assert.equal(find(items, 'Quit TM-ONE').role, 'quit');
   assert.ok(items.every((i) => !i.submenu));
@@ -277,6 +277,8 @@ test('menu: what to do when the cube, the hub or the agents are not there yet', 
   const old = menu.template(menuStatus({ link: { state: 'incompatible', version: '0.0.9', update: 'firmware' } }), MAC);
   assert.equal(find(old, 'Cube firmware too old').sublabel, 'Firmware 0.0.9 · flash it again');
   assert.equal(find(old, 'Connect to the cube again').action, 'retry');
+  const bare = menu.template(menuStatus({ link: { state: 'no-firmware' } }), MAC);
+  assert.equal(find(bare, 'Board without TM-ONE firmware').sublabel, 'USB · usbmodem1');
 
   const down = menu.template(menuStatus({ hub: false, hubError: 'port 4747 is taken' }), MAC);
   assert.deepEqual(find(down, 'Not receiving events'), { label: 'Not receiving events', sublabel: 'port 4747 is taken', icon: 'dot:warn', action: 'open' });
@@ -292,7 +294,7 @@ test('menu: a new release, right above the window', () => {
 test('menu: one line per item, no headers and no SF Symbols where the menu can\'t show them', () => {
   const items = menu.template(menuStatus({ display: { global: 'done', sessions: [{ key: 'claude:1', agent: 'claude', project: 'tm-one', state: 'done', tracked: true }] } }), {});
   assert.deepEqual(items[0], { label: 'TM-ONE', enabled: false });
-  assert.equal(find(items, 'Cube connected · Firmware 0.1.0').icon, 'dot:ok');
+  assert.equal(find(items, 'Cube connected · USB · Firmware 0.1.0').icon, 'dot:ok');
   assert.equal(find(items, 'tm-one · Done · Claude Code').icon, 'state:done');
   assert.equal(find(items, 'Open TM-ONE').icon, undefined);
   assert.ok(items.every((i) => !('sublabel' in i)));

@@ -31,6 +31,8 @@ function icon(d) {
 const ICONS = {
   more: 'M3.5 8h0 M8 8h0 M12.5 8h0',
   terminal: 'M3.5 2.75h9a1.75 1.75 0 0 1 1.75 1.75v7a1.75 1.75 0 0 1-1.75 1.75h-9a1.75 1.75 0 0 1-1.75-1.75v-7A1.75 1.75 0 0 1 3.5 2.75Z M5 6.25 6.75 8 5 9.75 M8.75 10h2.5',
+  usb: 'M6.25 2v3 M9.75 2v3 M4.75 5h6.5v2.5a3.25 3.25 0 0 1-6.5 0V5Z M8 10.75v3.25',
+  bluetooth: 'M4.75 5.25 11 10.5 7.75 13.25V2.75L11 5.5 4.75 10.75',
 };
 
 /** Rebuilds `node` only when `key` changed: otherwise a button would lose focus at every status. */
@@ -212,6 +214,18 @@ function paintCube(ids, bands, global) {
   if (ids.cube) $(ids.cube).setAttribute('aria-label', `Cube: ${LOOKS[global].toLowerCase()}`);
 }
 
+/** A tag on the cube on screen: how the real one is reached, once it answers. */
+function renderVia(s) {
+  const badge = $('heroVia');
+  const via = cubeReady(s) ? (overBluetooth(s) ? 'bluetooth' : 'usb') : null;
+  if (!changed(badge, via)) return;
+  badge.hidden = !via;
+  if (!via) return;
+  const name = via === 'bluetooth' ? 'Bluetooth' : 'USB';
+  badge.title = `Connected over ${name}`;
+  badge.replaceChildren(icon(ICONS[via]), name);
+}
+
 /** Shows the link to another section, or nothing. */
 function linkTo(button, target) {
   button.hidden = !target;
@@ -351,6 +365,7 @@ function renderHome(s) {
   paintCube({ bands: 'bands', halo: 'halo', cube: 'cube' }, light.bands, light.global);
   paintCube({ bands: 'miniBands' }, light.bands, light.global);
   $('hero').classList.toggle('offline', !s.hub);
+  renderVia(s);
   renderHero(s, display);
   for (const b of document.querySelectorAll('[data-mode]')) {
     b.setAttribute('aria-pressed', String(Boolean(display) && b.dataset.mode === display.mode));
