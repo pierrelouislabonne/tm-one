@@ -74,3 +74,5 @@ So the cube can sit away from the computer, on any USB power supply. The desktop
 ### Checking it by hand
 
 A BLE app on a phone (nRF Connect, LightBlue) shows a cube advertising `TM-ONE` with the service `cbc98235-219d-4ac6-bb2e-d0f030589ea2`. Subscribe to TX (`…237`), write `hello\n` to RX (`…236`): the cube answers `tm-one 1 0.4.0`. `nonce\n` gets a challenge, or `unpaired` before the cube has ever been plugged into the app. Anything else is ignored without the proof.
+
+The cube doesn't show up? Over USB (serial monitor, any baud rate), the line `ble` gets its Bluetooth state: `ble advertising 1c:29:04:…` when it's waiting for the app, or `ble failed <step>` with the step where Bluetooth didn't start (from firmware 0.4.3).

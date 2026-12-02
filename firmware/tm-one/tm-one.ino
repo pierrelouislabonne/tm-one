@@ -257,6 +257,10 @@ void bleEvent(BleEvent &e);
 QueueHandle_t bleEvents = nullptr;
 BLEServer bleServer;
 BLECharacteristic bleTx;
+BLEAdvertising bleAdv;
+// How far startBle() got, for the "ble" line: the step that failed and the stack's reason.
+const char *bleStep = "off";
+const char *bleReason = "";
 
 // The one connection the cube listens to.
 struct {
@@ -284,31 +288,57 @@ void queueBle(BleKind kind, uint16_t conn, const uint8_t *data, size_t length) {
   } while (length);
 }
 
-void startBle() {
+bool bleFailed(const char *step, const char *reason = "") {
+  bleStep = step;
+  bleReason = reason;
+  return false;
+}
+
+bool startBle() {
   bleEvents = xQueueCreate(32, sizeof(BleEvent));
-  if (!bleEvents || !BLE.begin(BLE_NAME)) return;  // the cube still works over USB
+  if (!bleEvents) return bleFailed("queue");
+  BTStatus status = BLE.begin(BLE_NAME);
+  if (!status) return bleFailed("begin", status.toString());  // the cube still works over USB
   bleServer = BLE.createServer();
-  if (!bleServer) return;
+  if (!bleServer) return bleFailed("server");
   bleServer.onConnect([](BLEServer &, const BLEConnInfo &c) { queueBle(BLE_CONNECTED, c.getHandle(), nullptr, 0); });
   bleServer.onDisconnect([](BLEServer &, const BLEConnInfo &c, uint8_t) { queueBle(BLE_DISCONNECTED, c.getHandle(), nullptr, 0); });
   bleServer.advertiseOnDisconnect(true);  // the stack advertises again after every disconnection
   BLEService service = bleServer.createService(SERVICE_UUID);
-  if (!service) return;
+  if (!service) return bleFailed("service");
   BLECharacteristic rx = service.createCharacteristic(RX_UUID, BLEProperty::Write | BLEProperty::WriteNR, BLEPermission::WriteOpen);
   // Notify only, and nothing to read: the library refuses a read permission without the Read property.
   bleTx = service.createCharacteristic(TX_UUID, BLEProperty::Notify, BLEPermission::None);
-  if (!rx || !bleTx) return;
+  if (!rx || !bleTx) return bleFailed("characteristics");
   rx.onWrite([](BLECharacteristic &c, const BLEConnInfo &conn) {
     size_t length = 0;
     const uint8_t *data = c.getValue(&length);
     if (data && length) queueBle(BLE_DATA, conn.getHandle(), data, length);
   });
-  if (!bleServer.start()) return;
+  status = bleServer.start();
+  if (!status) return bleFailed("start", status.toString());
   // The service in the advertisement, the name in the scan response: the app looks for the service.
-  BLEAdvertising adv = BLE.getAdvertising();
-  adv.addServiceUUID(SERVICE_UUID);
-  adv.setName(BLE_NAME);
-  adv.start();
+  bleAdv = BLE.getAdvertising();
+  if (!bleAdv) return bleFailed("advertising");
+  bleAdv.addServiceUUID(SERVICE_UUID);
+  bleAdv.setName(BLE_NAME);
+  status = bleAdv.start();
+  if (!status) return bleFailed("advertise", status.toString());
+  bleStep = "ready";
+  return true;
+}
+
+// Answer to "ble": "ble <state> <address>", the state being advertising, connected, authed or
+// idle (started, neither advertising nor connected), or "ble failed <step> [<reason>]".
+void sendBleState() {
+  char text[80];
+  if (strcmp(bleStep, "ready")) {
+    snprintf(text, sizeof(text), "ble failed %s%s%s\n", bleStep, *bleReason ? " " : "", bleReason);
+  } else {
+    const char *state = peer.authed ? "authed" : peer.connected ? "connected" : bleAdv.isAdvertising() ? "advertising" : "idle";
+    snprintf(text, sizeof(text), "ble %s %s\n", state, BLE.getAddress().toString().c_str());
+  }
+  Serial.print(text);  // over USB only
 }
 
 void dropPeer() {
@@ -425,6 +455,7 @@ void handle(char *line, Source from) {
     return;
   }
   if (from == FROM_USB && !strncmp(line, "pair ", 5)) { pair(line + 5); return; }
+  if (from == FROM_USB && !strcmp(line, "ble")) { sendBleState(); return; }
   if (from == FROM_BLE && !peer.authed) {
     // Until it has proved itself, a Bluetooth connection can only say hello and prove itself.
     if (!strcmp(line, "nonce")) sendNonce();
