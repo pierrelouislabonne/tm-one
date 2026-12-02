@@ -5,6 +5,7 @@
  * Lives in the menu bar (the system tray on Windows and Linux), and:
  *   - opens its window when the cube is plugged in (USB, Espressif vendor id),
  *   - sends it the display over USB serial, once its firmware has answered,
+ *   - pairs with it over USB, then reaches it over Bluetooth while it isn't plugged in,
  *   - finds Claude Code and Codex on this computer and connects them in one click,
  *   - runs the local hub, which every hook talks to, and shows the cube: the only place it is shown,
  *   - walks through a first-run setup: plug the cube in, connect the agents, try it,
@@ -25,6 +26,7 @@ const setup = require('./lib/setup');
 const journal = require('./lib/log');
 const updates = require('./lib/updates');
 const { Link } = require('./lib/link');
+const bluetooth = require('./lib/bluetooth');
 
 const REFRESH_AGENTS = 5000;
 const STATES = ['idle', 'thinking', 'waiting', 'done'];
@@ -33,7 +35,11 @@ const SOUNDS = { waiting: 'chime', done: 'ding' };
 const status = {
   cube: null,          // { path, name, named, vendorId, productId } or null
   usbError: null,
-  link: { state: 'off' },  // the USB serial link: off | connecting | ready | no-firmware | incompatible | error
+  link: { state: 'off' },  // the link to the cube: off | connecting | ready | no-firmware | incompatible | error
+  via: null,           // what the link goes through: 'usb' | 'bluetooth' | null
+  paired: false,       // a cube took this app's secret: it can be reached over Bluetooth
+  wireless: null,      // the cube plugged in now: 'paired' | 'unsupported' (firmware without Bluetooth) | null
+  bluetooth: { state: 'off' },  // the search over Bluetooth, see lib/bluetooth.js (Radio)
   hub: false,          // the local hub listens on localhost:4747
   hubError: null,      // why it doesn't, when it doesn't
   display: null,       // GET /api/state
@@ -54,6 +60,9 @@ let setupFile = null;
 let progress = { done: false, cube: false };
 let previewed = null;  // what the setup lights on the cube, put back when the window shows again
 let log = () => {};    // the app's log (lib/log.js), opened at start
+let pairingFile = null;
+let pairing = { secret: null, paired: false };  // see lib/bluetooth.js (loadPairing)
+let held = false;      // Bluetooth stopped on a cube it can't talk to, until Try Again
 
 function refreshSetup() {
   status.setup = { ...progress, pending: setup.pending(progress, status.link.state === 'ready') };
@@ -61,14 +70,58 @@ function refreshSetup() {
 
 const link = new Link({
   onStatus(s) {
-    log(`cube link: ${s.state}${s.version ? `, firmware ${s.version}` : ''}${s.message ? `: ${s.message}` : ''}`);
+    log(`cube link${status.via ? ` (${status.via})` : ''}: ${s.state}${s.version ? `, firmware ${s.version}` : ''}${s.message ? `: ${s.message}` : ''}`);
     status.link = s;
+    if (status.via === 'bluetooth') {
+      if (s.state === 'off' || s.state === 'error') status.via = null;  // the search starts again (lib/bluetooth.js)
+      // A cube that can't be talked to would be found, then let go, again and again: wait for Try Again.
+      if (s.state === 'incompatible' || s.state === 'no-firmware') { held = true; radio.stop(); }
+    }
     refreshSetup();
     // A cube answering for the first time opens the window on the setup, even at login.
     if (s.state === 'ready' && status.setup.pending) showWindow();
+    if (s.state === 'ready' && status.via === 'usb') pairOverUsb();
     publish();
   },
 });
+
+// ---------------------------------------------------------------- bluetooth
+const radio = new bluetooth.Radio({
+  log: (line) => log(line),
+  onStatus(s) {
+    log(`bluetooth: ${s.state}${s.refused ? ` (a cube nearby: ${s.refused})` : ''}${s.message ? `: ${s.message}` : ''}`);
+    status.bluetooth = s;
+    publish();
+  },
+  onPort(port, peripheral) {
+    if (status.cube) { port.close(); return; }  // plugged in meanwhile: USB wins
+    link.detach();  // whatever it showed before (an old error): its "off" must not reach this connection
+    status.via = 'bluetooth';
+    link.attach(`bluetooth:${peripheral.id}`, async () => port);
+  },
+});
+
+/** Over Bluetooth while a paired cube isn't plugged in; never while it is. */
+function syncRadio() {
+  if (pairing.paired && !status.cube && !held) radio.start(pairing.secret); else radio.stop();
+}
+
+/**
+ * Every time the cube answers over USB: gives it this app's secret, so that it can be reached over
+ * Bluetooth once unplugged. The same secret again changes nothing on the cube.
+ */
+async function pairOverUsb() {
+  if (!pairing.secret) pairing = bluetooth.savePairing(pairingFile, { secret: bluetooth.newSecret(), paired: false });
+  const ok = await link.pair(pairing.secret);
+  if (status.via !== 'usb' || !link.ready) return;  // unplugged meanwhile
+  status.wireless = ok ? 'paired' : 'unsupported';
+  log(ok ? 'cube paired: it carries on over Bluetooth once unplugged' : 'cube not paired: its firmware has no Bluetooth');
+  if (ok && !pairing.paired) pairing = bluetooth.savePairing(pairingFile, { ...pairing, paired: true });
+  status.paired = pairing.paired;
+  // macOS asks for Bluetooth access now, while the cube is in front of the user, rather than once unplugged.
+  if (ok) radio.prepare();
+  publish();
+}
 
 // ---------------------------------------------------------------- menu bar
 const images = {};
@@ -356,7 +409,10 @@ async function checkForUpdates() {
 }
 
 function retryLink() {
-  if (status.cube) link.attach(status.cube.path);
+  if (status.cube) { link.attach(status.cube.path); return; }
+  held = false;
+  radio.retry();
+  syncRadio();
 }
 
 function toolAction(uninstall) {
@@ -377,6 +433,9 @@ async function start() {
   setupFile = path.join(app.getPath('userData'), 'setup.json');
   progress = setup.load(setupFile);
   refreshSetup();
+  pairingFile = path.join(app.getPath('userData'), 'cube.json');
+  pairing = bluetooth.loadPairing(pairingFile);
+  status.paired = pairing.paired;
   // The cube only lights up while the app runs: on a first run, open at login by default (unticked in Settings).
   if (app.isPackaged && !progress.done) app.setLoginItemSettings({ openAtLogin: true });
   loginStatus();
@@ -405,13 +464,24 @@ async function start() {
       log(cube ? `board plugged in: ${cube.name} (USB ${cube.vendorId}:${cube.productId})` : 'board unplugged');
       status.cube = cube;
       status.usbError = null;
-      if (cube) link.attach(cube.path); else link.detach();
+      status.wireless = null;
+      held = false;
+      if (cube) {
+        radio.stop();
+        status.via = 'usb';
+        link.attach(cube.path);
+      } else {
+        if (status.via === 'usb') { status.via = null; link.detach(); }
+        syncRadio();  // a paired cube carries on over Bluetooth
+      }
       publish();
       if (cube && !initial) {
         showWindow();
         notify('TM-ONE plugged in', `Cube detected on ${cube.name}.`);
       }
-      if (!cube && before && !initial) notify('TM-ONE unplugged', 'The app keeps showing the cube.');
+      if (!cube && before && !initial) {
+        notify('TM-ONE unplugged', pairing.paired ? 'It carries on over Bluetooth.' : 'The app keeps showing the cube.');
+      }
     },
     onError(e) { log(`USB detection unavailable: ${e.message}`); status.usbError = e.message; publish(); },
   });

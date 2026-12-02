@@ -1,9 +1,13 @@
 'use strict';
 /**
- * Talks to the cube over USB serial (PROTOCOL.md, "USB serial"). One text line per message.
+ * Talks to the cube (PROTOCOL.md, "USB serial"). One text line per message.
  *
  *   app → cube   hello | show <state> [<state>…] | led <state> | sound chime|ding | bye
- *   cube → app   tm-one <protocol> <version>   (answer to hello)
+ *                pair <secret>                 (USB only: the cube may then be driven over Bluetooth)
+ *   cube → app   tm-one <protocol> <version>   (answer to hello) | paired (answer to pair)
+ *
+ * Over USB serial by default. Over Bluetooth, bluetooth.js hands over a connection that behaves
+ * like the serial port, already authenticated: the same lines go over it.
  *
  * The answer to hello tells a TM-ONE apart from any other ESP32 board: without it, the port
  * is released for other tools (Arduino, esptool). The display is sent again every 5 s. On quitting,
@@ -62,11 +66,13 @@ class Link {
    * incompatible: the firmware speaks another protocol; update says which side is behind, 'app' or 'firmware'.
    * open(path) → a port: write(text, cb), close(), and 'data', 'error', 'close' events.
    */
-  constructor({ open = openPort, onStatus = () => {}, keepalive = 5000, helloTimeout = 2500 } = {}) {
+  constructor({ open = openPort, onStatus = () => {}, keepalive = 5000, helloTimeout = 2500, pairTimeout = 2000 } = {}) {
     this.open = open;
     this.onStatus = onStatus;
     this.keepalive = keepalive;
     this.helloTimeout = helloTimeout;
+    this.pairTimeout = pairTimeout;
+    this.pairing = null;  // a pair line waiting for its answer
     this.port = null;
     this.path = null;
     this.attempt = null;
@@ -78,8 +84,8 @@ class Link {
 
   get ready() { return this.status.state === 'ready'; }
 
-  /** Opens the port and checks that a TM-ONE answers. */
-  async attach(path) {
+  /** Opens the port and checks that a TM-ONE answers. `open`: another way to reach it (Bluetooth). */
+  async attach(path, open = null) {
     if (this.port && this.path === path) return;
     this.detach();
     const attempt = {};
@@ -88,7 +94,7 @@ class Link {
     this.set({ state: 'connecting' });
     let port;
     try {
-      port = await this.open(devicePath(path));
+      port = await (open ? open(path) : this.open(devicePath(path)));
     } catch (e) {
       if (this.attempt === attempt) this.set({ state: 'error', message: e.message });
       return;
@@ -118,6 +124,7 @@ class Link {
   }
 
   receive(line) {
+    if (String(line).trim() === 'paired' && this.pairing) { this.pairing(true); return; }
     const hello = parseHello(line);
     if (!hello || this.ready || !this.port) return;
     if (hello.protocol !== PROTOCOL) {
@@ -156,6 +163,26 @@ class Link {
   sound(name) {
     const line = soundLine(name);
     if (line && this.ready) this.write(line);
+  }
+
+  /**
+   * Gives the cube the secret that lets this app drive it over Bluetooth (over USB only).
+   * Resolves true once it says "paired", false when it doesn't: a firmware without Bluetooth.
+   */
+  pair(secret) {
+    if (!this.ready || !/^[0-9a-f]{32}$/.test(String(secret))) return Promise.resolve(false);
+    if (this.pairing) this.pairing(false);
+    return new Promise((resolve) => {
+      const port = this.port;
+      const timer = setTimeout(() => finish(false), this.pairTimeout);
+      const finish = (ok) => {
+        clearTimeout(timer);
+        if (this.pairing === finish) this.pairing = null;
+        resolve(ok && this.port === port);
+      };
+      this.pairing = finish;
+      this.write(`pair ${secret}\n`);
+    });
   }
 
   /**
@@ -206,6 +233,7 @@ class Link {
   release() {
     for (const t of this.timers) clearTimeout(t);  // clearTimeout clears intervals too
     this.timers = [];
+    if (this.pairing) this.pairing(false);
     const port = this.port;
     this.port = null;
     if (port) { try { port.close(); } catch { /* already closed */ } }

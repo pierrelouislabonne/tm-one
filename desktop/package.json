@@ -13,6 +13,7 @@
     "dist": "electron-builder --mac --publish never"
   },
   "dependencies": {
+    "@stoprocent/noble": "^2.8.0",
     "serialport": "^13.0.0"
   },
   "devDependencies": {
@@ -31,8 +32,11 @@
       "preload.js",
       "lib/**",
       "ui/**",
-      "package.json"
+      "package.json",
+      "!node_modules/@stoprocent/bluetooth-hci-socket/**",
+      "!node_modules/usb/**"
     ],
+    "npmRebuild": false,
     "extraResources": [
       {
         "from": "../hooks",
@@ -70,7 +74,10 @@
         "dmg"
       ],
       "category": "public.app-category.developer-tools",
-      "icon": "build/icon.png"
+      "icon": "build/icon.png",
+      "extendInfo": {
+        "NSBluetoothAlwaysUsageDescription": "TM-ONE reaches your cube over Bluetooth while it isn't plugged in."
+      }
     },
     "dmg": {
       "title": "TM-ONE"

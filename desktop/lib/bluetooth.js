@@ -1,0 +1,343 @@
+'use strict';
+/**
+ * Talks to the cube over Bluetooth Low Energy while it isn't plugged in (PROTOCOL.md, "Bluetooth").
+ *
+ * Plugged in over USB, the cube is paired with this app: the app gives it a secret (`pair`, see
+ * link.js), kept on both sides. Unplugged, the app looks for a cube advertising the TM-ONE service,
+ * connects, and proves it holds the secret (`nonce`, then `auth`): a cube paired with another
+ * computer refuses it, and the app looks further. Once in, the connection behaves like the USB
+ * serial port (write, drain, close, and 'data', 'close' events): link.js speaks the same lines over it.
+ *
+ * `@stoprocent/noble` is only loaded once a cube is paired: macOS asks for Bluetooth access then,
+ * not before. Everything here can be tested without it.
+ */
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+const { EventEmitter } = require('events');
+
+/** noble's spelling of a UUID: lowercase, no dashes. */
+const compact = (uuid) => String(uuid || '').replace(/-/g, '').toLowerCase();
+
+// The same UUIDs as firmware/tm-one/tm-one.ino.
+const UUIDS = {
+  service: 'cbc98235-219d-4ac6-bb2e-d0f030589ea2',
+  rx: 'cbc98236-219d-4ac6-bb2e-d0f030589ea2',  // app → cube: write
+  tx: 'cbc98237-219d-4ac6-bb2e-d0f030589ea2',  // cube → app: notify
+};
+const SERVICE = compact(UUIDS.service);
+const RX = compact(UUIDS.rx);
+const TX = compact(UUIDS.tx);
+const PIECE = 20;  // what any BLE connection carries in one write; the cube puts the lines back together
+const SECRET = /^[0-9a-f]{32}$/;
+
+const coded = (code, message) => Object.assign(new Error(message), { code });
+
+// ---------------------------------------------------------------- pairing
+/** A new secret for `pair`: 16 random bytes, in hex. */
+function newSecret() {
+  return crypto.randomBytes(16).toString('hex');
+}
+
+/** The answer to the cube's `nonce`: HMAC-SHA256(secret, nonce as written), in hex. */
+function proof(secret, nonce) {
+  return crypto.createHmac('sha256', Buffer.from(secret, 'hex')).update(String(nonce)).digest('hex');
+}
+
+/** The pairing, in the app's data folder. secret: given to the cube over USB. paired: a cube took it. */
+function loadPairing(file) {
+  let saved = {};
+  try { saved = JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch { /* never paired */ }
+  const secret = typeof saved.secret === 'string' && SECRET.test(saved.secret) ? saved.secret : null;
+  return { secret, paired: Boolean(secret) && saved.paired === true };
+}
+
+/** Writes the pairing, readable by this user only. Still returns it if writing fails. */
+function savePairing(file, pairing) {
+  const next = { secret: pairing.secret, paired: Boolean(pairing.paired) };
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
+  } catch { /* kept for this run only */ }
+  return next;
+}
+
+// ---------------------------------------------------------------- the connection
+/** The text, in pieces that fit any BLE write. */
+function pieces(text, size = PIECE) {
+  const bytes = Buffer.from(String(text), 'utf8');
+  const out = [];
+  for (let at = 0; at < bytes.length; at += size) out.push(bytes.subarray(at, at + size));
+  return out;
+}
+
+/** Whether a discovered peripheral advertises the TM-ONE service. */
+function isCube(peripheral) {
+  const ad = (peripheral && peripheral.advertisement) || {};
+  return (ad.serviceUuids || []).map(compact).includes(SERVICE);
+}
+
+/** A connected cube, used like a serial port by link.js. */
+class Port extends EventEmitter {
+  constructor(peripheral, rx, tx) {
+    super();
+    this.peripheral = peripheral;
+    this.rx = rx;
+    this.tx = tx;
+    this.closed = false;
+    this.queue = Promise.resolve();
+    this.onData = (data) => this.emit('data', data);
+    this.onDisconnect = () => this.end();
+    tx.on('data', this.onData);
+    peripheral.once('disconnect', this.onDisconnect);
+  }
+
+  /** Sends the text in order, piece by piece, each one acknowledged; cb(error) once all of it went. */
+  write(text, cb) {
+    const send = async () => {
+      if (this.closed) throw new Error('Bluetooth connection closed');
+      for (const piece of pieces(text)) await this.rx.writeAsync(piece, false);
+    };
+    this.queue = this.queue.then(send).then(
+      () => { if (cb) cb(); },
+      (e) => { if (cb) cb(e); else this.emit('error', e); },
+    );
+  }
+
+  /** cb() once everything written so far has gone. */
+  drain(cb) {
+    this.queue.then(() => cb());
+  }
+
+  close() {
+    if (this.closed) return;
+    this.peripheral.disconnectAsync().catch(() => { /* already gone */ });
+    this.end();
+  }
+
+  end() {
+    if (this.closed) return;
+    this.closed = true;
+    this.tx.removeListener('data', this.onData);
+    this.peripheral.removeListener('disconnect', this.onDisconnect);
+    this.emit('close');
+  }
+}
+
+/** The cube's next line that passes `test`, or an error after `timeout` ms or once it disconnects. */
+function expectLine(port, test, timeout) {
+  return new Promise((resolve, reject) => {
+    let buffer = '';
+    const finish = (fn, value) => {
+      clearTimeout(timer);
+      port.removeListener('data', onData);
+      port.removeListener('close', onClose);
+      fn(value);
+    };
+    const onData = (chunk) => {
+      buffer += chunk.toString('utf8');
+      let i;
+      while ((i = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, i).trim();
+        buffer = buffer.slice(i + 1);
+        if (test(line)) { finish(resolve, line); return; }
+      }
+      if (buffer.length > 1024) buffer = '';
+    };
+    const onClose = () => finish(reject, coded('closed', 'The cube disconnected'));
+    const timer = setTimeout(() => finish(reject, coded('timeout', 'The cube did not answer')), timeout);
+    port.on('data', onData);
+    port.once('close', onClose);
+  });
+}
+
+/**
+ * Connects to a cube and proves this app holds its secret. Resolves with a Port, ready for hello.
+ * Rejects with error.code 'unpaired' (never plugged in over USB), 'denied' (paired with another
+ * computer), 'not-a-cube' (no TM-ONE service), 'timeout', 'closed', or noble's own errors.
+ */
+async function connect(peripheral, secret, { timeout = 5000 } = {}) {
+  await peripheral.connectAsync();
+  let port = null;
+  try {
+    const { characteristics } = await peripheral.discoverSomeServicesAndCharacteristicsAsync([SERVICE], [RX, TX]);
+    const rx = characteristics.find((c) => compact(c.uuid) === RX);
+    const tx = characteristics.find((c) => compact(c.uuid) === TX);
+    if (!rx || !tx) throw coded('not-a-cube', 'No TM-ONE service');
+    port = new Port(peripheral, rx, tx);
+    await tx.subscribeAsync();
+    const send = (text) => new Promise((resolve, reject) => port.write(text, (e) => (e ? reject(e) : resolve())));
+
+    const challenge = expectLine(port, (l) => /^nonce [0-9a-f]{32}$/.test(l) || l === 'unpaired', timeout);
+    await send('nonce\n');
+    const nonce = await challenge;
+    if (nonce === 'unpaired') throw coded('unpaired', 'This cube isn\'t paired yet: plug it in over USB once');
+
+    const verdict = expectLine(port, (l) => l === 'auth ok' || l === 'auth failed', timeout);
+    await send(`auth ${proof(secret, nonce.slice('nonce '.length))}\n`);
+    if (await verdict !== 'auth ok') throw coded('denied', 'This cube is paired with another computer');
+    return port;
+  } catch (e) {
+    if (port) port.close(); else peripheral.disconnectAsync().catch(() => { /* already gone */ });
+    throw e;
+  }
+}
+
+// ---------------------------------------------------------------- the search
+const ADAPTER = { unauthorized: 'unauthorized', poweredOff: 'powered-off', unsupported: 'unavailable' };
+const REFUSALS = ['denied', 'unpaired', 'not-a-cube'];
+
+/**
+ * Looks for the paired cube while it is wanted (start → stop), and hands over each connection it
+ * gets. A cube that refuses this app is left alone for a while: it belongs to someone else nearby.
+ *
+ * onStatus({ state, refused? }), state: 'off' | 'searching' | 'connecting' | 'connected'
+ *   | 'unauthorized' (macOS denied access) | 'powered-off' | 'unavailable' (no Bluetooth, or noble missing)
+ *   refused: 'denied' | 'unpaired', the last cube that turned this app away while searching.
+ * onPort(port, peripheral): an authenticated connection; once it closes, the search starts again.
+ */
+class Radio {
+  constructor({
+    load = () => require('@stoprocent/noble'),
+    onStatus = () => {}, onPort = () => {}, log = () => {},
+    retry = 2000, forget = 60000, timeout = 5000,
+  } = {}) {
+    Object.assign(this, { load, onStatus, onPort, log, retryDelay: retry, forget, timeout });
+    this.noble = null;
+    this.secret = null;
+    this.wanted = false;
+    this.busy = false;     // connecting to a cube
+    this.port = null;      // the connection handed over
+    this.timer = null;
+    this.refused = new Map();  // peripheral id → until when it is left alone
+    this.lastRefusal = null;
+    this.status = { state: 'off' };
+  }
+
+  /** Loads Bluetooth without looking for anything yet: on macOS, the first time asks for access. */
+  prepare() {
+    if (this.noble) return true;
+    if (this.status.state === 'unavailable') return false;
+    try {
+      this.noble = this.load();
+    } catch (e) {
+      this.set({ state: 'unavailable', message: e.message });
+      return false;
+    }
+    this.noble.on('stateChange', (state) => this.adapter(state));
+    this.noble.on('discover', (peripheral) => { this.found(peripheral); });
+    return true;
+  }
+
+  /** Looks for the cube paired with `secret`, until stop(). */
+  start(secret) {
+    if (secret !== this.secret) this.refused.clear();
+    this.secret = secret;
+    if (this.wanted) return;
+    this.wanted = true;
+    this.lastRefusal = null;
+    if (this.prepare()) this.next(0);
+  }
+
+  /** Stops looking. A connection already handed over stays with its owner (link.js closes it). */
+  stop() {
+    if (!this.wanted) return;
+    this.wanted = false;
+    clearTimeout(this.timer);
+    this.stopScanning();
+    if (!this.port && !this.busy && this.searchState()) this.set({ state: 'off' });
+  }
+
+  /** Try Again: every cube gets a new chance. */
+  retry() {
+    this.refused.clear();
+    this.lastRefusal = null;
+    if (this.wanted) this.next(0);
+  }
+
+  // ---------------------------------------------------------------- internals
+  set(status) {
+    if (JSON.stringify(status) === JSON.stringify(this.status)) return;
+    this.status = status;
+    this.onStatus(status);
+  }
+
+  /** Whether the status is about the search, not about the adapter. */
+  searchState() {
+    return ['off', 'searching', 'connecting', 'connected'].includes(this.status.state);
+  }
+
+  searching() {
+    this.set(this.lastRefusal ? { state: 'searching', refused: this.lastRefusal } : { state: 'searching' });
+  }
+
+  adapter(state) {
+    if (ADAPTER[state]) {
+      this.stopScanning();
+      this.set({ state: ADAPTER[state] });
+      return;
+    }
+    if (state !== 'poweredOn') return;  // unknown, resetting: wait for the next change
+    if (!this.wanted) { this.set({ state: 'off' }); return; }
+    if (this.port) return;
+    this.next(0);
+  }
+
+  next(delay) {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.scan(), delay);
+  }
+
+  async scan() {
+    if (!this.wanted || this.busy || this.port || !this.noble || this.noble.state !== 'poweredOn') return;
+    this.searching();
+    try {
+      await this.noble.startScanningAsync([SERVICE], false);
+    } catch (e) {
+      this.log(`bluetooth: scan failed: ${e.message}`);
+      if (this.wanted) this.next(this.retryDelay);
+    }
+  }
+
+  stopScanning() {
+    if (this.noble) this.noble.stopScanningAsync().catch(() => { /* not scanning */ });
+  }
+
+  async found(peripheral) {
+    if (!this.wanted || this.busy || this.port || !isCube(peripheral)) return;
+    if ((this.refused.get(peripheral.id) || 0) > Date.now()) return;
+    this.busy = true;
+    this.stopScanning();
+    this.set({ state: 'connecting' });
+    let port;
+    try {
+      port = await connect(peripheral, this.secret, { timeout: this.timeout });
+    } catch (e) {
+      this.busy = false;
+      this.log(`bluetooth: cube ${peripheral.id}: ${e.message}`);
+      if (REFUSALS.includes(e.code)) {
+        this.refused.set(peripheral.id, Date.now() + this.forget);
+        if (e.code !== 'not-a-cube') this.lastRefusal = e.code;
+      }
+      if (this.wanted) { this.searching(); this.next(this.retryDelay); } else this.set({ state: 'off' });
+      return;
+    }
+    this.busy = false;
+    if (!this.wanted) { port.close(); this.set({ state: 'off' }); return; }
+    this.port = port;
+    this.lastRefusal = null;
+    this.set({ state: 'connected' });
+    port.once('close', () => {
+      this.port = null;
+      if (!this.wanted) { this.set({ state: 'off' }); return; }
+      this.searching();
+      this.next(this.retryDelay);
+    });
+    this.onPort(port, peripheral);
+  }
+}
+
+module.exports = {
+  UUIDS, SERVICE, RX, TX, PIECE,
+  newSecret, proof, loadPairing, savePairing, pieces, isCube, connect, expectLine, Port, Radio,
+};

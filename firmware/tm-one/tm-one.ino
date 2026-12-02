@@ -1,15 +1,17 @@
 /*
- * TM-ONE firmware, USB mode (v0.3).
+ * TM-ONE firmware, USB and Bluetooth (v0.4).
  *
- * Board: Seeed XIAO ESP32-S3. Receives the display over USB serial from the desktop app
- * (PROTOCOL.md, "USB serial") and shows it on an 8×8 WS2812 matrix, on the board's own LED,
- * and with an optional passive buzzer.
+ * Board: Seeed XIAO ESP32-S3. Receives the display from the desktop app, over USB serial or over
+ * Bluetooth Low Energy (PROTOCOL.md, "USB serial" and "Bluetooth"), and shows it on an 8×8 WS2812
+ * matrix, on the board's own LED, and with an optional passive buzzer.
  *
  *   App → cube   hello                      → the cube answers "tm-one 1 <version>"
  *                show <state> [<state>…]    1 to 4 bands: idle | thinking | waiting | done
  *                led <state>                the board's own LED: the state the app picked
  *                sound chime | sound ding
  *                bye                        the app is leaving: back to the waiting dot
+ *   USB only     pair <secret>              the app that may drive the cube over Bluetooth → "paired"
+ *   Bluetooth    nonce, auth <proof>        the app proves it holds the secret, once per connection
  *   The app makes every choice: the cube applies no priority order of its own.
  *   Whenever the app isn't talking to it, a dim white dot pulses in the middle: the cube is alive and
  *   waiting for the app. From power-up until the app's first line, at once when the app says bye
@@ -18,6 +20,15 @@
  * Flash: sh firmware/flash.sh [--pin D0]
  */
 #include <Adafruit_NeoPixel.h>
+#include <BLE.h>
+#include <HMACBuilder.h>
+#include <Preferences.h>
+#include <SHA2Builder.h>
+#include <esp_random.h>
+
+#if ESP_ARDUINO_VERSION_MAJOR < 4
+#error "Needs the ESP32 support for Arduino 4.0 or later, for its BLE library (firmware/flash.sh installs it)"
+#endif
 
 // The app talks to the cube over the board's built-in USB: Serial must be that port, not UART0.
 #if !ARDUINO_USB_MODE || !ARDUINO_USB_CDC_ON_BOOT
@@ -38,9 +49,19 @@ const bool STATUS_LED_ACTIVE_LOW = true;
 
 // ------------------------------------------------------------------ protocol
 const int PROTOCOL = 1;
-const char *VERSION = "0.3.0";
+const char *VERSION = "0.4.0";
 const uint32_t STALE_MS = 30000;
 const uint8_t MAX_BANDS = 4;
+
+// ------------------------------------------------------------------ bluetooth
+// One GATT service: the app writes its lines to RX, the cube notifies its own on TX.
+// Same lines as over USB, cut into pieces of any size: both sides put them back together at "\n".
+const char *BLE_NAME = "TM-ONE";
+static const BLEUUID SERVICE_UUID("cbc98235-219d-4ac6-bb2e-d0f030589ea2");
+static const BLEUUID RX_UUID("cbc98236-219d-4ac6-bb2e-d0f030589ea2");
+static const BLEUUID TX_UUID("cbc98237-219d-4ac6-bb2e-d0f030589ea2");
+const uint32_t AUTH_MS = 10000;  // a connection that hasn't proved itself by then is dropped
+const uint8_t SECRET_LENGTH = 16;
 
 enum State : uint8_t { IDLE, DONE, THINKING, WAITING };
 const char *NAMES[] = { "idle", "done", "thinking", "waiting" };
@@ -149,16 +170,257 @@ void stopTest() {
   matrix.setPin(MATRIX_PIN);
 }
 
-// ------------------------------------------------------------------ serial
+// ------------------------------------------------------------------ lines
+// Lines come from USB or from the Bluetooth connection; the answers go back the same way.
+enum Source : uint8_t { FROM_USB, FROM_BLE };
+
+struct LineReader {
+  char line[96];
+  uint8_t length = 0;
+  bool overflow = false;
+  void reset() { length = 0; overflow = false; }
+  // Adds one character; returns the finished line at "\n", or nullptr. Lines too long are dropped.
+  char *feed(char c) {
+    if (c == '\r') return nullptr;
+    if (c == '\n') {
+      line[length] = 0;
+      bool keep = !overflow;
+      reset();
+      return keep ? line : nullptr;
+    }
+    if (length < sizeof(line) - 1) line[length++] = c;
+    else overflow = true;
+    return nullptr;
+  }
+};
+
+void reply(Source from, const char *text);
+void handle(char *line, Source from);
+
 int stateFromName(const char *name) {
   for (uint8_t i = 0; i < 4; i++) if (!strcmp(name, NAMES[i])) return i;
   return -1;
 }
 
-void handle(char *line) {
+// ------------------------------------------------------------------ pairing
+// The app that last paired the cube over USB holds the same secret: over Bluetooth, only it may
+// drive the cube. It proves it on each connection with HMAC-SHA256(secret, nonce), so the secret
+// never travels over the air and an old proof is worth nothing.
+Preferences prefs;
+uint8_t secret[SECRET_LENGTH];
+bool paired = false;
+
+int hexValue(char c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+  return -1;
+}
+
+// Reads exactly `length` bytes written as 2 × `length` hex digits.
+bool fromHex(const char *hex, uint8_t *out, size_t length) {
+  if (strlen(hex) != length * 2) return false;
+  for (size_t i = 0; i < length; i++) {
+    int hi = hexValue(hex[2 * i]), lo = hexValue(hex[2 * i + 1]);
+    if (hi < 0 || lo < 0) return false;
+    out[i] = (uint8_t)(hi << 4 | lo);
+  }
+  return true;
+}
+
+void loadSecret() {
+  prefs.begin("tm-one", false);
+  paired = prefs.getBytes("secret", secret, SECRET_LENGTH) == SECRET_LENGTH;
+}
+
+// ------------------------------------------------------------------ bluetooth
+// The BLE stack calls back from its own task: it only queues what happened, and loop() handles it,
+// so that the display is only ever changed from one place.
+enum BleKind : uint8_t { BLE_CONNECTED, BLE_DATA, BLE_DISCONNECTED };
+struct BleEvent {
+  BleKind kind;
+  uint16_t conn;
+  uint8_t length;
+  char data[64];
+};
+// Declared here, after their types: the Arduino builder would put its own declarations above them.
+void queueBle(BleKind kind, uint16_t conn, const uint8_t *data, size_t length);
+void bleEvent(BleEvent &e);
+QueueHandle_t bleEvents = nullptr;
+BLEServer bleServer;
+BLECharacteristic bleTx;
+
+// The one connection the cube listens to.
+struct {
+  bool connected = false;
+  uint16_t conn = 0;
+  bool authed = false;
+  bool dropping = false;  // disconnect asked, waiting for the stack to confirm it
+  uint32_t since = 0;
+  char nonce[2 * SECRET_LENGTH + 1] = "";
+  LineReader reader;
+} peer;
+
+void queueBle(BleKind kind, uint16_t conn, const uint8_t *data, size_t length) {
+  if (!bleEvents) return;
+  BleEvent e;
+  e.kind = kind;
+  e.conn = conn;
+  do {  // in pieces of 64: a long write never gets lost
+    size_t n = length > sizeof(e.data) ? sizeof(e.data) : length;
+    e.length = (uint8_t)n;
+    if (n) memcpy(e.data, data, n);
+    xQueueSend(bleEvents, &e, 0);
+    data += n;
+    length -= n;
+  } while (length);
+}
+
+void startBle() {
+  bleEvents = xQueueCreate(32, sizeof(BleEvent));
+  if (!bleEvents || !BLE.begin(BLE_NAME)) return;  // the cube still works over USB
+  bleServer = BLE.createServer();
+  if (!bleServer) return;
+  bleServer.onConnect([](BLEServer &, const BLEConnInfo &c) { queueBle(BLE_CONNECTED, c.getHandle(), nullptr, 0); });
+  bleServer.onDisconnect([](BLEServer &, const BLEConnInfo &c, uint8_t) { queueBle(BLE_DISCONNECTED, c.getHandle(), nullptr, 0); });
+  bleServer.advertiseOnDisconnect(true);  // the stack advertises again after every disconnection
+  BLEService service = bleServer.createService(SERVICE_UUID);
+  if (!service) return;
+  BLECharacteristic rx = service.createCharacteristic(RX_UUID, BLEProperty::Write | BLEProperty::WriteNR, BLEPermission::WriteOpen);
+  bleTx = service.createCharacteristic(TX_UUID, BLEProperty::Notify, BLEPermission::ReadOpen);
+  if (!rx || !bleTx) return;
+  rx.onWrite([](BLECharacteristic &c, const BLEConnInfo &conn) {
+    size_t length = 0;
+    const uint8_t *data = c.getValue(&length);
+    if (data && length) queueBle(BLE_DATA, conn.getHandle(), data, length);
+  });
+  if (!bleServer.start()) return;
+  // The service in the advertisement, the name in the scan response: the app looks for the service.
+  BLEAdvertising adv = BLE.getAdvertising();
+  adv.addServiceUUID(SERVICE_UUID);
+  adv.setName(BLE_NAME);
+  adv.start();
+}
+
+void dropPeer() {
+  if (!peer.connected || peer.dropping) return;
+  peer.dropping = true;
+  peer.authed = false;
+  bleServer.disconnect(peer.conn);
+}
+
+void bleEvent(BleEvent &e) {
+  switch (e.kind) {
+    case BLE_CONNECTED:
+      // A second connection while the app is there: refused. Otherwise the newest one gets its chance.
+      if (peer.connected && peer.authed) { bleServer.disconnect(e.conn); return; }
+      if (peer.connected) bleServer.disconnect(peer.conn);
+      peer.connected = true;
+      peer.conn = e.conn;
+      peer.authed = false;
+      peer.dropping = false;
+      peer.since = millis();
+      peer.nonce[0] = 0;
+      peer.reader.reset();
+      return;
+    case BLE_DISCONNECTED:
+      if (!peer.connected || e.conn != peer.conn) return;
+      // Like USB without "bye": the last display stays until STALE_MS, so that a short drop doesn't show.
+      peer.connected = false;
+      peer.authed = false;
+      return;
+    case BLE_DATA:
+      if (!peer.connected || e.conn != peer.conn) return;
+      for (uint8_t i = 0; i < e.length; i++) {
+        char *line = peer.reader.feed(e.data[i]);
+        if (line) handle(line, FROM_BLE);
+      }
+      return;
+  }
+}
+
+void updateBle(uint32_t now) {
+  BleEvent e;
+  while (bleEvents && xQueueReceive(bleEvents, &e, 0) == pdTRUE) bleEvent(e);
+  if (peer.connected && !peer.authed && now - peer.since > AUTH_MS) dropPeer();
+}
+
+// Notifications carry at most MTU - 3 bytes: longer answers go in pieces, put back together by the app.
+void notifyPeer(const char *text) {
+  if (!peer.connected || !bleTx) return;
+  uint16_t mtu = bleServer.getPeerMTU(peer.conn);
+  size_t chunk = mtu > 23 ? mtu - 3 : 20;
+  size_t length = strlen(text);
+  for (size_t at = 0; at < length; at += chunk) {
+    size_t n = length - at < chunk ? length - at : chunk;
+    bleTx.notify(peer.conn, (const uint8_t *)text + at, n);
+  }
+}
+
+// "nonce": a fresh challenge for this connection. Unpaired, the cube has nothing to check it against.
+void sendNonce() {
+  if (!paired) { notifyPeer("unpaired\n"); return; }
+  uint8_t bytes[SECRET_LENGTH];
+  esp_fill_random(bytes, sizeof(bytes));
+  for (uint8_t i = 0; i < SECRET_LENGTH; i++) sprintf(peer.nonce + 2 * i, "%02x", bytes[i]);
+  char text[2 * SECRET_LENGTH + 8];
+  snprintf(text, sizeof(text), "nonce %s\n", peer.nonce);
+  notifyPeer(text);
+}
+
+// "auth <proof>": HMAC-SHA256(secret, nonce as written), in hex. One try per nonce.
+void checkAuth(const char *proof) {
+  uint8_t expected[32], given[32];
+  bool ok = paired && peer.nonce[0] && fromHex(proof, given, sizeof(given));
+  if (ok) {
+    SHA256Builder sha;
+    HMACBuilder hmac(&sha);
+    hmac.setKey(secret, SECRET_LENGTH);
+    hmac.begin();
+    hmac.add((const uint8_t *)peer.nonce, strlen(peer.nonce));
+    hmac.calculate();
+    hmac.getBytes(expected);
+    uint8_t diff = 0;  // every byte compared: the time taken says nothing about the proof
+    for (uint8_t i = 0; i < sizeof(expected); i++) diff |= expected[i] ^ given[i];
+    ok = diff == 0;
+  }
+  peer.nonce[0] = 0;
+  peer.authed = ok;
+  notifyPeer(ok ? "auth ok\n" : "auth failed\n");
+  if (!ok) dropPeer();
+}
+
+// "pair <secret>", over USB only: plugging the cube into a computer gives it to that computer's app.
+void pair(const char *hex) {
+  uint8_t next[SECRET_LENGTH];
+  if (!fromHex(hex, next, SECRET_LENGTH)) return;
+  if (!paired || memcmp(next, secret, SECRET_LENGTH)) {
+    memcpy(secret, next, SECRET_LENGTH);
+    paired = prefs.putBytes("secret", secret, SECRET_LENGTH) == SECRET_LENGTH;
+    if (peer.authed) dropPeer();  // the app it was paired with before: no longer
+  }
+  reply(FROM_USB, paired ? "paired\n" : "pair failed\n");
+}
+
+// ------------------------------------------------------------------ the app's lines
+void reply(Source from, const char *text) {
+  if (from == FROM_USB) Serial.print(text);
+  else notifyPeer(text);
+}
+
+void handle(char *line, Source from) {
   if (!strcmp(line, "hello")) {
-    Serial.printf("tm-one %d %s\n", PROTOCOL, VERSION);
-    lastMessage = millis();
+    char text[40];
+    snprintf(text, sizeof(text), "tm-one %d %s\n", PROTOCOL, VERSION);
+    reply(from, text);
+    if (from == FROM_USB || peer.authed) lastMessage = millis();  // a stranger's hello doesn't wake the display
+    return;
+  }
+  if (from == FROM_USB && !strncmp(line, "pair ", 5)) { pair(line + 5); return; }
+  if (from == FROM_BLE && !peer.authed) {
+    // Until it has proved itself, a Bluetooth connection can only say hello and prove itself.
+    if (!strcmp(line, "nonce")) sendNonce();
+    else if (!strncmp(line, "auth ", 5)) checkAuth(line + 5);
     return;
   }
   if (!strcmp(line, "test")) {
@@ -200,21 +462,10 @@ void handle(char *line) {
 }
 
 void readSerial() {
-  static char line[96];
-  static uint8_t length = 0;
-  static bool overflow = false;
+  static LineReader reader;
   while (Serial.available()) {
-    char c = Serial.read();
-    if (c == '\r') continue;
-    if (c == '\n') {
-      line[length] = 0;
-      if (!overflow) handle(line);
-      length = 0; overflow = false;
-    } else if (length < sizeof(line) - 1) {
-      line[length++] = c;
-    } else {
-      overflow = true;
-    }
+    char *line = reader.feed(Serial.read());
+    if (line) handle(line, FROM_USB);
   }
 }
 
@@ -232,12 +483,15 @@ void setup() {
   delay(200);
   matrix.clear();
   matrix.show();
+  loadSecret();
+  startBle();
 }
 
 void loop() {
   static uint32_t lastFrame = 0;
   uint32_t now = millis();
   readSerial();
+  updateBle(now);
   if (lastMessage && now - lastMessage > STALE_MS) {
     bands[0] = IDLE; bandCount = 1; led = IDLE; lastMessage = 0;
   }

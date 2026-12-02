@@ -102,14 +102,48 @@ window.addEventListener('blur', () => document.body.classList.add('inactive'));
 window.addEventListener('focus', () => document.body.classList.remove('inactive'));
 
 // ---------------------------------------------------------------- the cube's link
-const cubeReady = (s) => Boolean(s && s.cube && s.link && s.link.state === 'ready');
+const overBluetooth = (s) => Boolean(s && s.via === 'bluetooth');
+const cubeReady = (s) => Boolean(s && (s.cube || overBluetooth(s)) && s.link && s.link.state === 'ready');
 const FLASH_IT = 'Flash it again: sh firmware/flash.sh, from the repository.';
 
-/** The USB link to the cube: a dot, a few words for the sidebar, a row for Cube › Connection. */
+/** Plugged in: whether the cube can carry on without the cable. */
+function wirelessNote(s) {
+  if (s.wireless === 'paired') return 'Paired: unplug it, it carries on over Bluetooth.';
+  if (s.wireless === 'unsupported') return 'Its firmware has no Bluetooth: flash it again to use it without the cable.';
+  return '';
+}
+
+/** A paired cube, unplugged: looking for it over Bluetooth, or why it can't. */
+function bluetoothView(b) {
+  if (b.state === 'unauthorized') {
+    return { tone: 'warn', short: 'Bluetooth not allowed', title: 'TM-ONE may not use Bluetooth', detail: 'Allow it in System Settings › Privacy & Security › Bluetooth, then try again.', retry: true };
+  }
+  if (b.state === 'powered-off') return { tone: 'warn', short: 'Bluetooth is off', title: 'Bluetooth is off', detail: 'Turn it on to reach the cube without the cable, or plug it in.' };
+  if (b.state === 'unavailable') return { tone: 'warn', short: 'Bluetooth unavailable', title: 'Bluetooth unavailable', detail: b.message || 'Plug the cube in over USB.' };
+  if (b.state === 'connecting') return { tone: 'pulse', short: 'Connecting…', title: 'Connecting over Bluetooth…' };
+  return {
+    tone: 'pulse', short: 'Looking for the cube', title: 'Looking for the cube over Bluetooth…',
+    detail: b.refused === 'denied' ? 'A cube nearby is paired with another computer. Plug yours in once to pair it with this one.'
+      : b.refused === 'unpaired' ? 'A cube nearby isn\'t paired yet: plug it in once.'
+        : 'Put it within reach of this computer, or plug it in.',
+    retry: Boolean(b.refused),
+  };
+}
+
+/** The link to the cube: a dot, a few words for the sidebar, a row for Cube › Connection. */
 function linkView(s) {
   const link = s.link || { state: 'off' };
+  if (overBluetooth(s)) {
+    if (link.state === 'ready') return { tone: 'ok', short: 'Cube connected', title: 'Connected over Bluetooth', aside: `Firmware ${link.version}` };
+    if (link.state === 'incompatible') {
+      return link.update === 'app'
+        ? { tone: 'warn', short: 'Needs a newer TM-ONE', title: `The cube's firmware ${link.version} needs a newer TM-ONE`, detail: 'Update TM-ONE in General, then try again.', retry: true }
+        : { tone: 'warn', short: 'Firmware too old', title: `The cube's firmware ${link.version} is too old`, detail: `Plug it in, then: ${FLASH_IT}`, retry: true };
+    }
+    return { tone: 'pulse', short: 'Connecting…', title: 'Connecting over Bluetooth…' };
+  }
   if (s.cube) {
-    if (link.state === 'ready') return { tone: 'ok', short: 'Cube connected', title: 'Connected over USB', aside: `Firmware ${link.version}`, tip: s.cube.path };
+    if (link.state === 'ready') return { tone: 'ok', short: 'Cube connected', title: 'Connected over USB', detail: wirelessNote(s), aside: `Firmware ${link.version}`, tip: s.cube.path };
     if (link.state === 'no-firmware') return { tone: 'warn', short: 'No TM-ONE firmware', title: 'This board has no TM-ONE firmware', detail: 'Flash it: sh firmware/flash.sh, from the repository.', retry: true };
     if (link.state === 'incompatible') {
       return link.update === 'app'
@@ -121,6 +155,7 @@ function linkView(s) {
     }
     return { tone: 'pulse', short: 'Connecting…', title: 'Connecting to the cube…', aside: s.cube.name };
   }
+  if (s.paired) return bluetoothView(s.bluetooth || { state: 'off' });
   if (s.usbError) return { tone: 'warn', short: 'USB detection unavailable', title: 'USB detection unavailable', detail: s.usbError };
   return { tone: '', short: 'No cube plugged in', title: 'No cube plugged in', detail: 'Plug it in with a USB-C cable that carries data: some only charge.' };
 }
@@ -510,7 +545,7 @@ function plugView(s) {
   const without = setup.only ? [] : [['skip-cube', 'Continue without the cube']];
   const flashIt = () => el('span', {}, 'Quit TM-ONE from the menu bar, run ', el('code', { textContent: 'sh firmware/flash.sh' }), ' from the repository, then open TM-ONE again: the setup picks up here.');
   if (cubeReady(s)) {
-    const text = `Cube connected, firmware ${link.version}`;
+    const text = `Cube connected${overBluetooth(s) ? ' over Bluetooth' : ''}, firmware ${link.version}`;
     if (setup.answer === 'no') {
       return {
         dot: 'ok', text,
@@ -555,6 +590,13 @@ function plugView(s) {
   }
   if (s.cube) return { dot: 'pulse', text: `Cube found on ${name}. Saying hello…`, actions: without };
   if (s.usbError) return { dot: 'warn', text: 'USB detection unavailable', help: [s.usbError], actions: without };
+  if (s.paired) {
+    return {
+      dot: 'pulse', text: 'Looking for the cube…',
+      note: 'Plug it in, or put it within reach: it is paired with this computer over Bluetooth.',
+      actions: without,
+    };
+  }
   return {
     dot: 'pulse', text: 'Looking for the cube…',
     note: 'Use a USB-C cable that carries data: some only charge. No cube yet? Carry on: this step comes back when you plug it in.',
@@ -564,7 +606,7 @@ function plugView(s) {
 
 function renderPlug(s) {
   const body = $('plugBody');
-  if (!changed(body, [cubeReady(s), s.link, s.cube && s.cube.name, s.usbError, setup.answer, setup.only])) return null;
+  if (!changed(body, [cubeReady(s), s.link, s.cube && s.cube.name, s.via, s.paired, s.usbError, setup.answer, setup.only])) return null;
   const v = plugView(s);
   $('plugTitle').textContent = cubeReady(s) ? 'Your cube is connected' : 'Plug in your cube';
   body.replaceChildren(...[

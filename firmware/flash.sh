@@ -65,6 +65,14 @@ if ! "$CLI" core list | grep -q '^esp32:esp32 '; then
   "$CLI" core install esp32:esp32 --additional-urls "$INDEX"
   "$CLI" cache clean  # the downloaded archives (about 2 GB) are no longer needed
 fi
+# The firmware uses the BLE library of version 4.0 and later.
+CORE=$("$CLI" core list | awk '$1 == "esp32:esp32" { print $2 }')
+if [ "${CORE%%.*}" -lt 4 ] 2>/dev/null; then
+  step "Updating the ESP32 support for Arduino from $CORE (the firmware needs 4.0 or later)"
+  "$CLI" core update-index --additional-urls "$INDEX"
+  "$CLI" core upgrade esp32:esp32 --additional-urls "$INDEX"
+  "$CLI" cache clean
+fi
 if ! "$CLI" lib list | grep -q '^Adafruit NeoPixel '; then
   step "Installing the Adafruit NeoPixel library"
   "$CLI" lib install "Adafruit NeoPixel"
@@ -137,7 +145,7 @@ step "Compiling $SKETCH"
 step "Flashing"
 "$CLI" upload --fqbn "$FQBN" --port "$PORT" "$HERE/$SKETCH"
 
-printf '\nDone. The matrix flashes briefly at start-up, then a white dot pulses until the app talks to it. Open the TM-ONE app again.\n'
+printf '\nDone. The matrix flashes briefly at start-up, then a white dot pulses until the app talks to it. Open the TM-ONE app again: it pairs with the cube, which then also works over Bluetooth.\n'
 if [ "$BACKUP" = 1 ]; then
   printf 'To put the old program back: "%s" --chip esp32s3 --port %s write_flash 0 "%s"\n' "$ESPTOOL" "$PORT" "$SAVED"
 fi

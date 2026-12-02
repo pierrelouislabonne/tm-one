@@ -2,15 +2,16 @@
 
 Target: **Seeed XIAO ESP32-S3** + **WS2812 8×8** matrix + optional passive piezo buzzer.
 
-## USB mode (v0.3, this folder)
+## USB and Bluetooth (v0.4, this folder)
 
-The cube plugs into the computer. The desktop app (`../desktop/`) sends it the display over USB serial, following the "USB serial" section of `../PROTOCOL.md`.
+Plugged into the computer, the cube gets the display from the desktop app (`../desktop/`) over USB serial, following the "USB serial" section of `../PROTOCOL.md`. Unplugged (on a USB charger, say), it gets the same lines over Bluetooth Low Energy, from the app it was last paired with: "Bluetooth" section.
 
 - **Matrix**: breathing blue, blinking amber, solid green, with the same rhythm as the cube in the desktop app. In bands mode, the 8 columns are shared between the agents (2 columns each with 4 agents). Brightness capped at about 10 % (USB 500 mA).
 - **Board LED** (orange, GPIO21): the most urgent state, as the app picks it (`led` line), even with no matrix wired. The cube applies no priority order of its own.
 - **Buzzer**: chime on `waiting`, ding on `done`. Off by default (`BUZZER_PIN = -1`).
 - **Waiting for the app**: whenever the app isn't talking to it, a dim white dot (2×2, in the middle) pulses over 3 s: from power-up until the app's first line, at once when the app quits (it says `bye`), and after 30 s without any line (app not installed or not open, crashed, computer asleep). A cube plugged in without the app running shows it is alive.
 - **Safety**: with no message for 30 s, the cube drops what it was showing and goes back to the white dot.
+- **Bluetooth**: see [below](#bluetooth).
 
 ### Flashing
 
@@ -21,9 +22,9 @@ sh firmware/flash.sh              # matrix DIN on D0
 sh firmware/flash.sh --pin D3     # another pin
 ```
 
-The first run downloads `arduino-cli` to `~/.tm-one/tools`, then the ESP32 support for Arduino and the Adafruit NeoPixel library (about 7 GB once installed). Before writing, it saves the board's whole flash to `~/.tm-one/backups/`, and prints the command that puts it back. macOS and Linux.
+The first run downloads `arduino-cli` to `~/.tm-one/tools`, then the ESP32 support for Arduino and the Adafruit NeoPixel library (about 7 GB once installed). The firmware needs the ESP32 support 4.0 or later, for its BLE library: an older one is updated first. Bluetooth, the pairing secret's storage and HMAC all come with it: no other library. Before writing, it saves the board's whole flash to `~/.tm-one/backups/`, and prints the command that puts it back. macOS and Linux.
 
-At power-up, the matrix flashes dim white for 0.2 s, then a white dot pulses until the app talks to it. Open the TM-ONE app again: the window shows **Cube connected · firmware 0.3.0**.
+At power-up, the matrix flashes dim white for 0.2 s, then a white dot pulses until the app talks to it. Open the TM-ONE app again: the window shows **Cube connected · firmware 0.4.0**, and the app pairs with the cube.
 
 ### Settings (top of `tm-one/tm-one.ino`)
 
@@ -55,10 +56,19 @@ XIAO GND ─────────▶ matrix −      1000 µF capacitor betwe
 - **`test`**: sent over the serial port (with the app closed), it lights 1 LED through D0, 2 through D1 … 11 through D10, 3 s each, and blinks the board LED fast. The number of lit LEDs tells which pin the matrix is on. Any `show` line ends it.
 - **`sh firmware/flash.sh --sketch test-matrix --no-backup`**: a program with no LED library that cycles the whole matrix green, red, blue. If it lights the matrix, the wiring is fine. Flash `tm-one` again afterwards (without `--sketch`).
 
-## Wi-Fi mode (to do)
+## Bluetooth
 
-So the cube can sit away from the computer. The desktop app keeps the hub and the state logic: it sends the cube the same lines as over USB (`show`, `led`, `sound`, see `../PROTOCOL.md`), over the local network instead. The agents' events never reach the cube.
+So the cube can sit away from the computer, on any USB power supply. The desktop app keeps the hub and the state logic: it sends the cube the same lines as over USB (`show`, `led`, `sound`, `bye`, see `../PROTOCOL.md`), over Bluetooth Low Energy. The agents' events never reach the cube.
 
-1. **Wi-Fi**: credentials received over USB on first plug-in, then stored.
-2. **mDNS**: the cube announces itself as `tm-one.local`, and the app finds it.
-3. **Lines over the network**: a small TCP server that reads the lines of the "USB serial" section, with the same handshake and keepalive.
+1. **Pairing, over USB**: every time the cube answers the app over USB, the app gives it its secret (`pair`). The cube keeps it in its flash: it belongs to the last computer it was plugged into.
+2. **Unplugged**: the cube advertises as `TM-ONE`. The app finds it, proves it holds the secret (a fresh challenge each time, answered with an HMAC: the secret never goes over the air), then talks to it as over USB. A cube that has never been paired, or was paired elsewhere, turns it away.
+3. **Plugged in again**: the app goes back to USB and lets go of the Bluetooth connection.
+
+- **One connection at a time**: a second one is refused while the app is connected; one that doesn't prove itself within 10 s is dropped.
+- **Range**: about 10 m indoors, less through walls. Out of reach (or the computer asleep), the cube keeps its last light for 30 s, then shows its white dot until the app finds it again.
+- **No Wi-Fi**: nothing to set up, nothing exposed on the network, and the cube works on any network, or none.
+- **Not yet tried on a real cube.** The firmware compiles against the ESP32 support 4.0.0, and the app's side is tested against a simulated cube.
+
+### Checking it by hand
+
+A BLE app on a phone (nRF Connect, LightBlue) shows a cube advertising `TM-ONE` with the service `cbc98235-219d-4ac6-bb2e-d0f030589ea2`. Subscribe to TX (`…237`), write `hello\n` to RX (`…236`): the cube answers `tm-one 1 0.4.0`. `nonce\n` gets a challenge, or `unpaired` before the cube has ever been plugged into the app. Anything else is ignored without the proof.

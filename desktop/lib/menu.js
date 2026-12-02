@@ -4,8 +4,8 @@
  * main.js turns it into an Electron menu; kept apart so that it can be tested without Electron.
  *
  *   TM-ONE
- *   ● Cube connected              the cube, and how to get it back when it doesn't answer
- *     Firmware 0.1.0
+ *   ● Cube connected              the cube, over USB or Bluetooth, and how to get it back when it doesn't answer
+ *     Bluetooth · Firmware 0.4.0
  *   ───────
  *   Sessions
  *   ■ tm-one                      the sessions the cube follows, most urgent first
@@ -57,14 +57,18 @@ function template(status, options = {}) {
   ];
 }
 
-/** The cube: plugged in or not, answering or not, and a way to try again when it doesn't. */
+/** The cube: plugged in, in reach over Bluetooth or not, answering or not, and a way to try again when it doesn't. */
 function cube(status, item) {
-  if (!status.cube) return [item('No cube plugged in', 'Plug it in over USB', { icon: 'dot:off', action: 'open' })];
+  const bluetooth = status.via === 'bluetooth';
+  if (!status.cube && !bluetooth) {
+    return status.paired ? searching(status.bluetooth || {}, item)
+      : [item('No cube plugged in', 'Plug it in over USB', { icon: 'dot:off', action: 'open' })];
+  }
   const { state, version, update } = status.link || {};
-  const name = status.cube.name;
+  const name = bluetooth ? 'Bluetooth' : status.cube.name;
   const retry = item('Connect to the cube again', null, { icon: 'symbol:arrow.clockwise', action: 'retry' });
   const open = { action: 'open' };
-  if (state === 'ready') return [item('Cube connected', `Firmware ${version}`, { icon: 'dot:ok', ...open })];
+  if (state === 'ready') return [item('Cube connected', `${bluetooth ? 'Bluetooth · ' : ''}Firmware ${version}`, { icon: 'dot:ok', ...open })];
   if (state === 'no-firmware') return [item('Board without TM-ONE firmware', name, { icon: 'dot:warn', ...open }), retry];
   if (state === 'incompatible') {
     return [update === 'app'
@@ -73,6 +77,15 @@ function cube(status, item) {
   }
   if (state === 'error') return [item('Cube port unavailable', name, { icon: 'dot:warn', ...open }), retry];
   return [item('Connecting to the cube…', name, { icon: 'dot:off', ...open })];
+}
+
+const OUT_OF_REACH = { unauthorized: 'Allow Bluetooth for TM-ONE', 'powered-off': 'Bluetooth is off', unavailable: 'Bluetooth unavailable' };
+
+/** A paired cube, unplugged: looking for it over Bluetooth, or why it can't. */
+function searching(bluetooth, item) {
+  const why = OUT_OF_REACH[bluetooth.state];
+  if (why) return [item('Cube out of reach', why, { icon: 'dot:warn', action: 'open' })];
+  return [item('Looking for the cube…', 'Over Bluetooth, or plug it in', { icon: 'dot:off', action: 'open' })];
 }
 
 /** The sessions the cube follows, most urgent first, or why there are none. */

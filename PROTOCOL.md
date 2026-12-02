@@ -1,6 +1,6 @@
 # TM-ONE Protocol v1
 
-The local hub (`hub/server.js`) runs inside the desktop app, on `localhost:4747`. The agents send it their events over HTTP (first part); the app drives the cube from it, with the text lines of the last part, over USB serial today and over Wi-Fi later. The agents' events never reach the cube itself.
+The local hub (`hub/server.js`) runs inside the desktop app, on `localhost:4747`. The agents send it their events over HTTP (first part); the app drives the cube from it, with the text lines of the last parts, over USB serial or, once paired, over Bluetooth. The agents' events never reach the cube itself.
 
 ## States
 
@@ -92,7 +92,7 @@ Errors are returned as `{ "error": "<message>" }`.
 
 ## USB serial (desktop app → cube)
 
-When the cube is plugged into the computer, the desktop app (`desktop/`) sends it the display over USB serial: hooks post to the hub in the app, and the app forwards `bands` and `global` to the cube. The hub makes every choice: the cube applies no priority order of its own. The Wi-Fi mode (to do) will carry the same lines over the network.
+When the cube is plugged into the computer, the desktop app (`desktop/`) sends it the display over USB serial: hooks post to the hub in the app, and the app forwards `bands` and `global` to the cube. The hub makes every choice: the cube applies no priority order of its own. Unplugged, the same lines go over Bluetooth (next part).
 
 - **Port**: the XIAO ESP32-S3's built-in USB serial (Espressif vendor id `0x303A`). The baud rate is ignored over USB.
 - **Without the app**: from power-up until the app's first line, at once after `bye`, and after 30 s without any line, the cube pulses a dim white dot, so that a cube plugged in without the app running looks alive.
@@ -107,7 +107,38 @@ When the cube is plugged into the computer, the desktop app (`desktop/`) sends i
 | app → cube | `sound chime` / `sound ding` | Same as the `sound` event of `/api/stream`. |
 | app → cube | `bye` | The app is leaving (quit, uninstall): the cube shows its waiting dot at once instead of after 30 s. Sent after `show idle` and `led idle`, which firmware before 0.3.0 (which ignores `bye`) needs to go dark. |
 | any → cube | `test` | Wiring test: lights 1 LED through D0, 2 through D1 … 11 through D10, 3 s each, until the next `show` line. For diagnosis only. |
+| app → cube | `pair <secret>` | USB only. The secret that lets this app drive the cube over Bluetooth: 16 bytes in 32 hex digits. The cube keeps it in its flash (written only when it changes) and drops a Bluetooth connection proved with the previous one. Firmware before 0.4.0 ignores this line. |
+| cube → app | `paired` | Answer to `pair`. Without an answer within 2 s, the app takes it that the firmware has no Bluetooth. |
 
 - **Handshake**: the app sends `hello` on opening the port, and again 1.25 s later. Without an answer after 2.5 s, it closes the port so other tools (Arduino, esptool) can use the board. It does the same when the answer gives another protocol than its own, and says which side to update: the app for a newer protocol, the firmware for an older one.
 - **Keepalive**: the app sends the current `show` and `led` lines again every 5 s. Without any valid line for 30 s (app closed, computer asleep), the cube goes back to `idle` and shows the white dot again.
 - **Quitting**: the app sends `show idle`, `led idle` and `bye`, in one write, before closing the port.
+- **Pairing**: once the cube has answered `hello`, the app sends `pair` with its secret, every time: plugging the cube into a computer gives it to that computer's app.
+
+## Bluetooth (desktop app → cube)
+
+A paired cube that isn't plugged in is reached over Bluetooth Low Energy: the lines of "USB serial", over a GATT connection, once the app has proved it holds the secret. Plugged in again, USB takes over and the app lets go of the Bluetooth connection.
+
+- **Advertising**: the cube advertises the service UUID below (and its name, `TM-ONE`, in the scan response). The app scans for that service.
+- **Service** `cbc98235-219d-4ac6-bb2e-d0f030589ea2`:
+
+| Characteristic | UUID | Properties | Carries |
+|---|---|---|---|
+| RX | `cbc98236-219d-4ac6-bb2e-d0f030589ea2` | write, write without response | app → cube lines |
+| TX | `cbc98237-219d-4ac6-bb2e-d0f030589ea2` | notify | cube → app lines |
+
+- **Pieces**: a line may arrive in several pieces. The app writes at most 20 bytes at a time, each write acknowledged, in order; the cube notifies at most MTU − 3 bytes at a time. Both sides put the lines back together at `\n`, as over USB. Same 95-character limit.
+- **Proof**: on every connection, before anything else. Until then the cube only answers `hello`, `nonce` and `auth`, and ignores every other line; a connection that hasn't proved itself within 10 s is dropped.
+
+| Direction | Line | Meaning |
+|---|---|---|
+| app → cube | `nonce` | Asks for a challenge. |
+| cube → app | `nonce <challenge>` | 16 random bytes in 32 hex digits, new each time. `unpaired` instead when the cube has no secret yet. |
+| app → cube | `auth <proof>` | HMAC-SHA256, keyed with the secret's 16 bytes, of the challenge as written (its 32 hex characters), in 64 hex digits. |
+| cube → app | `auth ok` \| `auth failed` | After `auth failed`, the cube disconnects. A challenge is good for one try. |
+
+- **Then**: `hello`, the display, the keepalive and `bye`, exactly as over USB. `pair` isn't accepted over Bluetooth.
+- **One connection**: the cube listens to a single connection. Another one, while the app is connected and has proved itself, is dropped at once.
+- **Losing the connection** (out of reach, the computer asleep): as with USB without `bye`, the cube keeps the last display for 30 s, then shows its waiting dot. The app looks for it again.
+- **Several cubes nearby**: the app tries each cube advertising the service. One that turns it away (`unpaired`, `auth failed`) is left alone for a minute.
+- **Security**: the secret never goes over the air, and an old proof is worth nothing against a new challenge: without the secret, someone nearby can't drive the cube. The link itself isn't encrypted: a radio sniffer nearby could read the states the cube shows, nothing more (no session, project or prompt ever reaches the cube), and a determined attacker could in theory inject lines into a connection the app has already proved. BLE link encryption would close that; it isn't there yet.

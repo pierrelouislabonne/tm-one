@@ -10,13 +10,13 @@ A light cube that shows at a glance what your AI agents are doing.
 | Solid green | Done | An agent has finished, your turn |
 | Pulsing white dot | No app | The TM-ONE app isn't running (or isn't installed yet) |
 
-This repository contains the **software V1**: the **desktop app**, which runs the local hub, shows the cube on screen and drives the real one over USB; the **hooks** that connect Claude Code and Codex to it; and the cube's **firmware** (XIAO ESP32-S3).
+This repository contains the **software V1**: the **desktop app**, which runs the local hub, shows the cube on screen and drives the real one over USB or Bluetooth; the **hooks** that connect Claude Code and Codex to it; and the cube's **firmware** (XIAO ESP32-S3).
 
 ```
 Claude Code ──HTTP hooks──────────┐
-                                  ├──▶ TM-ONE app (menu bar) ──USB────▶ cube
+                                  ├──▶ TM-ONE app (menu bar) ──USB────────▶ cube   (plugged in: pairs it)
 Codex ───────hooks → relay.js ────┘    local hub on localhost:4747
-                                                               └──Wi-Fi──▶ cube   (to do)
+                                                               └──Bluetooth──▶ cube   (unplugged, once paired)
 ```
 
 The agents' events stay on the computer: the cube only receives what to display.
@@ -26,7 +26,7 @@ The agents' events stay on the computer: the cube only receives what to display.
 ### The app (macOS)
 
 1. Open the `.dmg` (see [Packaging](#packaging-dmg)), drag **TM-ONE** to Applications, and open it.
-2. The first run walks you through a setup: plug the cube in, **Connect** Claude Code and Codex, try it.
+2. The first run walks you through a setup: plug the cube in, **Connect** Claude Code and Codex, try it. Plugged in once, the cube is paired with this Mac: unplugged (on a USB charger, say), it carries on over Bluetooth. macOS asks once whether TM-ONE may use Bluetooth.
 3. **Codex**: approve the hooks once: `/hooks` in the CLI, or **Settings › Hooks** in the app. Codex skips hooks until you approve them, and asks again if they change.
 4. Open a **new** Claude Code or Codex session: a session opened before you connected it isn't followed.
 
@@ -74,7 +74,7 @@ Either way, it removes everything TM-ONE added to this computer:
 |---|---|
 | Hooks in `~/.claude/settings.json` and `~/.codex/hooks.json` | the TM-ONE ones only, after a backup |
 | `~/.tm-one` | deleted, except `backups/`: what the board held before it was flashed |
-| The desktop app's settings and log | deleted (macOS: `~/Library/Application Support/TM-ONE` and `~/Library/Logs/TM-ONE`) |
+| The desktop app's settings, its pairing with the cube, and its log | deleted (macOS: `~/Library/Application Support/TM-ONE` and `~/Library/Logs/TM-ONE`) |
 
 Then restart any open Claude Code or Codex session (and, from a terminal, quit the app). `--dry-run` lists what would go, without removing anything. `--claude` or `--codex` only removes that tool's hooks.
 
@@ -133,17 +133,18 @@ A menu bar app that runs the local hub and opens its window when the cube is plu
 
 - **First run**: the window opens on a four-step setup. **Cube**: plug it in; once the firmware answers, the app lights it solid green and asks whether it is lit (if not, it points at the board's LED and the wiring). **Agents**: connect Claude Code and Codex. **Try it**: open a new session and watch the lights get ticked off as a real agent works and finishes; **Show** lights each color on demand. **Settings**: sound, display mode, launch at login. Each step can be skipped. After a setup done without a cube, the cube step opens again on its own the first time a cube answers. The window's **General** section › **Run Setup Again** runs it again. Progress is kept in `setup.json`, in the app's data folder.
 - **Local hub**: the app runs it on `localhost:4747`, and every hook talks to it. If another program holds the port (`npm start` from a clone, for instance), the app says so and tries again every 5 s. Its settings (display mode, ignored projects) are kept in `~/.tm-one/settings.local.json`.
-- **Log**: one line per event worth knowing when the cube doesn't light up: the hub, the board and its USB link, the agents' state changes, Connect. macOS: `~/Library/Logs/TM-ONE/tm-one.log` (Console.app shows it too), started afresh past 1 MB, the previous one kept as `tm-one.old.log`.
+- **Log**: one line per event worth knowing when the cube doesn't light up: the hub, the board and its USB or Bluetooth link, the pairing, the agents' state changes, Connect. macOS: `~/Library/Logs/TM-ONE/tm-one.log` (Console.app shows it too), started afresh past 1 MB, the previous one kept as `tm-one.old.log`.
 - **Updates**: the packaged app checks the repository's latest GitHub release at launch, then every 6 h. A newer one shows a notification, a menu bar item and a card at the bottom of the window's sidebar, which download its `.dmg`: quit TM-ONE, drag the new one to Applications, open it. The window's **General** section › **Check for Updates** checks at once. Settings and connections are kept. See [Releasing](#releasing).
 - **Menu bar**: the icon takes the color of the cube's state. Its menu shows the cube and the sessions it follows (most urgent first), opens the window, and **Settings…** opens it on its **General** section: launch at login, updates, setup, uninstall. Closing the window keeps the app running there.
 - **Uninstall**: the window's **General** section › **Uninstall TM-ONE…** removes TM-ONE from the computer ([Uninstalling](#uninstalling)), puts the cube back to its waiting dot and quits. A packaged app then goes to the Trash.
 - **Cube detection**: polls the serial ports every 2 s for an Espressif board (USB vendor id `0x303A`, which the XIAO ESP32-S3 uses). When one is plugged in, the window opens and a notification appears. Any ESP32 board matches for now. Once the firmware names itself "TM-ONE" in its USB descriptors, that board wins over the others.
 - **Sending to the real cube**: once the board answers `hello` (TM-ONE firmware, see [firmware/README.md](firmware/README.md)), the app sends it the display over USB serial at every change. A board without the firmware, or whose firmware speaks another protocol, is left alone: the app says whether to update itself or to flash the cube again. See "USB serial" in `PROTOCOL.md`.
-- **The window**: a sidebar with four sections, light or dark like the system. **Cube**: the cube live (same colors and rhythm as the real one), which session it shows and why, **Try a light**, the display mode, **Sound**, and the USB link (with what to do when it fails). **Sessions**: the sessions the cube follows, most urgent first, and the ones it doesn't, each named after its folder (`tm-one/`). **Agents**: Claude Code and Codex, whether they are installed, whether they are connected, and how many of their processes are running; **Connect** runs the same installer as `npx … install`, for that tool only. **General**: launch at login, updates, setup, uninstall. **Sound** plays the chime on the computer, even while the window is hidden (off by default).
+- **Bluetooth**: every time the cube answers over USB, the app pairs with it (`pair`, a secret kept in `cube.json` in the app's data folder, readable by you only). Once it is unplugged, the app looks for it over Bluetooth Low Energy, proves it holds the secret, and sends it the same lines. Plugged in again, USB takes over. A cube paired with another computer refuses this app: the cube belongs to the last computer it was plugged into. macOS asks for Bluetooth access right after the first pairing; the app only loads Bluetooth once a cube is paired. Firmware 0.4.0 or later (older firmware doesn't answer `pair`: the window says so). See "Bluetooth" in `PROTOCOL.md`. **Not yet tried on a real cube**: written to the protocol and the ESP32 BLE library, the firmware compiles, and the app's side is tested against a simulated cube.
+- **The window**: a sidebar with four sections, light or dark like the system. **Cube**: the cube live (same colors and rhythm as the real one), which session it shows and why, **Try a light**, the display mode, **Sound**, and the link to the cube, over USB or Bluetooth (with what to do when it fails). **Sessions**: the sessions the cube follows, most urgent first, and the ones it doesn't, each named after its folder (`tm-one/`). **Agents**: Claude Code and Codex, whether they are installed, whether they are connected, and how many of their processes are running; **Connect** runs the same installer as `npx … install`, for that tool only. **General**: launch at login, updates, setup, uninstall. **Sound** plays the chime on the computer, even while the window is hidden (off by default).
 
 **Launch at login** only works in the packaged app, where a first run turns it on (it can be switched off in the setup's Settings, or in the window's **General** section): the cube only lights up while the app runs. On its first run from Downloads or the disk image, the app offers to move itself to Applications. The app can't see AI chats that run in a browser.
 
-Electron, `serialport` and `electron-builder` are only installed in `desktop/`. The rest of the repository has no dependencies.
+Electron, `serialport`, `@stoprocent/noble` (Bluetooth) and `electron-builder` are only installed in `desktop/`. The rest of the repository has no dependencies.
 
 ### Packaging (`.dmg`)
 
@@ -200,8 +201,8 @@ hooks/relay.js           stdin → hub relay (Codex, and Claude Code's SessionSt
 hooks/installer.js       connects Claude Code and Codex (the app's Connect, npx), and uninstalls
 hooks/uninstall.js       the rest of an uninstall: TM-ONE's files
 hooks/tm-one-node        hook launcher for the packaged app: its Node.js, wherever it is, and cleanup once trashed
-desktop/                 menu bar app (Electron): the hub, the cube on screen, display over USB, agent connection, settings
-firmware/                XIAO ESP32-S3 + 8×8 matrix: USB mode, and flash.sh
+desktop/                 menu bar app (Electron): the hub, the cube on screen, display over USB or Bluetooth, agent connection, settings
+firmware/                XIAO ESP32-S3 + 8×8 matrix: USB and Bluetooth, and flash.sh
 test/                    npm test
 scripts/release.js       npm run release: the version everywhere, tests, commit, tag
 .github/workflows/       release.yml: builds the .dmg for a version tag and publishes the release
@@ -215,7 +216,7 @@ CONTRIBUTING.md          commit conventions
 npm test
 ```
 
-The tests cover event mapping, a full turn, priorities across multiple agents, bands mode, tracking and per-project rules, timeouts, sounds, the hub (hook, generic signal, live stream, settings, protection against other sites and DNS rebinding, no web page), the relay (forwarding, only the fields the hub reads, silence with the app quit), the installer (both tools, merge, backup, removal, detection, the copied relay), the uninstall (files, firmware backups kept), the launcher (the app's Node.js, a moved or trashed app) and the desktop app's logic (the hub it runs, a busy port, cube detection, USB serial link and the setup's test light, setup progress, agent detection, connection and refresh at launch, the log, menu bar icons), update checks and the release (one version everywhere, the workflow), without Electron.
+The tests cover event mapping, a full turn, priorities across multiple agents, bands mode, tracking and per-project rules, timeouts, sounds, the hub (hook, generic signal, live stream, settings, protection against other sites and DNS rebinding, no web page), the relay (forwarding, only the fields the hub reads, silence with the app quit), the installer (both tools, merge, backup, removal, detection, the copied relay), the uninstall (files, firmware backups kept), the launcher (the app's Node.js, a moved or trashed app) and the desktop app's logic (the hub it runs, a busy port, cube detection, USB serial link and the setup's test light, pairing, the Bluetooth link against a simulated cube (proof, pieces, a cube paired elsewhere, searching again) and its UUIDs matching the firmware's, setup progress, agent detection, connection and refresh at launch, the log, menu bar icons), update checks and the release (one version everywhere, the workflow), without Electron.
 
 ## Contributing
 
@@ -223,7 +224,8 @@ Commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 
 ## Roadmap
 
-1. **XIAO ESP32-S3 firmware, Wi-Fi mode** (the USB mode is done): Wi-Fi, mDNS `tm-one.local`, and the app sends the cube the same lines as over USB. Animations on the matrix and chime.
-2. **Chrome extension** for the claude.ai chat. The hub rejects requests from web pages: it will have to accept the extension's origin.
-3. **Internet relay** (ntfy.sh, then an in-house service) for cloud sessions.
-4. **Companion app** for the Claude Desktop chat.
+1. **Bluetooth on a real cube**: range through walls, reconnecting after the Mac sleeps, the macOS permission with an app signed ad hoc (it may ask again after each update until the app has a Developer ID). Then, if needed, BLE link encryption on top of the proof.
+2. **Animations** on the matrix, and the chime.
+3. **Chrome extension** for the claude.ai chat. The hub rejects requests from web pages: it will have to accept the extension's origin.
+4. **Internet relay** (ntfy.sh, then an in-house service) for cloud sessions. A cube that should follow them with the computer closed would need Wi-Fi of its own: only then.
+5. **Companion app** for the Claude Desktop chat.

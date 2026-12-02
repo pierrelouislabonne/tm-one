@@ -14,6 +14,7 @@ const hub = require('../desktop/lib/hub');
 const icon = require('../desktop/lib/icon');
 const menu = require('../desktop/lib/menu');
 const link = require('../desktop/lib/link');
+const bluetooth = require('../desktop/lib/bluetooth');
 const setup = require('../desktop/lib/setup');
 const journal = require('../desktop/lib/log');
 const core = require('../desktop/lib/core');
@@ -297,6 +298,22 @@ test('menu: one line per item, no headers and no SF Symbols where the menu can\'
   assert.ok(items.every((i) => !('sublabel' in i)));
 });
 
+test('menu: the cube over Bluetooth, or looked for once paired', () => {
+  const near = menu.template(menuStatus({ cube: null, via: 'bluetooth', link: { state: 'ready', version: '0.4.0' } }), MAC);
+  assert.deepEqual(find(near, 'Cube connected'), { label: 'Cube connected', sublabel: 'Bluetooth · Firmware 0.4.0', icon: 'dot:ok', action: 'open' });
+  const old = menu.template(menuStatus({ cube: null, via: 'bluetooth', link: { state: 'incompatible', version: '0.0.9', update: 'firmware' } }), MAC);
+  assert.equal(find(old, 'Connect to the cube again').action, 'retry');
+
+  const away = menu.template(menuStatus({ cube: null, paired: true, link: { state: 'off' }, bluetooth: { state: 'searching' } }), MAC);
+  assert.deepEqual(find(away, 'Looking for the cube…'), { label: 'Looking for the cube…', sublabel: 'Over Bluetooth, or plug it in', icon: 'dot:off', action: 'open' });
+  const off = menu.template(menuStatus({ cube: null, paired: true, link: { state: 'off' }, bluetooth: { state: 'powered-off' } }), MAC);
+  assert.deepEqual(find(off, 'Cube out of reach'), { label: 'Cube out of reach', sublabel: 'Bluetooth is off', icon: 'dot:warn', action: 'open' });
+  const denied = menu.template(menuStatus({ cube: null, paired: true, link: { state: 'off' }, bluetooth: { state: 'unauthorized' } }), MAC);
+  assert.equal(find(denied, 'Cube out of reach').sublabel, 'Allow Bluetooth for TM-ONE');
+  const never = menu.template(menuStatus({ cube: null, paired: false, link: { state: 'off' }, bluetooth: { state: 'off' } }), MAC);
+  assert.ok(find(never, 'No cube plugged in'), 'never paired: only USB');
+});
+
 // ------------------------------------------------------------------ link (USB serial)
 test('link: the lines sent to the cube', () => {
   assert.equal(link.showLine({ bands: ['waiting'] }), 'show waiting\n');
@@ -316,14 +333,18 @@ test('link: the lines sent to the cube', () => {
   assert.equal(link.devicePath('/dev/ttyACM0', 'linux'), '/dev/ttyACM0');
 });
 
-/** A serial port that records what it receives. `firmware`: answers hello like the cube, with `hello`. */
-function fakePort({ firmware = true, hello = 'tm-one 1 0.1.0' } = {}) {
+/**
+ * A serial port that records what it receives. `firmware`: answers hello like the cube, with `hello`.
+ * `pairs`: answers pair like a firmware with Bluetooth (0.4.0 and later).
+ */
+function fakePort({ firmware = true, hello = 'tm-one 1 0.1.0', pairs = true } = {}) {
   const port = new EventEmitter();
   port.written = [];
   port.closed = false;
   port.write = (text, cb) => {
     port.written.push(text);
     if (firmware && text === 'hello\n') setImmediate(() => port.emit('data', Buffer.from(`${hello}\r\n`)));
+    if (firmware && pairs && /^pair [0-9a-f]{32}\n$/.test(text)) setImmediate(() => port.emit('data', Buffer.from('paired\r\n')));
     if (cb) setImmediate(cb);
   };
   port.close = () => { port.closed = true; };
@@ -421,6 +442,249 @@ test('link: the setup lights the cube on its own, then gives it back to the agen
   await l.close();
   assert.equal(port.written.at(-1), 'show idle\nled idle\nbye\n', 'idle for older firmware, then bye');
   assert.equal(l.line(), 'show idle\nled idle\n', 'no preview left after quitting');
+});
+
+test('link: pairs the cube over USB, and tells a firmware without Bluetooth', async () => {
+  const secret = '0f'.repeat(16);
+  const port = fakePort();
+  const l = new link.Link({ open: async () => port });
+  assert.equal(await l.pair(secret), false, 'not before the cube answers');
+  await l.attach('/dev/cu.usbmodem1');
+  await wait(10);
+  assert.equal(await l.pair(secret), true);
+  assert.equal(port.written.at(-1), `pair ${secret}\n`);
+  assert.equal(await l.pair('not hex'), false, 'only a 16-byte secret in hex');
+  l.detach();
+
+  const older = fakePort({ pairs: false });  // firmware before 0.4.0: ignores the line
+  const o = new link.Link({ open: async () => older, pairTimeout: 30 });
+  await o.attach('/dev/cu.usbmodem1');
+  await wait(10);
+  assert.equal(await o.pair(secret), false);
+  o.detach();
+
+  const unplugged = fakePort({ pairs: false });
+  const u = new link.Link({ open: async () => unplugged, pairTimeout: 1000 });
+  await u.attach('/dev/cu.usbmodem1');
+  await wait(10);
+  const asked = u.pair(secret);
+  u.detach();
+  assert.equal(await asked, false, 'unplugged while waiting: answered at once');
+});
+
+test('link: speaks over another connection when given one (Bluetooth)', async () => {
+  const port = fakePort();
+  const opened = [];
+  const l = new link.Link({ open: async (p) => { opened.push(p); return fakePort(); } });
+  l.show({ bands: ['thinking'], global: 'thinking' });
+  await l.attach('bluetooth:cube-1', async (p) => { opened.push(`given ${p}`); return port; });
+  await wait(10);
+  assert.deepEqual(opened, ['given bluetooth:cube-1'], 'the serial port is left alone');
+  assert.equal(l.ready, true);
+  assert.deepEqual(port.written, ['hello\n', 'show thinking\nled thinking\n']);
+  l.detach();
+});
+
+// ------------------------------------------------------------------ bluetooth
+test('bluetooth: the pairing secret, its proof and the pieces written', () => {
+  assert.match(bluetooth.newSecret(), /^[0-9a-f]{32}$/);
+  assert.notEqual(bluetooth.newSecret(), bluetooth.newSecret());
+  // HMAC-SHA256(secret, nonce as written): what the firmware computes too.
+  assert.equal(bluetooth.proof('000102030405060708090a0b0c0d0e0f', '00112233445566778899aabbccddeeff'),
+    '30fe153958c2c4d60a4aade50b5c67a2449dcfa28fcc121a1f6123ed3aa83e8f');
+  assert.deepEqual(bluetooth.pieces('show thinking done waiting thinking\n').map(String), ['show thinking done w', 'aiting thinking\n']);
+  assert.deepEqual(bluetooth.pieces(''), []);
+  assert.ok(bluetooth.PIECE <= 20, 'fits the smallest BLE packet');
+  assert.equal(bluetooth.isCube({ advertisement: { serviceUuids: [bluetooth.UUIDS.service.toUpperCase()] } }), true);
+  assert.equal(bluetooth.isCube({ advertisement: { serviceUuids: ['180d'] } }), false);
+  assert.equal(bluetooth.isCube({}), false);
+});
+
+test('bluetooth: the app and the firmware use the same service', () => {
+  const ino = fs.readFileSync(path.join(__dirname, '..', 'firmware', 'tm-one', 'tm-one.ino'), 'utf8');
+  for (const [name, uuid] of [['SERVICE_UUID', bluetooth.UUIDS.service], ['RX_UUID', bluetooth.UUIDS.rx], ['TX_UUID', bluetooth.UUIDS.tx]]) {
+    assert.match(ino, new RegExp(`${name}\\("${uuid}"\\)`), name);
+  }
+});
+
+test('bluetooth: the pairing is kept in a file only this user reads, and a damaged one is ignored', () => {
+  const file = path.join(tmp(), 'nested', 'cube.json');
+  assert.deepEqual(bluetooth.loadPairing(file), { secret: null, paired: false });
+  const secret = 'ab'.repeat(16);
+  assert.deepEqual(bluetooth.savePairing(file, { secret, paired: true, extra: 1 }), { secret, paired: true });
+  assert.deepEqual(bluetooth.loadPairing(file), { secret, paired: true });
+  if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  fs.writeFileSync(file, JSON.stringify({ secret: 'short', paired: true }));
+  assert.deepEqual(bluetooth.loadPairing(file), { secret: null, paired: false });
+  fs.writeFileSync(file, '{not json');
+  assert.deepEqual(bluetooth.loadPairing(file), { secret: null, paired: false });
+});
+
+/**
+ * A cube in reach, as noble shows it: it answers like the firmware (nonce, auth, hello), records
+ * the lines it gets and the size of each write. `secret`: the one it was paired with, or null.
+ */
+function fakeCube({ id = 'cube-1', secret = 'ab'.repeat(16), nonce = '0f'.repeat(16) } = {}) {
+  const p = new EventEmitter();
+  Object.assign(p, { id, advertisement: { localName: 'TM-ONE', serviceUuids: [bluetooth.SERVICE] }, connected: false, lines: [], writes: [] });
+  const tx = new EventEmitter();
+  tx.uuid = bluetooth.TX;
+  tx.subscribeAsync = async () => { tx.subscribed = true; };
+  let buffer = '';
+  const notify = (text) => { for (const piece of bluetooth.pieces(text)) setImmediate(() => tx.emit('data', piece, true)); };
+  const rx = {
+    uuid: bluetooth.RX,
+    async writeAsync(data, withoutResponse) {
+      if (!p.connected) throw new Error('not connected');
+      p.writes.push({ size: data.length, withoutResponse });
+      buffer += data.toString();
+      let i;
+      while ((i = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, i);
+        buffer = buffer.slice(i + 1);
+        p.lines.push(line);
+        if (line === 'nonce') notify(secret ? `nonce ${nonce}\n` : 'unpaired\n');
+        else if (line.startsWith('auth ')) {
+          const ok = Boolean(secret) && line.slice(5) === bluetooth.proof(secret, nonce);
+          notify(ok ? 'auth ok\n' : 'auth failed\n');
+          if (!ok) setImmediate(() => p.disconnectAsync());
+        } else if (line === 'hello') notify('tm-one 1 0.4.0\n');
+      }
+    },
+  };
+  p.connectAsync = async () => { p.connected = true; };
+  p.disconnectAsync = async () => {
+    if (!p.connected) return;
+    p.connected = false;
+    setImmediate(() => p.emit('disconnect'));
+  };
+  p.discoverSomeServicesAndCharacteristicsAsync = async (services) => {
+    assert.deepEqual(services, [bluetooth.SERVICE]);
+    return { services: [], characteristics: [rx, tx] };
+  };
+  return p;
+}
+
+test('bluetooth: proves the secret, then carries the link\'s lines like a serial port', async () => {
+  const secret = 'ab'.repeat(16);
+  const cube = fakeCube({ secret });
+  const port = await bluetooth.connect(cube, secret, { timeout: 200 });
+  assert.deepEqual(cube.lines, ['nonce', `auth ${bluetooth.proof(secret, '0f'.repeat(16))}`]);
+
+  const states = [];
+  const l = new link.Link({ onStatus: (s) => states.push(s.state), keepalive: 1000 });
+  l.show({ bands: ['thinking', 'done', 'waiting', 'thinking'], global: 'waiting' });
+  await l.attach('bluetooth:cube-1', async () => port);
+  await wait(30);
+  assert.deepEqual(states, ['connecting', 'ready']);
+  assert.equal(l.status.version, '0.4.0');
+  assert.deepEqual(cube.lines.slice(2), ['hello', 'show thinking done waiting thinking', 'led waiting']);
+  assert.ok(cube.writes.every((w) => w.size <= bluetooth.PIECE && w.withoutResponse === false), 'small pieces, each acknowledged');
+
+  await l.close();
+  assert.deepEqual(cube.lines.slice(-3), ['show idle', 'led idle', 'bye'], 'goodbye written before letting go');
+  await wait(10);
+  assert.equal(cube.connected, false);
+  assert.equal(l.status.state, 'off');
+});
+
+test('bluetooth: a cube never paired, or paired with another computer, turns the app away', async () => {
+  await assert.rejects(bluetooth.connect(fakeCube({ secret: null }), 'ab'.repeat(16), { timeout: 200 }), { code: 'unpaired' });
+  const other = fakeCube({ secret: 'cd'.repeat(16) });
+  await assert.rejects(bluetooth.connect(other, 'ab'.repeat(16), { timeout: 200 }), { code: 'denied' });
+  await wait(10);
+  assert.equal(other.connected, false, 'let go');
+
+  const silent = fakeCube();
+  silent.discoverSomeServicesAndCharacteristicsAsync = async () => ({ services: [], characteristics: [] });
+  await assert.rejects(bluetooth.connect(silent, 'ab'.repeat(16)), { code: 'not-a-cube' });
+  assert.equal(silent.connected, false);
+});
+
+test('bluetooth: a port that loses its cube closes, and writes after that fail', async () => {
+  const secret = 'ab'.repeat(16);
+  const cube = fakeCube({ secret });
+  const port = await bluetooth.connect(cube, secret, { timeout: 200 });
+  const closed = new Promise((r) => port.once('close', r));
+  cube.disconnectAsync();
+  await closed;
+  const error = await new Promise((r) => port.write('show done\n', r));
+  assert.match(error.message, /closed/);
+});
+
+/** noble, with the cubes it finds while scanning. power(state) plays an adapter change. */
+function fakeNoble(cubes) {
+  const noble = new EventEmitter();
+  Object.assign(noble, { state: 'unknown', scans: 0, scanning: false });
+  noble.startScanningAsync = async (uuids) => {
+    assert.deepEqual(uuids, [bluetooth.SERVICE]);
+    noble.scans += 1;
+    noble.scanning = true;
+    for (const c of cubes) setImmediate(() => { if (noble.scanning) noble.emit('discover', c); });
+  };
+  noble.stopScanningAsync = async () => { noble.scanning = false; };
+  noble.power = (state) => { noble.state = state; noble.emit('stateChange', state); };
+  return noble;
+}
+
+test('bluetooth: looks for the paired cube, passes over one that isn\'t its own, and looks again once it leaves', async () => {
+  const secret = 'ab'.repeat(16);
+  const stranger = fakeCube({ id: 'neighbour', secret: 'cd'.repeat(16) });
+  const mine = fakeCube({ id: 'mine', secret });
+  const noble = fakeNoble([stranger, mine]);
+  let loads = 0;
+  const states = [];
+  const ports = [];
+  const radio = new bluetooth.Radio({
+    load: () => { loads += 1; return noble; },
+    onStatus: (s) => states.push(s.refused ? `${s.state} (${s.refused})` : s.state),
+    onPort: (port, peripheral) => ports.push([port, peripheral.id]),
+    retry: 5, timeout: 200,
+  });
+  assert.equal(loads, 0, 'Bluetooth untouched until a cube is paired');
+  radio.start(secret);
+  assert.equal(loads, 1);
+  await wait(10);
+  assert.equal(noble.scans, 0, 'waits for the adapter');
+  noble.power('poweredOn');
+  await wait(80);
+  assert.deepEqual(ports.map(([, id]) => id), ['mine']);
+  assert.equal(radio.status.state, 'connected');
+  assert.deepEqual(states.slice(0, 4), ['searching', 'connecting', 'searching (denied)', 'connecting']);
+  assert.equal(stranger.lines.filter((l) => l === 'nonce').length, 1, 'the neighbour\'s cube is asked once, then left alone');
+
+  mine.disconnectAsync();  // out of reach
+  await wait(80);
+  assert.deepEqual(ports.map(([, id]) => id), ['mine', 'mine'], 'found again');
+
+  radio.stop();
+  assert.equal(radio.status.state, 'connected', 'the connection stays with the link until it lets go');
+  ports[1][0].close();
+  await wait(10);
+  assert.equal(radio.status.state, 'off');
+  const scans = noble.scans;
+  await wait(30);
+  assert.equal(noble.scans, scans, 'no more searching once stopped');
+});
+
+test('bluetooth: says why the cube can\'t be reached', async () => {
+  const noble = fakeNoble([]);
+  const radio = new bluetooth.Radio({ load: () => noble });
+  radio.start('ab'.repeat(16));
+  noble.power('unauthorized');
+  assert.deepEqual(radio.status, { state: 'unauthorized' });
+  noble.power('poweredOff');
+  assert.deepEqual(radio.status, { state: 'powered-off' });
+  noble.power('poweredOn');
+  await wait(10);
+  assert.deepEqual(radio.status, { state: 'searching' });
+  radio.stop();
+  assert.deepEqual(radio.status, { state: 'off' });
+
+  const missing = new bluetooth.Radio({ load: () => { throw new Error('Cannot find module \'@stoprocent/noble\''); } });
+  missing.start('ab'.repeat(16));
+  assert.equal(missing.status.state, 'unavailable');
+  assert.equal(missing.prepare(), false, 'not tried again');
 });
 
 // ------------------------------------------------------------------ setup
