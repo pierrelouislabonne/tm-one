@@ -65,10 +65,14 @@ class Link {
    * onStatus({ state: 'off' | 'connecting' | 'ready' | 'no-firmware' | 'incompatible' | 'error', version?, protocol?, update?, message? })
    * incompatible: the firmware speaks another protocol; update says which side is behind, 'app' or 'firmware'.
    * open(path) → a port: write(text, cb), close(), and 'data', 'error', 'close' events.
+   * log(line): what is worth knowing when the cube shows its white dot unasked. A keepalive that
+   * comes late (the cube gives up after 30 s), and what the cube says out of turn, such as the
+   * ROM's boot lines after it restarted on its own.
    */
-  constructor({ open = openPort, onStatus = () => {}, keepalive = 5000, helloTimeout = 2500, pairTimeout = 2000 } = {}) {
+  constructor({ open = openPort, onStatus = () => {}, log = () => {}, keepalive = 5000, helloTimeout = 2500, pairTimeout = 2000 } = {}) {
     this.open = open;
     this.onStatus = onStatus;
+    this.log = log;
     this.keepalive = keepalive;
     this.helloTimeout = helloTimeout;
     this.pairTimeout = pairTimeout;
@@ -126,6 +130,7 @@ class Link {
   receive(line) {
     if (String(line).trim() === 'paired' && this.pairing) { this.pairing(true); return; }
     const hello = parseHello(line);
+    if (!hello && this.ready && String(line).trim()) this.log(`cube said: ${String(line).trim().slice(0, 120)}`);
     if (!hello || this.ready || !this.port) return;
     if (hello.protocol !== PROTOCOL) {
       // Its lines would mean something else: let go of the board, so it can be flashed.
@@ -139,7 +144,13 @@ class Link {
     }
     this.set({ state: 'ready', version: hello.version, protocol: hello.protocol });
     this.write(this.line());
-    this.timers.push(setInterval(() => this.write(this.line()), this.keepalive));
+    let sent = Date.now();
+    this.timers.push(setInterval(() => {
+      const now = Date.now();
+      if (now - sent > 3 * this.keepalive) this.log(`cube keepalive late: ${Math.round((now - sent) / 1000)} s since the last one`);
+      sent = now;
+      this.write(this.line());
+    }, this.keepalive));
   }
 
   show(display) {

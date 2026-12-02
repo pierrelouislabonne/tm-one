@@ -79,6 +79,7 @@ function refreshSetup() {
 }
 
 const link = new Link({
+  log: (line) => log(line),
   onStatus(s) {
     log(`cube link${status.via ? ` (${status.via})` : ''}: ${s.state}${s.version ? `, firmware ${s.version}` : ''}${s.message ? `: ${s.message}` : ''}`);
     status.link = s;

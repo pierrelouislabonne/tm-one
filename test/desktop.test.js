@@ -389,6 +389,22 @@ test('link: says hello, then sends the display, its changes and the sounds', asy
   assert.equal(l.status.state, 'off');
 });
 
+test('link: logs a late keepalive and what the cube says out of turn', async () => {
+  const port = fakePort();
+  const lines = [];
+  const l = new link.Link({ open: async () => port, log: (line) => lines.push(line), keepalive: 20 });
+  await l.attach('/dev/tty.usbmodem2101');
+  await wait(10);
+  port.emit('data', Buffer.from('ESP-ROM:esp32s3-20210327\r\nrst:0xc (RTC_SW_CPU_RST)\r\n\r\ntm-one 1 0.1.0\r\n'));
+  assert.deepEqual(lines, ['cube said: ESP-ROM:esp32s3-20210327', 'cube said: rst:0xc (RTC_SW_CPU_RST)'], 'not blank lines, nor a second hello');
+
+  const block = Date.now() + 80;  // the app's event loop held up, as App Nap or a busy main thread would
+  while (Date.now() < block) { /* busy */ }
+  await wait(30);
+  assert.match(lines.at(-1), /^cube keepalive late: \d+ s since the last one$/);
+  await l.close();
+});
+
 test('link: a board without the firmware is released for other tools', async () => {
   const port = fakePort({ firmware: false });
   const l = new link.Link({ open: async () => port, helloTimeout: 40 });
