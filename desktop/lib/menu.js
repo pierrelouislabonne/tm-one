@@ -12,7 +12,7 @@
  *     Waiting · Claude Code
  *   ───────
  *   Open TM-ONE
- *   Settings…                     the window, on its App section: the settings live there
+ *   Settings…                     the window, on its General section: the settings live there
  *   ───────
  *   Quit TM-ONE
  *

@@ -61,7 +61,7 @@ Hooks installed this way run the relay with your `node`. A packaged app on the s
 
 ## Uninstalling
 
-From the app: the window's **App** section › **Uninstall…**. Or in a terminal:
+From the app: the window's **General** section › **Uninstall TM-ONE…**. Or in a terminal:
 
 ```bash
 node ~/.tm-one/app/hooks/installer.js uninstall    # or: npx github:<your-account>/tm-one uninstall
@@ -124,24 +124,23 @@ curl "http://localhost:4747/state?s=end&agent=cursor&session=42"   # removes the
 
 A tool with command-type hooks (like Codex) can also call `node hooks/relay.js --agent <name>`, passing the event JSON on standard input.
 
-The **"Test without an agent"** panel in the desktop app does the same in one click.
+The window's **Agents** section shows this request, ready to copy. To see a light without any agent, **Cube** › **Try a light** shows it for 4 s, on screen, on the cube and in the menu bar.
 
 ## Desktop app
 
 A menu bar app that runs the local hub and opens its window when the cube is plugged in. It is the only place where the cube is shown on the computer.
 
-- **First run**: the window opens on a four-step setup. **Cube**: plug it in; once the firmware answers, the app lights it solid green and asks whether it is lit (if not, it points at the board's LED and the wiring). **Agents**: connect Claude Code and Codex. **Try it**: open a new session and watch the lights get ticked off as a real agent works and finishes; **Show** lights each color on demand. **Settings**: sound, display mode, launch at login. Each step can be skipped. After a setup done without a cube, the cube step opens again on its own the first time a cube answers. The window's **App** section › **Run setup again** runs it again. Progress is kept in `setup.json`, in the app's data folder.
+- **First run**: the window opens on a four-step setup. **Cube**: plug it in; once the firmware answers, the app lights it solid green and asks whether it is lit (if not, it points at the board's LED and the wiring). **Agents**: connect Claude Code and Codex. **Try it**: open a new session and watch the lights get ticked off as a real agent works and finishes; **Show** lights each color on demand. **Settings**: sound, display mode, launch at login. Each step can be skipped. After a setup done without a cube, the cube step opens again on its own the first time a cube answers. The window's **General** section › **Run Setup Again** runs it again. Progress is kept in `setup.json`, in the app's data folder.
 - **Local hub**: the app runs it on `localhost:4747`, and every hook talks to it. If another program holds the port (`npm start` from a clone, for instance), the app says so and tries again every 5 s. Its settings (display mode, ignored projects) are kept in `~/.tm-one/settings.local.json`.
 - **Log**: one line per event worth knowing when the cube doesn't light up: the hub, the board and its USB link, the agents' state changes, Connect. macOS: `~/Library/Logs/TM-ONE/tm-one.log` (Console.app shows it too), started afresh past 1 MB, the previous one kept as `tm-one.old.log`.
-- **Updates**: the packaged app checks the repository's latest GitHub release at launch, then every 6 h. A newer one shows a notification, a menu bar item and a button in the window, which download its `.dmg`: quit TM-ONE, drag the new one to Applications, open it. The window's **App** section › **Check for updates** checks at once. Settings and connections are kept. See [Releasing](#releasing).
-- **Menu bar**: the icon takes the color of the cube's state. Its menu shows the cube and the sessions it follows (most urgent first), opens the window, and **Settings…** opens it on its **App** section: launch at login, updates, setup, uninstall. Closing the window keeps the app running there.
-- **Uninstall**: the window's **App** section › **Uninstall…** removes TM-ONE from the computer ([Uninstalling](#uninstalling)), turns the cube off and quits. A packaged app then goes to the Trash.
+- **Updates**: the packaged app checks the repository's latest GitHub release at launch, then every 6 h. A newer one shows a notification, a menu bar item and a card at the bottom of the window's sidebar, which download its `.dmg`: quit TM-ONE, drag the new one to Applications, open it. The window's **General** section › **Check for Updates** checks at once. Settings and connections are kept. See [Releasing](#releasing).
+- **Menu bar**: the icon takes the color of the cube's state. Its menu shows the cube and the sessions it follows (most urgent first), opens the window, and **Settings…** opens it on its **General** section: launch at login, updates, setup, uninstall. Closing the window keeps the app running there.
+- **Uninstall**: the window's **General** section › **Uninstall TM-ONE…** removes TM-ONE from the computer ([Uninstalling](#uninstalling)), turns the cube off and quits. A packaged app then goes to the Trash.
 - **Cube detection**: polls the serial ports every 2 s for an Espressif board (USB vendor id `0x303A`, which the XIAO ESP32-S3 uses). When one is plugged in, the window opens and a notification appears. Any ESP32 board matches for now. Once the firmware names itself "TM-ONE" in its USB descriptors, that board wins over the others.
 - **Sending to the real cube**: once the board answers `hello` (TM-ONE firmware, see [firmware/README.md](firmware/README.md)), the app sends it the display over USB serial at every change. A board without the firmware, or whose firmware speaks another protocol, is left alone: the app says whether to update itself or to flash the cube again. See "USB serial" in `PROTOCOL.md`.
-- **Agents on this computer**: Claude Code and Codex, whether they are installed, whether they are connected, and how many of their processes are running. **Connect** runs the same installer as `npx … install`, for that tool only.
-- **The cube on screen**: the window shows the cube live (same colors and rhythm as the real one), with the display mode, the finish, the sessions to track or ignore, and test buttons. **Sound** plays the chime on the computer, even while the window is hidden (off by default).
+- **The window**: a sidebar with four sections, light or dark like the system. **Cube**: the cube live (same colors and rhythm as the real one), which session it shows and why, **Try a light**, the display mode, **Sound**, and the USB link (with what to do when it fails). **Sessions**: the sessions the cube follows, most urgent first, and the ones it doesn't, each named after its folder (`tm-one/`). **Agents**: Claude Code and Codex, whether they are installed, whether they are connected, and how many of their processes are running; **Connect** runs the same installer as `npx … install`, for that tool only. **General**: launch at login, updates, setup, uninstall. **Sound** plays the chime on the computer, even while the window is hidden (off by default).
 
-**Launch at login** only works in the packaged app, where a first run turns it on (it can be unticked in the setup's Settings, or in the window's **App** section): the cube only lights up while the app runs. On its first run from Downloads or the disk image, the app offers to move itself to Applications. The app can't see AI chats that run in a browser.
+**Launch at login** only works in the packaged app, where a first run turns it on (it can be switched off in the setup's Settings, or in the window's **General** section): the cube only lights up while the app runs. On its first run from Downloads or the disk image, the app offers to move itself to Applications. The app can't see AI chats that run in a browser.
 
 Electron, `serialport` and `electron-builder` are only installed in `desktop/`. The rest of the repository has no dependencies.
 
@@ -187,7 +186,7 @@ Each session is tracked separately (key `agent:session`). Subagents are attached
 
 - **Priority mode** (default): a single color, that of the most urgent state. The order is Waiting › Thinking › Done › Idle: as long as an agent is working or needs you, a finished one doesn't hide it.
 - **Bands mode**: one vertical band per active agent, up to 4, left to right in order of arrival. Beyond 4, the most urgent ones are kept.
-- **Choosing which agents are tracked**: in the desktop app, check or uncheck a session, or click "Always ignore this project". Ignored projects are saved in the settings.
+- **Choosing which agents are tracked**: in the window's **Sessions** section, switch a session off, or pick **Always Ignore** in its menu (its ⋯ button, or a right click) to leave out its whole project. Ignored projects are saved in the settings.
 - **Timeouts**: "Thinking" with no news for 20 min goes idle. "Done" turns off after 10 min. Unhandled "Waiting" turns off after 30 min. A session silent for 1 h is removed.
 
 ## Layout

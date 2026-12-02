@@ -7,221 +7,284 @@
 <title>TM-ONE</title>
 <link rel="stylesheet" href="style.css">
 </head>
-<body data-finish="signal">
-<header>
-  <h1>TM-ONE</h1>
-  <div class="cube-status">
-    <button type="button" class="link" id="update" hidden></button>
-    <button type="button" class="link" id="retryLink" hidden>Try again</button>
-    <div class="pill mono" aria-live="polite"><span class="dot" id="cubeDot"></span><span id="cubeText">LOOKING FOR THE CUBE…</span></div>
-  </div>
-</header>
+<body>
 
-<div id="home">
-  <section class="agents" aria-labelledby="agentsTitle">
-    <h2 id="agentsTitle">AGENTS ON THIS COMPUTER</h2>
-    <div class="tools" id="tools" aria-live="polite"></div>
-    <div class="message" id="message" role="status" hidden>
-      <pre></pre>
-      <button type="button" class="link" data-dismiss>Dismiss</button>
+<div class="app" id="home">
+  <nav class="sidebar" aria-label="TM-ONE">
+    <div class="sidebar-top drag"></div>
+
+    <div class="device">
+      <div class="mini" aria-hidden="true">
+        <div class="mini-window"><div class="bands" id="miniBands"><div class="band s-idle"></div></div><div class="mini-slats"></div></div>
+      </div>
+      <span class="device-text">
+        <span class="device-name">TM-ONE</span>
+        <span class="device-status"><span class="dot" id="deviceDot"></span><span id="deviceText">Looking for the cube…</span></span>
+      </span>
     </div>
-  </section>
 
-  <main class="cube-view" id="cubeView">
-    <section class="scene" aria-label="Cube">
+    <div class="nav" id="nav">
+      <button type="button" class="nav-item" data-pane-link="cube" aria-current="page">
+        <svg class="nav-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.75 13.75 5v6L8 14.25 2.25 11V5Z M2.25 5 8 8.25 13.75 5 M8 8.25v6"/></svg>
+        <span class="nav-label">Cube</span>
+      </button>
+      <button type="button" class="nav-item" data-pane-link="sessions">
+        <svg class="nav-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 4h7 M6.5 8h7 M6.5 12h7 M3 4h0 M3 8h0 M3 12h0"/></svg>
+        <span class="nav-label">Sessions</span>
+        <span class="nav-badge" id="sessionsBadge"></span>
+      </button>
+      <button type="button" class="nav-item" data-pane-link="agents" id="agentsLink">
+        <svg class="nav-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 2.75h9a1.75 1.75 0 0 1 1.75 1.75v7a1.75 1.75 0 0 1-1.75 1.75h-9a1.75 1.75 0 0 1-1.75-1.75v-7A1.75 1.75 0 0 1 3.5 2.75Z M5 6.25 6.75 8 5 9.75 M8.75 10h2.5"/></svg>
+        <span class="nav-label">Agents</span>
+        <span class="nav-dot" id="agentsDot" hidden></span>
+      </button>
+      <button type="button" class="nav-item" data-pane-link="general">
+        <svg class="nav-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5h12 M2 11h12 M6 3.25v3.5 M10.5 9.25v3.5"/></svg>
+        <span class="nav-label">General</span>
+      </button>
+    </div>
+
+    <div class="update-card" id="updateCard" role="status" hidden>
+      <span class="update-title">Update available</span>
+      <span class="hint" id="updateText"></span>
+      <button type="button" class="button primary small" id="updateDownload">Download</button>
+    </div>
+  </nav>
+
+  <main class="content">
+
+    <!-- Cube: what it shows, and how it shows it -->
+    <section class="pane" data-pane="cube" aria-labelledby="title-cube">
+      <header class="pane-header drag"><h1 id="title-cube" tabindex="-1">Cube</h1></header>
+      <div class="pane-body">
+        <section class="hero" id="hero" aria-label="What the cube shows">
+          <div class="stage">
+            <div class="halo" id="halo" aria-hidden="true"></div>
+            <div class="cube" role="img" id="cube" aria-label="Cube: off">
+              <div class="window">
+                <div class="bands" id="bands"><div class="band s-idle"></div></div>
+                <div class="slats"></div>
+                <div class="shade"></div>
+              </div>
+            </div>
+          </div>
+          <div class="readout">
+            <div class="readout-live" aria-live="polite">
+              <h2 class="readout-state" id="stateText">Starting…</h2>
+              <p class="readout-detail" id="stateDetail"></p>
+            </div>
+            <p class="readout-sub" id="stateSub"></p>
+            <button type="button" class="link" id="heroLink" hidden></button>
+            <div class="try">
+              <span class="hint">Try a light</span>
+              <button type="button" class="button small" data-show="thinking"><span class="dot d-thinking"></span>Thinking</button>
+              <button type="button" class="button small" data-show="waiting"><span class="dot d-waiting"></span>Waiting</button>
+              <button type="button" class="button small" data-show="done"><span class="dot d-done"></span>Done</button>
+              <div class="light-progress" aria-hidden="true"><span></span></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="group-section" aria-labelledby="h-display">
+          <h3 id="h-display">Display</h3>
+          <div class="group">
+            <div class="row">
+              <span class="text"><span class="label">Several agents at once</span><span class="hint">Priority shows the most urgent. Bands give each agent its own band, up to 4.</span></span>
+              <span class="segment" role="group" aria-label="Several agents at once">
+                <button type="button" data-mode="priority" aria-pressed="true">Priority</button>
+                <button type="button" data-mode="bands" aria-pressed="false">Bands</button>
+              </span>
+            </div>
+            <div class="row">
+              <span class="text"><span class="label">Sound on this computer</span><span class="hint">A chime when an agent needs you, even with the window closed.</span></span>
+              <button type="button" class="switch" role="switch" aria-checked="false" aria-label="Sound on this computer" data-sound><span class="knob"></span></button>
+            </div>
+          </div>
+        </section>
+
+        <section class="group-section" aria-labelledby="h-connection">
+          <h3 id="h-connection">Connection</h3>
+          <div class="group" id="connection" aria-live="polite"></div>
+        </section>
+      </div>
+    </section>
+
+    <!-- Sessions: the ones the cube follows, and the others -->
+    <section class="pane" data-pane="sessions" aria-labelledby="title-sessions" hidden>
+      <header class="pane-header drag"><h1 id="title-sessions" tabindex="-1">Sessions</h1><span class="hint">Most urgent first</span></header>
+      <div class="pane-body" id="sessionsBody"></div>
+    </section>
+
+    <!-- Agents: Claude Code and Codex, and any other tool -->
+    <section class="pane" data-pane="agents" aria-labelledby="title-agents" hidden>
+      <header class="pane-header drag"><h1 id="title-agents" tabindex="-1">Agents</h1></header>
+      <div class="pane-body">
+        <section class="group-section" aria-labelledby="h-here">
+          <h3 id="h-here" data-here>On this computer</h3>
+          <div class="group" id="tools" aria-live="polite"></div>
+          <div class="message" id="message" role="status" hidden>
+            <pre></pre>
+            <button type="button" class="link" data-dismiss>Dismiss</button>
+          </div>
+          <p class="footnote" id="toolsNote" hidden>Neither Claude Code nor Codex is on this computer. Any other tool can drive the cube with one request, below.</p>
+          <p class="footnote">Connect adds TM-ONE's hooks to ~/.claude/settings.json and ~/.codex/hooks.json, after a backup. Your own hooks stay.</p>
+        </section>
+
+        <section class="group-section" aria-labelledby="h-other">
+          <h3 id="h-other">Other tools</h3>
+          <div class="group padded">
+            <span class="label">Cursor, a script or anything else can light the cube with one request.</span>
+            <div class="code">
+              <code id="curl">curl "http://localhost:4747/state?s=waiting&amp;agent=cursor&amp;session=42"</code>
+              <button type="button" class="button small" id="copyCurl">Copy</button>
+            </div>
+            <span class="hint">s takes thinking, waiting, done or idle, and end removes the session.</span>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <!-- General: the app itself -->
+    <section class="pane" data-pane="general" aria-labelledby="title-general" hidden>
+      <header class="pane-header drag"><h1 id="title-general" tabindex="-1">General</h1></header>
+      <div class="pane-body">
+        <section class="group-section" aria-labelledby="h-app">
+          <h3 id="h-app">TM-ONE</h3>
+          <div class="group">
+            <div class="row">
+              <span class="text"><span class="label">Launch at login</span><span class="hint" data-login-hint>The cube only lights up while TM-ONE runs.</span></span>
+              <button type="button" class="switch" role="switch" aria-checked="false" aria-label="Launch at login" data-login><span class="knob"></span></button>
+            </div>
+            <div class="row">
+              <span class="text"><span class="label">Updates</span><span class="hint" id="updateHint" aria-live="polite"></span></span>
+              <button type="button" class="button" id="checkUpdates">Check for Updates</button>
+            </div>
+            <div class="row">
+              <span class="text"><span class="label">Setup</span><span class="hint">Plug in the cube, connect the agents, try the lights.</span></span>
+              <button type="button" class="button" id="runSetup">Run Setup Again</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="group-section" aria-label="Uninstall">
+          <div class="group">
+            <div class="row">
+              <span class="text"><span class="label">Uninstall</span><span class="hint">Removes TM-ONE's hooks from Claude Code and Codex, and its settings. Firmware backups stay.</span></span>
+              <button type="button" class="button danger" id="uninstall">Uninstall TM-ONE…</button>
+            </div>
+          </div>
+        </section>
+
+        <p class="footnote status-line"><span class="dot" id="hubDot"></span><span id="hubText">Starting…</span></p>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- First run: plug the cube in, connect the agents, try it, settings. -->
+<div class="setup" id="setup" hidden>
+  <header class="setup-top drag">
+    <span></span>
+    <ol class="progress" id="setupProgress" aria-label="Setup steps">
+      <li data-step="plug"><span class="step-mark" aria-hidden="true"></span>Cube</li>
+      <li data-step="agents"><span class="step-mark" aria-hidden="true"></span>Agents</li>
+      <li data-step="try"><span class="step-mark" aria-hidden="true"></span>Try it</li>
+      <li data-step="finish"><span class="step-mark" aria-hidden="true"></span>Settings</li>
+    </ol>
+    <span class="setup-skip"><button type="button" class="link quiet" data-act="skip" id="setupSkip">Skip Setup</button></span>
+  </header>
+
+  <div class="setup-body">
+    <section class="setup-cube" aria-label="Cube">
       <div class="stage">
-        <div class="halo" id="halo" aria-hidden="true"></div>
-        <div class="cube" role="img" id="cube" aria-label="Cube: idle">
+        <div class="halo" id="setupHalo" aria-hidden="true"></div>
+        <div class="cube" role="img" id="setupCube" aria-label="Cube: off">
           <div class="window">
-            <div class="bands" id="bands"><div class="band s-idle"></div></div>
+            <div class="bands" id="setupBands"><div class="band s-idle"></div></div>
             <div class="slats"></div>
             <div class="shade"></div>
           </div>
         </div>
       </div>
-      <div class="readout" aria-live="polite">
-        <div class="readout-state" id="stateText">Idle</div>
-        <div class="readout-detail" id="stateDetail">No active agent.</div>
+      <div class="setup-readout" aria-live="polite">
+        <span class="setup-state" id="setupState">Off</span>
+        <span class="sub" id="setupDetail">No active agent.</span>
+        <div class="light-progress" aria-hidden="true"><span></span></div>
       </div>
     </section>
 
-    <section class="panel">
-      <div>
-        <h2>DISPLAY</h2>
-        <div class="settings">
-          <div class="segment" role="group" aria-label="Display mode">
-            <button type="button" data-mode="priority" aria-pressed="true">Priority</button>
-            <button type="button" data-mode="bands" aria-pressed="false">Bands</button>
+    <section class="steps">
+      <div class="step" data-step="plug">
+        <h1 class="step-title" id="plugTitle" tabindex="-1">Plug in your cube</h1>
+        <div class="stack" id="plugBody"></div>
+      </div>
+
+      <div class="step" data-step="agents" hidden>
+        <h1 class="step-title" tabindex="-1">Connect your agents</h1>
+        <p class="lead">TM-ONE follows Claude Code and Codex through their hooks. Connect the ones you use: there is nothing else to install.</p>
+        <div class="group" id="setupTools" aria-live="polite"></div>
+        <div class="message" id="setupMessage" role="status" hidden>
+          <pre></pre>
+          <button type="button" class="link" data-dismiss>Dismiss</button>
+        </div>
+        <p class="note" id="agentsNote" hidden>Neither Claude Code nor Codex is on this computer. Any other tool can drive the cube with one request: see Agents › Other tools, once the setup is done.</p>
+      </div>
+
+      <div class="step" data-step="try" hidden>
+        <h1 class="step-title" tabindex="-1">Try it</h1>
+        <p class="lead">Open a <strong>new</strong> Claude Code or Codex session and ask it something. A session opened before you connected it isn't followed.</p>
+        <ul class="group checklist" id="tryList">
+          <li data-state="thinking">
+            <span class="check" role="img" aria-label="Not seen yet"></span>
+            <span class="dot d-thinking" aria-hidden="true"></span>
+            <span class="text"><span class="label strong">Breathing blue</span><span class="hint">An agent is working.</span></span>
+            <button type="button" class="button small" data-act="show" data-state="thinking" aria-label="Show breathing blue">Show</button>
+          </li>
+          <li data-state="waiting">
+            <span class="check" role="img" aria-label="Not seen yet"></span>
+            <span class="dot d-waiting" aria-hidden="true"></span>
+            <span class="text"><span class="label strong">Blinking amber</span><span class="hint">An agent needs you: a permission or a question.</span></span>
+            <button type="button" class="button small" data-act="show" data-state="waiting" aria-label="Show blinking amber">Show</button>
+          </li>
+          <li data-state="done">
+            <span class="check" role="img" aria-label="Not seen yet"></span>
+            <span class="dot d-done" aria-hidden="true"></span>
+            <span class="text"><span class="label strong">Solid green</span><span class="hint">An agent has finished: your turn.</span></span>
+            <button type="button" class="button small" data-act="show" data-state="done" aria-label="Show solid green">Show</button>
+          </li>
+        </ul>
+        <p class="note" id="tryResult" role="status"></p>
+      </div>
+
+      <div class="step" data-step="finish" hidden>
+        <h1 class="step-title" tabindex="-1">You're set</h1>
+        <p class="lead">TM-ONE lives in the menu bar, where its icon takes the cube's colour. Closing this window keeps it running.</p>
+        <div class="group">
+          <div class="row">
+            <span class="text"><span class="label">Sound on this computer</span><span class="hint">A chime when an agent needs you, even with the window closed.</span></span>
+            <button type="button" class="switch" role="switch" aria-checked="false" aria-label="Sound on this computer" data-sound><span class="knob"></span></button>
           </div>
-          <button type="button" class="button secondary" data-sound aria-pressed="false">Sound off</button>
-          <label class="field">Finish
-            <select id="finish">
-              <option value="signal">Signal</option>
-              <option value="chalk">Chalk</option>
-              <option value="graphite">Graphite</option>
-            </select>
-          </label>
+          <div class="row">
+            <span class="text"><span class="label">Several agents at once</span><span class="hint">Priority: one colour, the most urgent. Bands: one band per agent, up to 4.</span></span>
+            <span class="segment" role="group" aria-label="Several agents at once">
+              <button type="button" data-mode="priority" aria-pressed="true">Priority</button>
+              <button type="button" data-mode="bands" aria-pressed="false">Bands</button>
+            </span>
+          </div>
+          <div class="row">
+            <span class="text"><span class="label">Launch at login</span><span class="hint" data-login-hint>The cube only lights up while TM-ONE runs.</span></span>
+            <button type="button" class="switch" role="switch" aria-checked="false" aria-label="Launch at login" data-login><span class="knob"></span></button>
+          </div>
         </div>
       </div>
-
-      <div>
-        <h2>SESSIONS</h2>
-        <div class="table">
-          <table>
-            <thead><tr><th scope="col">Track</th><th scope="col">Project</th><th scope="col">Agent</th><th scope="col">State</th><th scope="col">Since</th><th scope="col"><span class="sr">Rule</span></th></tr></thead>
-            <tbody id="sessions"></tbody>
-          </table>
-        </div>
-      </div>
-
-      <details>
-        <summary>Test without an agent</summary>
-        <div class="test">
-          <label class="field">Session
-            <select id="testSession">
-              <option value="A">Test A</option>
-              <option value="B">Test B</option>
-              <option value="C">Test C</option>
-            </select>
-          </label>
-          <button type="button" class="button secondary" data-test="thinking">Thinking</button>
-          <button type="button" class="button secondary" data-test="waiting">Waiting</button>
-          <button type="button" class="button secondary" data-test="done">Done</button>
-          <button type="button" class="button secondary" data-test="idle">Idle</button>
-          <button type="button" class="button secondary" data-test="end">Close</button>
-        </div>
-        <p class="note">From a terminal: <code>curl "http://localhost:4747/state?s=waiting&amp;agent=codex&amp;session=1"</code></p>
-      </details>
     </section>
-  </main>
+  </div>
 
-  <section class="app" aria-labelledby="appTitle">
-    <h2 id="appTitle" tabindex="-1">APP</h2>
-    <div class="options">
-      <label class="option">
-        <span><span class="name">Launch at login</span><span class="hint" data-login-hint>The cube works from the moment you sign in.</span></span>
-        <input type="checkbox" data-login>
-      </label>
-      <div class="option">
-        <div><div class="name">Updates</div><div class="hint" id="updateHint" aria-live="polite"></div></div>
-        <button type="button" class="button secondary" id="checkUpdates">Check for updates</button>
-      </div>
-      <div class="option">
-        <div><div class="name">Setup</div><div class="hint">Plug in the cube, connect the agents, try the lights.</div></div>
-        <button type="button" class="button secondary" id="runSetup">Run setup again</button>
-      </div>
-      <div class="option">
-        <div><div class="name">Uninstall</div><div class="hint">Removes TM-ONE from Claude Code and Codex, and its settings. Backups of the board's firmware are kept.</div></div>
-        <button type="button" class="button secondary danger" id="uninstall">Uninstall…</button>
-      </div>
-    </div>
-  </section>
+  <footer class="setup-footer" id="setupFooter">
+    <button type="button" class="button large" id="setupBack">Back</button>
+    <button type="button" class="button primary large" id="setupNext">Next</button>
+  </footer>
 </div>
-
-<!-- First run: plug the cube in, connect the agents, try it, settings. -->
-<main class="setup" id="setup" hidden>
-  <section class="scene" aria-label="Cube">
-    <div class="stage">
-      <div class="halo" id="setupHalo" aria-hidden="true"></div>
-      <div class="cube" role="img" id="setupCube" aria-label="Cube: idle">
-        <div class="window">
-          <div class="bands" id="setupBands"><div class="band s-idle"></div></div>
-          <div class="slats"></div>
-          <div class="shade"></div>
-        </div>
-      </div>
-    </div>
-    <div class="readout" aria-live="polite">
-      <div class="readout-state" id="setupState">Off</div>
-      <div class="readout-detail" id="setupDetail">No active agent.</div>
-    </div>
-  </section>
-
-  <section class="steps">
-    <div class="steps-top">
-      <ol class="progress" id="setupProgress" aria-label="Setup steps">
-        <li data-step="plug">Cube</li>
-        <li data-step="agents">Agents</li>
-        <li data-step="try">Try it</li>
-        <li data-step="finish">Settings</li>
-      </ol>
-      <button type="button" class="link" data-act="skip" id="setupSkip">Skip setup</button>
-    </div>
-
-    <div class="step" data-step="plug">
-      <h2 class="step-title" id="plugTitle" tabindex="-1">Plug in your cube</h2>
-      <div class="stack" id="plugBody"></div>
-    </div>
-
-    <div class="step" data-step="agents" hidden>
-      <h2 class="step-title" tabindex="-1">Connect your agents</h2>
-      <p class="lead">TM-ONE follows Claude Code and Codex through their hooks. Connect the ones you use: there is nothing else to install.</p>
-      <div class="tools" id="setupTools" aria-live="polite"></div>
-      <div class="message" id="setupMessage" role="status" hidden>
-        <pre></pre>
-        <button type="button" class="link" data-dismiss>Dismiss</button>
-      </div>
-      <p class="note" id="agentsNote" hidden>Neither Claude Code nor Codex is on this computer. Any other tool can drive the cube with a simple request: see "Other tools" in the README.</p>
-      <div class="actions">
-        <button type="button" class="button" id="agentsNext" data-go="try">Next</button>
-        <button type="button" class="link" data-go="plug">Back</button>
-      </div>
-    </div>
-
-    <div class="step" data-step="try" hidden>
-      <h2 class="step-title" tabindex="-1">Try it</h2>
-      <p class="lead">Open a <strong>new</strong> Claude Code or Codex session and ask it something. A session opened before you connected it isn't followed.</p>
-      <ul class="checklist" id="tryList">
-        <li data-state="thinking">
-          <span class="check" role="img" aria-label="Not seen yet"></span>
-          <span><strong>Breathing blue</strong> · an agent is working</span>
-          <button type="button" class="link" data-act="show" data-state="thinking" aria-label="Show breathing blue">Show</button>
-        </li>
-        <li data-state="waiting">
-          <span class="check" role="img" aria-label="Not seen yet"></span>
-          <span><strong>Blinking amber</strong> · an agent needs you (permission, question)</span>
-          <button type="button" class="link" data-act="show" data-state="waiting" aria-label="Show blinking amber">Show</button>
-        </li>
-        <li data-state="done">
-          <span class="check" role="img" aria-label="Not seen yet"></span>
-          <span><strong>Solid green</strong> · an agent has finished, your turn</span>
-          <button type="button" class="link" data-act="show" data-state="done" aria-label="Show solid green">Show</button>
-        </li>
-      </ul>
-      <p class="note" id="tryResult" role="status"></p>
-      <div class="actions">
-        <button type="button" class="button" id="tryNext" data-go="finish">Next</button>
-        <button type="button" class="link" data-go="agents">Back</button>
-      </div>
-    </div>
-
-    <div class="step" data-step="finish" hidden>
-      <h2 class="step-title" tabindex="-1">You're set</h2>
-      <p class="lead">TM-ONE lives in the menu bar, where its icon takes the cube's colour. Closing this window keeps it running.</p>
-      <div class="options">
-        <div class="option">
-          <div><div class="name">Sound on this computer</div><div class="hint">The chime when an agent needs you, even with the window closed.</div></div>
-          <button type="button" class="button secondary" data-sound aria-pressed="false">Sound off</button>
-        </div>
-        <div class="option">
-          <div><div class="name">Several agents at once</div><div class="hint">Priority: one colour, the most urgent. Bands: one band per agent, up to 4.</div></div>
-          <div class="segment" role="group" aria-label="Display mode">
-            <button type="button" data-mode="priority" aria-pressed="true">Priority</button>
-            <button type="button" data-mode="bands" aria-pressed="false">Bands</button>
-          </div>
-        </div>
-        <label class="option">
-          <span><span class="name">Launch at login</span><span class="hint" data-login-hint>The cube works from the moment you sign in.</span></span>
-          <input type="checkbox" data-login>
-        </label>
-      </div>
-      <div class="actions">
-        <button type="button" class="button" data-act="done">Done</button>
-        <button type="button" class="link" data-go="try">Back</button>
-      </div>
-    </div>
-  </section>
-</main>
 
 <script src="app.js"></script>
 </body>

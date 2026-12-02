@@ -3,6 +3,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('tmOne', {
+  platform: process.platform,  // 'darwin': no title bar, the traffic lights sit in the sidebar
   status: () => ipcRenderer.invoke('status'),
   connect: (id) => ipcRenderer.invoke('connect', id),
   disconnect: (id) => ipcRenderer.invoke('disconnect', id),
@@ -13,8 +14,7 @@ contextBridge.exposeInMainWorld('tmOne', {
   // The cube's settings, kept by the local hub. Each returns the new display, or null.
   setMode: (mode) => ipcRenderer.invoke('mode', mode),
   track: (key, track) => ipcRenderer.invoke('track', key, track),
-  rule: (cwd, ignore) => ipcRenderer.invoke('rule', cwd, ignore),
-  test: (state, session) => ipcRenderer.invoke('test', state, session),
+  sessionMenu: (key) => ipcRenderer.invoke('session-menu', key),  // a native menu: ignore its project, or follow it again
   // The first-run setup: its progress ({ done, cube }), the light it puts on the cube, open at login.
   saveSetup: (patch) => ipcRenderer.invoke('setup', patch),
   preview: (state, sound) => ipcRenderer.invoke('preview', state, sound),

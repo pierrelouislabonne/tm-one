@@ -12,7 +12,7 @@
  *
  *   cd desktop && npm install && npm start
  */
-const { app, BrowserWindow, Tray, Menu, Notification, nativeImage, ipcMain, shell, dialog } = require('electron');
+const { app, BrowserWindow, Tray, Menu, Notification, nativeImage, nativeTheme, ipcMain, shell, dialog } = require('electron');
 const path = require('path');
 const { spawn } = require('child_process');
 const installer = require('./lib/core').load('hooks/installer');
@@ -118,32 +118,43 @@ function menuOptions() {
   };
 }
 
+/** What the cube shows: the window's test light while the window is open, otherwise the agents. */
+function shownState() {
+  if (previewed && win && !win.isDestroyed() && win.isVisible()) return previewed;
+  return (status.display && status.display.global) || 'idle';
+}
+
 function updateTray() {
   if (!tray) return;
-  const state = (status.display && status.display.global) || 'idle';
+  const state = shownState();
   tray.setImage(trayImage(state));
   tray.setToolTip(`TM-ONE · ${menu.STATES[state]}${status.cube ? '' : ' · no cube plugged in'}`);
   tray.setContextMenu(Menu.buildFromTemplate(electronMenu(menu.template(status, menuOptions()))));
 }
 
 // ---------------------------------------------------------------- window
+/** The window's background (ui/style.css), light or dark like the system: no white flash before the page. */
+const windowBackground = () => (nativeTheme.shouldUseDarkColors ? '#1E1E20' : '#F7F7F8');
+
 function createWindow() {
   win = new BrowserWindow({
-    width: 1120,
-    height: 880,
-    minWidth: 720,
-    minHeight: 560,
+    width: 880,
+    height: 620,
+    minWidth: 760,
+    minHeight: 540,
     show: false,
     title: 'TM-ONE',
-    backgroundColor: '#E9E7E1',
+    backgroundColor: windowBackground(),
+    // macOS: no title bar, the sidebar runs to the top and holds the traffic lights.
+    ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 21, y: 21 } } : {}),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true },
   });
   win.loadFile(path.join(__dirname, 'ui', 'index.html'));
   // Closing hides: the app stays in the menu bar.
   win.on('close', (e) => { if (!quitting) { e.preventDefault(); win.hide(); } });
-  // The setup's light only lasts while someone looks at it.
-  win.on('hide', () => link.preview(null));
-  win.on('show', () => link.preview(previewed));
+  // The window's test light only lasts while someone looks at it, on the cube and in the menu bar.
+  win.on('hide', () => { link.preview(null); updateTray(); });
+  win.on('show', () => { link.preview(previewed); updateTray(); });
   // A menu bar app has no Dock icon, except while its window is open (so Cmd-Tab finds it).
   if (process.platform === 'darwin' && app.dock) {
     win.on('show', () => app.dock.show());
@@ -163,7 +174,7 @@ function showWindow() {
   app.focus({ steal: true });
 }
 
-/** Menu bar › Settings…: the window, on its App section (login, updates, setup, uninstall). */
+/** Menu bar › Settings…: the window, on its General section (login, updates, setup, uninstall). */
 function showSettings() {
   showWindow();
   win.webContents.send('open-settings');
@@ -189,15 +200,25 @@ async function refreshAgents() {
   publish();
 }
 
-/** Settings and test signals from the window, applied by the hub. Returns the new display, or null. */
-const TEST_SESSIONS = ['A', 'B', 'C'];
+/**
+ * A session's menu, from its ⋯ button or a right click in Sessions: always ignore its project,
+ * or follow it again. The change reaches the window through the live display.
+ */
+function sessionMenu(key) {
+  const s = ((status.display && status.display.sessions) || []).find((x) => x.key === key);
+  if (!s || !s.cwd || !win || win.isDestroyed()) return;
+  const name = s.project || s.cwd;
+  Menu.buildFromTemplate([s.tracked
+    ? { label: `Always Ignore “${name}”`, click: () => hub.apply('rule', { cwd: s.cwd, ignore: true }) }
+    : { label: `Always Follow “${name}”`, click: () => hub.apply('rule', { cwd: s.cwd, ignore: false }) },
+  ]).popup({ window: win });
+}
+
+/** Settings from the window, applied by the hub. Returns the new display, or null. */
 function hubActions() {
   ipcMain.handle('mode', (_e, mode) => hub.apply('mode', { mode }));
   ipcMain.handle('track', (_e, key, track) => hub.apply('track', { key, track: Boolean(track) }));
-  ipcMain.handle('rule', (_e, cwd, ignore) => (cwd ? hub.apply('rule', { cwd, ignore: Boolean(ignore) }) : null));
-  ipcMain.handle('test', (_e, state, session) => (TEST_SESSIONS.includes(session)
-    ? hub.signal({ s: String(state), agent: 'test', session, cwd: `/tests/project-${session.toLowerCase()}` })
-    : null));
+  ipcMain.handle('session-menu', (_e, key) => sessionMenu(String(key)));
 }
 
 function loginStatus() {
@@ -246,6 +267,7 @@ function setupActions() {
     previewed = STATES.includes(state) ? state : null;
     if (win && win.isVisible()) link.preview(previewed);
     if (sound && previewed && SOUNDS[state]) link.sound(SOUNDS[state]);
+    updateTray();
   });
   ipcMain.handle('login', (_e, on) => setLogin(on));
 }
@@ -420,6 +442,7 @@ async function start() {
   // The window exists from the start, hidden, so that it can play sounds.
   // Opened by hand: show it. Opened at login: wait for the cube.
   createWindow();
+  nativeTheme.on('updated', () => { if (win && !win.isDestroyed()) win.setBackgroundColor(windowBackground()); });
   if (!app.getLoginItemSettings().wasOpenedAtLogin || status.setup.pending) showWindow();
   await offerApplicationsFolder();
 }
