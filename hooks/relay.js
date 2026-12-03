@@ -20,7 +20,7 @@
  */
 const config = require('../src/config');
 
-const FIELDS = ['hook_event_name', 'session_id', 'cwd', 'notification_type', 'agent_id'];
+const FIELDS = ['hook_event_name', 'session_id', 'cwd', 'notification_type', 'agent_id', 'error'];
 const SEND_TIMEOUT = 1500;
 
 function readStdin() {

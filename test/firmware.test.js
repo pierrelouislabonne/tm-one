@@ -31,8 +31,17 @@ test('firmware: the same states as the app, in the same order', () => {
   const source = fs.readFileSync(path.join(ROOT, 'firmware', 'tm-one', 'tm-one.ino'), 'utf8');
   const names = /const char \*NAMES\[\] = \{([^}]*)\}/.exec(source)[1].match(/"(\w+)"/g).map((n) => n.slice(1, -1));
   assert.deepEqual(names, require('../src/states').STATES);
-  const loop = /for \(uint8_t i = 0; i < (\d+); i\+\+\) if \(!strcmp\(name, NAMES\[i\]\)\)/.exec(source);
-  assert.equal(Number(loop[1]), names.length, 'stateFromName goes through all of them');
+  assert.match(source, /for \(uint8_t i = 0; i < STATE_COUNT; i\+\+\) if \(!strcmp\(name, NAMES\[i\]\)\)/, 'stateFromName goes through all of them');
+  assert.match(source, /const uint8_t STATE_COUNT = sizeof\(NAMES\) \/ sizeof\(NAMES\[0\]\);/);
+});
+
+test('firmware: shows error from the version the app sends it to', () => {
+  const source = fs.readFileSync(path.join(ROOT, 'firmware', 'tm-one', 'tm-one.ino'), 'utf8');
+  const { version } = script.readSketch(source);
+  const { forFirmware } = require('../desktop/lib/link');
+  assert.equal(forFirmware('error', version), 'error', `firmware ${version} gets error`);
+  assert.equal(forFirmware('error', '0.4.3'), 'waiting', 'an older one, waiting in its place');
+  assert.match(source, /case ERROR:/, 'with a light of its own');
 });
 
 test('firmware: the loop reads the clock after the lines, which stamp themselves with millis()', () => {

@@ -199,7 +199,7 @@ function alphaAt(buf, x, y) {
 }
 
 test('icon: a 36 px PNG per state, filled in colour or outlined when idle', () => {
-  for (const state of ['idle', 'thinking', 'waiting', 'done']) {
+  for (const state of ['idle', 'thinking', 'waiting', 'done', 'error']) {
     const png = icon.cubePng(state);
     assert.deepEqual([...png.subarray(0, 8)], [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
     assert.equal(png.readUInt32BE(16), 36);
@@ -263,6 +263,9 @@ test('menu: the followed sessions, in the hub\'s order (most urgent first)', () 
   assert.deepEqual(rows.map((r) => r.label), ['tm-one', 'api', 'site', 'docs'], 'ignored sessions are left out');
   assert.deepEqual(rows[0], { label: 'tm-one', sublabel: 'Waiting · Claude Code', icon: 'state:waiting', action: 'open', toolTip: '/code/tm-one' });
   assert.equal(rows[1].sublabel, 'Thinking · Codex');
+  const failed = menu.template(menuStatus({ display: { global: 'error', sessions: [{ key: 'claude:9', agent: 'claude', project: 'api', state: 'error', error: 'rate_limit', tracked: true }] } }), MAC);
+  assert.equal(find(failed, 'api').sublabel, 'Error · Claude Code · Usage limit reached', 'why, in a few words');
+  assert.equal(find(failed, 'api').icon, 'state:error');
 
   const many = Array.from({ length: menu.MAX_SESSIONS + 2 }, (_, n) => ({ key: `claude:${n}`, agent: 'claude', project: `p${n}`, state: 'thinking', tracked: true }));
   const long = menu.template(menuStatus({ display: { global: 'thinking', sessions: many } }), MAC);
@@ -392,6 +395,25 @@ test('link: says hello, then sends the display, its changes and the sounds', asy
   assert.equal(port.written.at(-1), 'show idle\nled idle\nbye\n', 'idle for older firmware, then bye');
   assert.equal(port.closed, true);
   assert.equal(l.status.state, 'off');
+});
+
+test('link: error only to a firmware that shows it, waiting in its place for the others', async () => {
+  const d = { bands: ['thinking', 'error'], global: 'error' };
+  assert.equal(link.displayLines(d, '0.5.0'), 'show thinking error\nled error\n');
+  assert.equal(link.displayLines(d, '0.4.3'), 'show thinking waiting\nled waiting\n', 'it would ignore the whole line');
+  assert.equal(link.displayLines(d), 'show thinking waiting\nled waiting\n', 'a version not known yet');
+  for (const [hello, line] of [['tm-one 1 0.4.3', 'show waiting\nled waiting\n'], ['tm-one 1 0.5.0', 'show error\nled error\n']]) {
+    const port = fakePort({ hello });
+    const l = new link.Link({ open: async () => port, keepalive: 1000 });
+    l.show({ bands: ['error'], global: 'error' });
+    await l.attach('/dev/tty.usbmodem1');
+    await wait(10);
+    assert.equal(port.written[1], line, hello);
+    l.preview('thinking');
+    l.preview('error');
+    assert.equal(port.written.at(-1), line, 'the window\'s test light too');
+    await l.close();
+  }
 });
 
 test('link: logs a late keepalive and what the cube says out of turn', async () => {

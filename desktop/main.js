@@ -30,7 +30,7 @@ const view = require('./lib/view');
 const { Cube } = require('./lib/cube');
 
 const installer = core.load('hooks/installer');
-const { STATES, LABELS, SOUNDS, AGENTS } = core.load('src/states');
+const { STATES, LABELS, SOUNDS, AGENTS, ERRORS } = core.load('src/states');
 const REFRESH_AGENTS = 5000;
 
 // The app's part of what the window and the menu show; the cube's part is in lib/cube.js (see current()).
@@ -424,7 +424,7 @@ async function start() {
   startCube(bundled);
 
   ipcMain.handle('status', () => current());
-  ipcMain.handle('words', () => ({ labels: LABELS, agents: AGENTS }));
+  ipcMain.handle('words', () => ({ labels: LABELS, agents: AGENTS, errors: ERRORS }));
   ipcMain.handle('connect', toolAction(false));
   ipcMain.handle('disconnect', toolAction(true));
   ipcMain.handle('retry-link', () => cube.retry());

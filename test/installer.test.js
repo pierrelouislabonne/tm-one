@@ -64,6 +64,7 @@ test('install: Claude Code gets HTTP hooks, SessionStart goes through the copied
   assert.equal(c.model, 'opus', 'other settings are kept');
   assert.deepEqual(hooksOf(c, 'Stop')[0], FOREIGN, 'other hooks are kept');
   assert.deepEqual(Object.keys(c.hooks).sort(), [...EVENTS].sort());
+  assert.ok(EVENTS.includes('StopFailure') && EVENTS.includes('Elicitation'), 'an API error and an MCP question, by default');
   for (const ev of EVENTS) {
     const mine = hooksOf(c, ev).filter((x) => x.command !== FOREIGN.command);
     assert.equal(mine.length, 1, `${ev}: one TM-ONE hook`);

@@ -44,15 +44,17 @@ function changed(node, key) {
 }
 
 // ---------------------------------------------------------------- words
-// The states' and the agents' names, from the app (src/states.js), before the first render.
+// The names of the states, the agents and the errors, from the app (src/states.js), before the first render.
 let LABELS = {};
 let AGENTS = {};
-const LOOKS = { idle: 'Pulsing white dot', thinking: 'Breathing blue', waiting: 'Blinking amber', done: 'Solid green' };
+let ERRORS = {};
+const LOOKS = { idle: 'Pulsing white dot', thinking: 'Breathing blue', waiting: 'Blinking amber', done: 'Solid green', error: 'Double-blinking red' };
 const MEANINGS = {
   idle: 'No active agent.',
   thinking: 'An agent is working.',
   waiting: 'An agent needs you.',
   done: 'An agent has finished: your turn.',
+  error: 'An agent stopped on an error: it needs more than an answer.',
 };
 const agentName = (id) => AGENTS[id] || id;
 const connected = (t) => t.hooks;
@@ -191,13 +193,14 @@ function renderHero(s, display) {
     thinking: `${who} is working${where}.`,
     waiting: `${who} needs you${where}.`,
     done: `${who} has finished${where}: your turn.`,
+    error: `${who} stopped on an error${where}${ERRORS[top.error] ? `: ${ERRORS[top.error].toLowerCase()}` : ''}.`,
   }[top.state];
   const active = tracked.filter((x) => x.state !== 'idle').length;
   const others = tracked.length - 1;
   const rest = display.mode === 'bands' && active > 1 ? ` ${active} agents on the cube, one band each, in order of arrival.`
     : others > 1 ? ` ${others} other sessions on the cube.`
       : others ? ' One other session on the cube.' : '';
-  since(sub, top.since, { thinking: 'Working for {t}.', waiting: 'Waiting for {t}.', done: 'Finished {t} ago.' }[top.state] + rest);
+  since(sub, top.since, { thinking: 'Working for {t}.', waiting: 'Waiting for {t}.', done: 'Finished {t} ago.', error: 'Stopped {t} ago.' }[top.state] + rest);
   linkTo($('heroLink'), ['sessions', 'Show all sessions']);
 }
 
@@ -211,7 +214,7 @@ function twins(sessions) {
 
 function sessionRow(x, same) {
   const name = x.project || agentName(x.agent);
-  const where = agentName(x.agent);
+  const where = [agentName(x.agent), x.state === 'error' && ERRORS[x.error]].filter(Boolean).join(' · ');
   const id = x.key.split(':').slice(1).join(':').slice(0, 6);
   const time = el('span', { className: 'sub' });
   since(time, x.since);
@@ -799,7 +802,7 @@ tm.onOpenSettings(() => {
 });
 
 Promise.all([tm.words(), tm.status()]).then(([words, s]) => {
-  ({ labels: LABELS, agents: AGENTS } = words);
+  ({ labels: LABELS, agents: AGENTS, errors: ERRORS } = words);
   tm.onStatus(render);
   render(s);
 });

@@ -10,13 +10,14 @@ The local hub (`hub/server.js`) runs inside the desktop app, on `localhost:4747`
 | `thinking` | breathing blue | an agent is working |
 | `waiting` | blinking amber + chime | an agent needs the user |
 | `done` | solid green + ding | an agent has finished |
+| `error` | double-blinking red + chime | an agent's turn died on an API error: answering won't fix it |
 
-Priority, highest first: `waiting` › `thinking` › `done` › `idle`. The pseudo-state `end` removes a session.
+Priority, highest first: `error` › `waiting` › `thinking` › `done` › `idle`. The pseudo-state `end` removes a session.
 
 ## Inputs
 
 ### `POST /hook?agent=claude`
-Body: the JSON of a Claude Code or Codex hook. Claude Code sends it whole (HTTP hook), Codex through `hooks/relay.js` (`?agent=codex`), which keeps only the fields used: `hook_event_name`, `session_id`, `cwd`, `notification_type` (for `Notification`) and `agent_id` (present inside a subagent).
+Body: the JSON of a Claude Code or Codex hook. Claude Code sends it whole (HTTP hook), Codex through `hooks/relay.js` (`?agent=codex`), which keeps only the fields used: `hook_event_name`, `session_id`, `cwd`, `notification_type` (for `Notification`), `agent_id` (present inside a subagent) and `error` (for `StopFailure`).
 
 Response: **always `200` with an empty body**, sent immediately. Claude Code treats an empty body as success and never blocks. Invalid JSON is ignored.
 
@@ -26,7 +27,7 @@ Response: **always `200` with an empty body**, sent immediately. Claude Code tre
 | `PermissionRequest`, `Elicitation` | `waiting` |
 | `Notification` with `notification_type` ∈ {`permission_prompt`, `elicitation_dialog`, `elicitation_url_dialog`, `agent_needs_input`} | `waiting` |
 | `Stop` (without `agent_id`) | `done` |
-| `StopFailure` (without `agent_id`) | `waiting` |
+| `StopFailure` (without `agent_id`), while the session is `thinking` | `error`; `waiting` when `error` is `max_output_tokens` (the user only has to say "continue") |
 | `SessionStart`, `Interrupt` (Codex) | `idle` |
 | `SessionEnd` | session removed |
 | others (`SubagentStop`, `Notification` `idle_prompt`, …) | no change, the session is only "touched" |
@@ -36,7 +37,7 @@ Generic signal for other tools. Parameters (in the URL or as JSON in the body):
 
 | Parameter | Values | Default |
 |---|---|---|
-| `s` (or `state`) | `idle`, `thinking`, `waiting`, `done`, `end` | (required) |
+| `s` (or `state`) | `idle`, `thinking`, `waiting`, `done`, `error`, `end` | (required) |
 | `agent` | tool name | `other` |
 | `session` | free-form identifier | `default` |
 | `cwd` | project folder | empty |
@@ -53,18 +54,20 @@ Response: `200` with the current display as JSON, or `400` if the state is unkno
   "bands": ["waiting"],
   "sessions": [
     { "key": "claude:9f3a21c0", "agent": "claude", "project": "feedae", "cwd": "/Users/…/feedae",
-      "state": "thinking", "since": 1764443625000, "tracked": true, "source": "PreToolUse" }
+      "state": "thinking", "since": 1764443625000, "tracked": true, "source": "PreToolUse",
+      "error": "" }
   ],
   "timestamp": 1764443630000
 }
 ```
 - `global`: the highest-priority state among tracked sessions.
 - `sessions`: most urgent first, then in order of arrival.
+- `error`: while the session is in `error`, why: `StopFailure`'s type (`rate_limit`, `authentication_failed`, `billing_error`, `server_error`…), `unknown` for a type TM-ONE doesn't know, empty after a generic signal.
 - `project`: the name of the session's folder. Empty when there is none, or when the folder is one an app made for itself rather than a project: inside the system's app data (`~/Library` on macOS, `%APPDATA%` and `%LOCALAPPDATA%` on Windows, where the Claude app keeps its scratch sessions and Cowork's) or temporary folders, or the Codex app's folder for a conversation without a project (`~/Documents/Codex/<date>/…`). `cwd` keeps the folder either way.
 - `bands`: in `priority` mode, `[global]`. In `bands` mode, one state per active tracked session, at most 4, in order of arrival. Equals `["idle"]` when no session is active.
 
 ### Sounds
-`chime` when a tracked session enters `waiting`, `ding` when it enters `done`. The app plays them in its window and on the cube (`sound`, below).
+`chime` when a tracked session enters `error` or `waiting`, `ding` when it enters `done`. The app plays them in its window and on the cube (`sound`, below).
 
 ## Settings
 The display mode (`priority` or `bands`), a session switched off, and the ignored project folders (by folder prefix): set in the app's window, which runs the hub. They are kept in `~/.tm-one/settings.local.json`, read by `node hub/server.js` too.
@@ -77,12 +80,13 @@ Errors are returned as `{ "error": "<message>" }`.
 | `thinking` with no event at all | 20 min | → `idle` |
 | `done` | 10 min | → `idle` |
 | `waiting` | 30 min | → `idle` |
+| `error` | 30 min | → `idle` |
 | `idle` with no event | 1 h | session removed |
 
 ## Security
 - The local hub listens on `127.0.0.1` only. It serves no web page (`GET` on anything else → `404`).
 - A request from a web page of another site is rejected (`403`), whatever its method: `Sec-Fetch-Site` `cross-site` or `same-site`, or an `Origin` that isn't the hub. So is a request whose `Host` isn't `localhost`, `127.0.0.1` or `[::1]` (DNS rebinding). Hooks and curl send none of these.
-- Claude Code sends the whole hook JSON to the hub, prompt and tool output included, over the loopback interface. The relay sends only the fields listed under `/hook`. The hub keeps only event names, session identifiers and folder paths, and the cube receives nothing but the display.
+- Claude Code sends the whole hook JSON to the hub, prompt and tool output included, over the loopback interface. The relay sends only the fields listed under `/hook`. The hub keeps only event names, session identifiers, folder paths and a `StopFailure`'s error type (never its message), and the cube receives nothing but the display.
 
 ## USB serial (desktop app → cube)
 
@@ -96,7 +100,7 @@ When the cube is plugged into the computer, the desktop app (`desktop/`) sends i
 |---|---|---|
 | app → cube | `hello` | Are you a TM-ONE? |
 | cube → app | `tm-one <protocol> <version>` | Answer to `hello`, e.g. `tm-one 1 0.1.0`. This document is protocol `1`. |
-| app → cube | `show <state> [<state>…]` | The display: 1 to 4 bands, each `idle`, `thinking`, `waiting` or `done`. In priority mode, a single band. A line with an unknown state is ignored entirely. |
+| app → cube | `show <state> [<state>…]` | The display: 1 to 4 bands, each `idle`, `thinking`, `waiting`, `done` or `error`. In priority mode, a single band. A line with an unknown state is ignored entirely: `error` only goes to firmware 0.5.0 or later (its version, from the answer to `hello`), older firmware gets `waiting` in its place, in `led` lines too. |
 | app → cube | `led <state>` | The board's own LED, which shows a single state: `global` from `GET /api/state`. Sent right after every `show` line. A `show` line also puts its first band on this LED, so an app that never sends `led` still lights it right in priority mode. Firmware before 0.2.0 ignores this line and picks the state itself. |
 | app → cube | `sound chime` / `sound ding` | See "Sounds". |
 | app → cube | `bye` | The app is leaving (quit, uninstall): the cube shows its white dot at once instead of after 30 s. Sent after `show idle` and `led idle`, which firmware before 0.3.0 (which ignores `bye`) needs to go dark. |

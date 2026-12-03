@@ -17,6 +17,9 @@ test('Claude Code event mapping', () => {
   assert.equal(stateFromHook(ev('SubagentStop')), null);
   assert.equal(stateFromHook(ev('SessionEnd')), 'end');
   assert.equal(stateFromHook(ev('Interrupt')), 'idle', 'Codex: turn interrupted by the user');
+  assert.equal(stateFromHook(ev('StopFailure', 's1', { error: 'rate_limit' })), 'error');
+  assert.equal(stateFromHook(ev('StopFailure', 's1', { error: 'max_output_tokens' })), 'waiting', 'a cut reply: "continue" is enough');
+  assert.equal(stateFromHook(ev('StopFailure', 's1', { agent_id: 'x', error: 'rate_limit' })), null, 'a subagent\'s');
 });
 
 test('a full turn: thinking → waiting → thinking → done', () => {
@@ -93,6 +96,55 @@ test('sounds: chime when an agent starts waiting, ding when it finishes', () => 
   t.hook(ev('PostToolUse'));
   t.hook(ev('Stop'));
   assert.deepEqual(sounds, [null, 'chime', null, 'ding']);
+});
+
+test('error: a turn that died on an API error, its type kept, never its message', () => {
+  const t = new TmOne();
+  t.hook(ev('UserPromptSubmit'));
+  const d = t.hook(ev('StopFailure', 's1', { error: 'rate_limit', last_assistant_message: 'API Error: Rate limit reached' }));
+  assert.equal(d.global, 'error');
+  assert.equal(d.sessions[0].error, 'rate_limit');
+  assert.equal(JSON.stringify(d).includes('Rate limit reached'), false, 'the message is content: never kept');
+  assert.equal(t.hook(ev('UserPromptSubmit')).sessions[0].error, '', 'the next prompt clears it');
+  t.hook(ev('StopFailure', 's1', { error: 'billing_error' }));
+  assert.equal(t.hook(ev('SessionStart')).global, 'idle', 'so does a new start');
+  t.hook(ev('UserPromptSubmit', 'n'));
+  assert.equal(t.hook(ev('StopFailure', 'n', { error: 'brand_new_type' })).sessions[0].error, 'unknown', 'a type Claude Code adds later');
+  assert.equal(t.signal({ agent: 'cursor', session: 'c', state: 'error' }).sessions.find((x) => x.key === 'cursor:c').error, '', 'a generic signal says no type');
+});
+
+test('error: only a turn under way can die, whatever StopFailure says (claude-code#91419)', () => {
+  const t = new TmOne();
+  assert.equal(t.hook(ev('StopFailure', 'new', { error: 'server_error' })), null, 'a session never seen working');
+  t.hook(ev('UserPromptSubmit', 'a'));
+  t.hook(ev('Stop', 'a'));
+  assert.equal(t.hook(ev('StopFailure', 'a', { error: 'server_error' })), null, 'done');
+  t.hook(ev('PermissionRequest', 'b'));
+  assert.equal(t.hook(ev('StopFailure', 'b', { error: 'server_error' })), null, 'waiting');
+  t.hook(ev('SessionStart', 'c'));
+  assert.equal(t.hook(ev('StopFailure', 'c', { error: 'server_error' })), null, 'idle');
+  t.hook(ev('UserPromptSubmit', 'd'));
+  assert.equal(t.hook(ev('StopFailure', 'd', { agent_id: 'sub', error: 'server_error' })), null, 'a subagent\'s');
+  assert.deepEqual(t.display().sessions.map((s) => s.state), ['waiting', 'thinking', 'done', 'idle', 'idle']);
+});
+
+test('error: wins over waiting, in both modes, rings the chime, and goes idle after 30 min', () => {
+  const t = new TmOne({ mode: 'bands' });
+  const sounds = [];
+  t.onChange((_, sound) => sounds.push(sound));
+  const t0 = 1_000_000;
+  t.hook(ev('PermissionRequest', 'a'), 'claude', t0);
+  t.hook(ev('UserPromptSubmit', 'b'), 'claude', t0);
+  t.hook(ev('StopFailure', 'b', { error: 'server_error' }), 'claude', t0);
+  assert.deepEqual(sounds, ['chime', null, 'chime']);
+  assert.equal(t.display(t0).global, 'error');
+  assert.deepEqual(t.display(t0).bands, ['waiting', 'error'], 'in order of arrival');
+  t.setMode('priority', t0);
+  assert.deepEqual(t.display(t0).bands, ['error']);
+  t.sweep(t0 + 29 * 60e3);
+  assert.equal(t.display(t0).global, 'error');
+  t.sweep(t0 + 31 * 60e3);
+  assert.equal(t.display().sessions.find((s) => s.key === 'claude:b').state, 'idle');
 });
 
 test('sessions: most urgent first, then in order of arrival', () => {

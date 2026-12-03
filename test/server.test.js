@@ -46,6 +46,9 @@ test('generic /state signal (curl, Cursor…)', async () => {
   const r = await fetch(`${BASE}/state?s=waiting&agent=cursor&session=c1&cwd=/tmp/other`);
   assert.equal(r.status, 200);
   assert.equal((await r.json()).global, 'waiting');
+  const e = await fetch(`${BASE}/state?s=error&agent=cursor&session=c2`);
+  assert.equal((await e.json()).global, 'error', 'another tool can report an error');
+  await fetch(`${BASE}/state?s=end&agent=cursor&session=c2`);
   assert.equal((await fetch(`${BASE}/state?s=whatever`)).status, 400);
   assert.equal((await fetch(`${BASE}/state`)).status, 400);
 });

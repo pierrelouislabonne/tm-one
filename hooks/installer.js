@@ -10,7 +10,6 @@
  * Options:
  *   --claude, --codex     only this tool's hooks (default: every tool found on this computer)
  *   --project <dir>       a single project: <dir>/.claude/settings.json and <dir>/.codex/hooks.json
- *   --full                Claude Code: also recent events (API errors, MCP dialogs)
  *   --app <TM-ONE.app>    the hooks run with the Node.js inside this app (macOS), through
  *                         hooks/tm-one-node: no Node.js needed on the computer. The app passes it.
  *   --dry-run             prints the result without writing anything
@@ -30,13 +29,13 @@ const uninstaller = require('./uninstall');
 
 const ROOT = path.join(__dirname, '..');
 
-// Core Claude Code events, available in current versions.
+// Claude Code events. StopFailure (a turn that died on an API error) came in Claude Code 2.1.78,
+// Elicitation (an MCP server asking the user) in 2.1.76. Before 2.1.101, an event name Claude Code
+// doesn't know makes it ignore the whole settings.json: TM-ONE needs Claude Code 2.1.78 or later.
 const EVENTS = [
   'SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse',
-  'PermissionRequest', 'Notification', 'Stop', 'SessionEnd',
+  'PermissionRequest', 'Elicitation', 'Notification', 'Stop', 'StopFailure', 'SessionEnd',
 ];
-// More recent Claude Code events (API errors, MCP dialogs): added with --full.
-const FULL_EVENTS = ['PostToolUseFailure', 'StopFailure', 'Elicitation'];
 // Codex events.
 const CODEX_EVENTS = [
   'SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest',
@@ -57,7 +56,6 @@ Usage:
 Options:
   --claude, --codex     only this tool's hooks
   --project <dir>       a single project instead of all of them
-  --full                Claude Code: also recent events (API errors, MCP dialogs)
   --app <TM-ONE.app>    run the hooks with the Node.js inside the TM-ONE app (macOS)
   --dry-run             print the result without writing anything`;
 
@@ -100,9 +98,9 @@ function relayCommand(relay, agent, launcher) {
 }
 
 /** Claude Code: HTTP hooks, except SessionStart (commands only), which goes through the relay. */
-function claudeHooks({ relay, full = false, launcher }) {
+function claudeHooks({ relay, launcher }) {
   const out = {};
-  for (const ev of full ? [...EVENTS, ...FULL_EVENTS] : EVENTS) {
+  for (const ev of EVENTS) {
     out[ev] = ev === 'SessionStart'
       ? { type: 'command', command: relayCommand(relay, 'claude', launcher), timeout: 3 }
       : { type: 'http', url: `${config.BASE}/hook?agent=claude`, timeout: 2, headers: { [MARKER]: '1' } };
@@ -207,7 +205,7 @@ function run(args, {
     for (const t of tools) {
       const { config: current, exists } = readConfig(files[t]);
       if (uninstall && !exists) continue;
-      const hooks = t === 'claude' ? claudeHooks({ relay, full: args.includes('--full'), launcher }) : codexHooks({ relay, launcher });
+      const hooks = t === 'claude' ? claudeHooks({ relay, launcher }) : codexHooks({ relay, launcher });
       plan.push({ t, config: current, exists, result: uninstall ? remove(current) : add(current, hooks) });
     }
   } catch (e) { error(e.message); return 1; }
@@ -283,4 +281,4 @@ function run(args, {
 }
 
 if (require.main === module) process.exitCode = run(process.argv.slice(2));
-module.exports = { run, add, remove, isTmOne, claudeHooks, codexHooks, recordApp, EVENTS, FULL_EVENTS, CODEX_EVENTS, APP_FILES };
+module.exports = { run, add, remove, isTmOne, claudeHooks, codexHooks, recordApp, EVENTS, CODEX_EVENTS, APP_FILES };

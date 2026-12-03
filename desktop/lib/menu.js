@@ -17,11 +17,11 @@
  *   ───────
  *   Quit TM-ONE
  *
- * Icons are names: `state:<idle|thinking|waiting|done>` (the menu bar cube), `dot:<ok|warn|off>`,
+ * Icons are names: `state:<idle|thinking|waiting|done|error>` (the menu bar cube), `dot:<ok|warn|off>`,
  * or `symbol:<SF Symbol>` (macOS only). Actions: open, settings, retry, update, flash.
  */
 
-const { LABELS, AGENTS } = require('./core').load('src/states');
+const { LABELS, AGENTS, ERRORS } = require('./core').load('src/states');
 const view = require('./view');
 
 const MAX_SESSIONS = 6;
@@ -99,7 +99,7 @@ function sessions(status, item) {
   }
   const rows = list.slice(0, MAX_SESSIONS).map((s) => {
     const agent = AGENTS[s.agent] || s.agent;
-    const where = `${LABELS[s.state] || s.state} · ${agent}`;
+    const where = [LABELS[s.state] || s.state, agent, s.state === 'error' && ERRORS[s.error]].filter(Boolean).join(' · ');
     return item(s.project || agent, where, { icon: `state:${s.state}`, action: 'open', toolTip: (s.project && s.cwd) || undefined });
   });
   if (list.length > MAX_SESSIONS) rows.push(item(`${list.length - MAX_SESSIONS} more in TM-ONE…`, null, { action: 'open' }));

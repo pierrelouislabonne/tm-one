@@ -9,7 +9,7 @@
 
 const os = require('os');
 const path = require('path');
-const { STATES, PRIORITY, SOUNDS, MAX_BANDS, byUrgency } = require('./states');
+const { STATES, PRIORITY, SOUNDS, ERRORS, MAX_BANDS, byUrgency } = require('./states');
 
 // Claude Code and Codex events → state. `null` = ignored, 'end' = session over.
 const WAITING_NOTIFICATIONS = new Set(['permission_prompt', 'elicitation_dialog', 'elicitation_url_dialog', 'agent_needs_input']);
@@ -35,8 +35,9 @@ function stateFromHook(ev) {
       return null;                       // idle_prompt, auth_success…: nothing to change
     case 'Stop':
       return isSubagent ? null : 'done';
-    case 'StopFailure':
-      return isSubagent ? null : 'waiting'; // API error: the user has to step in
+    case 'StopFailure':                  // the turn died on an API error (src/states.js, ERRORS)
+      if (isSubagent) return null;
+      return ev.error === 'max_output_tokens' ? 'waiting' : 'error';  // a cut reply: "continue" is enough
     case 'SessionEnd':
       return 'end';
     default:
@@ -49,6 +50,7 @@ const DEFAULTS = {
   thinkingTimeout: 20 * 60e3,  // no news for 20 min while "thinking" → idle
   doneTimeout: 10 * 60e3,      // "done" turns itself off after 10 min
   waitingTimeout: 30 * 60e3,   // unhandled "waiting" after 30 min → idle
+  errorTimeout: 30 * 60e3,     // "error" after 30 min → idle
   forgetTimeout: 60 * 60e3,    // idle session with no event for 1 h → removed
 };
 
@@ -108,19 +110,30 @@ class TmOne {
   }
 
   // ------------------------------------------------------------ inputs
-  /** Raw event from a Claude Code or Codex hook (its JSON). */
+  /**
+   * Raw event from a Claude Code or Codex hook (its JSON). Of it, the session keeps the folder and
+   * the error type of a StopFailure: no content.
+   */
   hook(ev, agent = 'claude', now = Date.now()) {
     if (!ev || typeof ev !== 'object' || !ev.session_id) return null;
-    const state = stateFromHook(ev);
+    let state = stateFromHook(ev);
+    // StopFailure also comes for Claude Code's own side requests and background subagents, with the
+    // session's id and no agent_id (claude-code#91419): only a turn under way can die of it.
+    const current = this.sessions.get(`${agent}:${ev.session_id}`);
+    if (ev.hook_event_name === 'StopFailure' && (!current || current.state !== 'thinking')) state = null;
+    const about = state === 'error' ? { error: Object.prototype.hasOwnProperty.call(ERRORS, ev.error) ? ev.error : 'unknown' } : {};
     if (state === null) {
-      this._touch(agent, ev.session_id, ev.cwd, now);
+      this._touch(agent, ev.session_id, ev.cwd, now, about);
       return null;
     }
-    return this.signal({ agent, session: ev.session_id, state, cwd: ev.cwd, source: ev.hook_event_name }, now);
+    return this.signal({ agent, session: ev.session_id, state, cwd: ev.cwd, source: ev.hook_event_name, about }, now);
   }
 
-  /** Generic signal: { agent, session, state: idle|thinking|waiting|done|end, cwd } */
-  signal({ agent = 'other', session = 'default', state, cwd = '', source = '' }, now = Date.now()) {
+  /**
+   * Generic signal: { agent, session, state: idle|thinking|waiting|done|error|end, cwd }.
+   * `about`, from hook(): what the session keeps of the event ({ error }).
+   */
+  signal({ agent = 'other', session = 'default', state, cwd = '', source = '', about = {} }, now = Date.now()) {
     if (state !== 'end' && !STATES.includes(state)) return null;
     const key = `${agent}:${session}`;
     const before = this.display(now);
@@ -128,8 +141,9 @@ class TmOne {
     if (state === 'end') {
       this.sessions.delete(key);
     } else {
-      const s = this._touch(agent, session, cwd, now);
+      const s = this._touch(agent, session, cwd, now, about);
       if (s.state !== state) { s.state = state; s.since = now; }
+      if (state !== 'error') s.error = '';  // why the last turn died: kept only while it shows
       s.source = source;
     }
     if (state !== from && (state !== 'end' || from) && this.opts.onTransition) {
@@ -138,14 +152,18 @@ class TmOne {
     return this._notify(before, now);
   }
 
-  _touch(agent, session, cwd, now) {
+  _touch(agent, session, cwd, now, about = {}) {
     const key = `${agent}:${session}`;
     let s = this.sessions.get(key);
     if (!s) {
-      s = { key, agent, session, cwd: cwd || '', project: projectName(cwd, this.places), state: 'idle', since: now, updated: now, rank: this.order++ };
+      s = {
+        key, agent, session, cwd: cwd || '', project: projectName(cwd, this.places), state: 'idle',
+        since: now, updated: now, rank: this.order++, error: '',
+      };
       this.sessions.set(key, s);
     }
     if (cwd && cwd !== s.cwd) { s.cwd = cwd; s.project = projectName(cwd, this.places); }
+    Object.assign(s, about);
     s.updated = now;
     return s;
   }
@@ -190,6 +208,7 @@ class TmOne {
       if (s.state === 'thinking' && quiet > o.thinkingTimeout) { s.state = 'idle'; s.since = now; }
       else if (s.state === 'done' && now - s.since > o.doneTimeout) { s.state = 'idle'; s.since = now; }
       else if (s.state === 'waiting' && now - s.since > o.waitingTimeout) { s.state = 'idle'; s.since = now; }
+      else if (s.state === 'error' && now - s.since > o.errorTimeout) { s.state = 'idle'; s.since = now; }
       else if (s.state === 'idle' && quiet > o.forgetTimeout) { this.sessions.delete(key); this.choices.delete(key); }
     }
     return this._notify(before, now);
@@ -214,6 +233,7 @@ class TmOne {
       sessions: [...list].sort(byUrgency).map((s) => ({
         key: s.key, agent: s.agent, project: s.project, cwd: s.cwd, state: s.state,
         since: s.since, tracked: this.isTracked(s), source: s.source || '',
+        error: s.state === 'error' ? s.error : '',
       })),
       timestamp: now,
     };

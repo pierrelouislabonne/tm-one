@@ -1,12 +1,12 @@
 /*
- * TM-ONE firmware, USB and Bluetooth (v0.4).
+ * TM-ONE firmware, USB and Bluetooth (v0.5).
  *
  * Board: Seeed XIAO ESP32-S3. Receives the display from the desktop app, over USB serial or over
  * Bluetooth Low Energy (PROTOCOL.md, "USB serial" and "Bluetooth"), and shows it on an 8×8 WS2812
  * matrix, on the board's own LED, and with an optional passive buzzer.
  *
  *   App → cube   hello                      → the cube answers "tm-one 1 <version>"
- *                show <state> [<state>…]    1 to 4 bands: idle | thinking | waiting | done
+ *                show <state> [<state>…]    1 to 4 bands: idle | done | thinking | waiting | error
  *                led <state>                the board's own LED: the state the app picked
  *                sound chime | sound ding
  *                bye                        the app is leaving: back to the white dot
@@ -50,7 +50,7 @@ const bool STATUS_LED_ACTIVE_LOW = true;
 
 // ------------------------------------------------------------------ protocol
 const int PROTOCOL = 1;
-const char *VERSION = "0.4.3";
+const char *VERSION = "0.5.0";  // 0.5.0: error (desktop/lib/link.js, ERROR_SINCE)
 const uint32_t STALE_MS = 30000;
 const uint8_t MAX_BANDS = 4;
 
@@ -64,9 +64,11 @@ static const BLEUUID TX_UUID("cbc98237-219d-4ac6-bb2e-d0f030589ea2");
 const uint32_t AUTH_MS = 10000;  // a connection that hasn't proved itself by then is dropped
 const uint8_t SECRET_LENGTH = 16;
 
-enum State : uint8_t { IDLE, DONE, THINKING, WAITING };
-const char *NAMES[] = { "idle", "done", "thinking", "waiting" };
-const uint8_t RGB[][3] = { { 0, 0, 0 }, { 0, 220, 70 }, { 40, 60, 255 }, { 255, 90, 0 } };
+// The same states as the app, in the same order (src/states.js): least to most urgent.
+enum State : uint8_t { IDLE, DONE, THINKING, WAITING, ERROR };
+const char *NAMES[] = { "idle", "done", "thinking", "waiting", "error" };
+const uint8_t STATE_COUNT = sizeof(NAMES) / sizeof(NAMES[0]);
+const uint8_t RGB[][3] = { { 0, 0, 0 }, { 0, 220, 70 }, { 40, 60, 255 }, { 255, 90, 0 }, { 255, 0, 0 } };
 
 Adafruit_NeoPixel matrix(MATRIX_W * MATRIX_H, MATRIX_PIN, NEO_GRB + NEO_KHZ800);
 
@@ -105,11 +107,14 @@ void updateSound(uint32_t now) {
 }
 
 // ------------------------------------------------------------------ light
-// Same rhythm as the cube in the desktop app: breathing over 2.6 s, blinking over 1.1 s (on 55 %).
+// Same rhythm as the cube in the desktop app: breathing over 2.6 s, blinking over 1.1 s (on 55 %),
+// and for an error two short flashes every 1.6 s: a rhythm of its own, whatever colours one sees.
 float level(State s, uint32_t now) {
+  uint32_t t;
   switch (s) {
     case THINKING: return 0.35f + 0.65f * (0.5f - 0.5f * cosf(2 * PI * (now % 2600) / 2600.0f));
     case WAITING: return (now % 1100) < 605 ? 1.0f : 0.15f;
+    case ERROR: t = now % 1600; return (t < 180 || (t >= 320 && t < 500)) ? 1.0f : 0.12f;
     case DONE: return 1.0f;
     default: return 0.0f;
   }
@@ -206,7 +211,7 @@ void reply(Source from, const char *text);
 void handle(char *line, Source from);
 
 int stateFromName(const char *name) {
-  for (uint8_t i = 0; i < 4; i++) if (!strcmp(name, NAMES[i])) return i;
+  for (uint8_t i = 0; i < STATE_COUNT; i++) if (!strcmp(name, NAMES[i])) return i;
   return -1;
 }
 

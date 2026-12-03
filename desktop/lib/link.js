@@ -14,28 +14,39 @@
  * the app says bye: the cube shows its white dot at once. Without bye (a crash, the computer
  * asleep), it does so after 30 s without news.
  * During the setup, preview() lights the cube on its own, over whatever the agents are doing.
+ *
+ * A firmware ignores a whole show or led line with a state it doesn't know: `error` only goes to
+ * firmware ERROR_SINCE or later, older ones get `waiting` in its place.
  */
 const { STATES, MAX_BANDS } = require('./core').load('src/states');
+const { newer } = require('./updates');
 
 const PROTOCOL = 1;  // the lines of PROTOCOL.md, "USB serial", that this app speaks
+const ERROR_SINCE = '0.5.0';  // the first firmware that shows `error` (firmware/tm-one/tm-one.ino)
+
+/** A state as the cube running `version` (from its answer to hello) can show it. */
+function forFirmware(state, version) {
+  const knows = /^\d+\.\d+\.\d+$/.test(String(version)) && !newer(ERROR_SINCE, version);
+  return state === 'error' && !knows ? 'waiting' : state;
+}
 
 /** The line that puts a display (GET /api/state) on the cube's matrix. */
-function showLine(display) {
+function showLine(display, version) {
   const bands = ((display && display.bands) || []).filter((s) => STATES.includes(s)).slice(0, MAX_BANDS);
-  return `show ${(bands.length ? bands : ['idle']).join(' ')}\n`;
+  return `show ${(bands.length ? bands : ['idle']).map((s) => forFirmware(s, version)).join(' ')}\n`;
 }
 
 /** The line for the board's own LED, which shows one state: the one the hub picked. */
-function ledLine(display) {
-  return `led ${display && STATES.includes(display.global) ? display.global : 'idle'}\n`;
+function ledLine(display, version) {
+  return `led ${display && STATES.includes(display.global) ? forFirmware(display.global, version) : 'idle'}\n`;
 }
 
 /** The app is leaving: the cube shows its white dot. Firmware before 0.3.0 ignores it. */
 const BYE = 'bye\n';
 
 /** Everything the cube shows for a display, in one write: the matrix, then the LED. */
-function displayLines(display) {
-  return showLine(display) + ledLine(display);
+function displayLines(display, version) {
+  return showLine(display, version) + ledLine(display, version);
 }
 
 function soundLine(sound) {
@@ -81,8 +92,8 @@ class Link {
     this.path = null;
     this.attempt = null;
     this.timers = [];
-    this.last = displayLines(null);
-    this.override = null;
+    this.display = null;   // what the hub wants shown
+    this.override = null;  // the window's test light, shown instead (preview)
     this.status = { state: 'off' };
   }
 
@@ -154,22 +165,24 @@ class Link {
   }
 
   show(display) {
-    const line = displayLines(display);
-    const changed = line !== this.last;
-    this.last = line;
-    if (this.ready && changed && !this.override) this.write(line);
+    const before = this.line();
+    this.display = display;
+    if (this.ready && !this.override && this.line() !== before) this.write(this.line());
   }
 
   /** Shows this state instead of the display, until preview(null). Kept until the cube answers. */
   preview(state) {
-    const line = STATES.includes(state) ? displayLines({ bands: [state], global: state }) : null;
-    if (line === this.override) return;
-    this.override = line;
+    const next = STATES.includes(state) ? state : null;
+    if (next === this.override) return;
+    this.override = next;
     if (this.ready) this.write(this.line());
   }
 
-  /** What the cube should show now. */
-  line() { return this.override || this.last; }
+  /** What the cube should show now, as its firmware can show it. */
+  line() {
+    const shown = this.override ? { bands: [this.override], global: this.override } : this.display;
+    return displayLines(shown, this.status.version);
+  }
 
   sound(name) {
     const line = soundLine(name);
@@ -207,11 +220,11 @@ class Link {
       // Stop the keepalive first: it must not resend the last state after the goodbye.
       for (const t of this.timers) clearTimeout(t);
       this.timers = [];
-      this.last = displayLines(null);
+      this.display = null;
       this.override = null;
       const done = () => { this.detach(); resolve(); };
       const timer = setTimeout(done, 500);
-      port.write(this.last + BYE, () => {
+      port.write(displayLines(null) + BYE, () => {
         const finish = () => { clearTimeout(timer); done(); };
         if (typeof port.drain === 'function') port.drain(finish); else finish();
       });
@@ -251,4 +264,4 @@ class Link {
   }
 }
 
-module.exports = { Link, PROTOCOL, BYE, showLine, ledLine, displayLines, soundLine, parseHello, devicePath };
+module.exports = { Link, PROTOCOL, ERROR_SINCE, BYE, showLine, ledLine, displayLines, forFirmware, soundLine, parseHello, devicePath };

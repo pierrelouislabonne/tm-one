@@ -81,6 +81,7 @@
               <button type="button" class="button small" data-show="thinking"><span class="dot d-thinking"></span>Thinking</button>
               <button type="button" class="button small" data-show="waiting"><span class="dot d-waiting"></span>Waiting</button>
               <button type="button" class="button small" data-show="done"><span class="dot d-done"></span>Done</button>
+              <button type="button" class="button small" data-show="error"><span class="dot d-error"></span>Error</button>
               <div class="light-progress" aria-hidden="true"><span></span></div>
             </div>
           </div>
@@ -139,7 +140,7 @@
               <code id="curl">curl "http://localhost:4747/state?s=waiting&amp;agent=cursor&amp;session=42"</code>
               <button type="button" class="button small" id="copyCurl">Copy</button>
             </div>
-            <span class="hint">s takes thinking, waiting, done or idle, and end removes the session.</span>
+            <span class="hint">s takes thinking, waiting, done, error or idle, and end removes the session.</span>
           </div>
         </section>
       </div>

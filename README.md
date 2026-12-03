@@ -8,6 +8,7 @@ A light cube that shows at a glance what your AI agents are doing.
 | Breathing blue | Thinking | An agent is working, nothing to do |
 | Blinking amber + chime | Waiting | An agent needs you (permission, question) |
 | Solid green | Done | An agent has finished, your turn |
+| Double-blinking red + chime | Error | An agent's turn died on an API error (usage limit, login, billing, outage): answering won't fix it |
 | Pulsing white dot | No app | The TM-ONE app isn't running (or isn't installed yet): same light as Idle |
 
 This repository contains the **software V1**: the **desktop app**, which runs the local hub, shows the cube on screen and drives the real one over USB or Bluetooth; the **hooks** that connect Claude Code and Codex to it; and the cube's **firmware** (XIAO ESP32-S3).
@@ -29,6 +30,8 @@ The agents' events stay on the computer: the cube only receives what to display.
 2. The first run walks you through a setup: plug the cube in, **Connect** Claude Code and Codex, try it. Plugged in once, the cube is paired with this Mac: unplugged (on a USB charger, say), it carries on over Bluetooth. macOS asks once whether TM-ONE may use Bluetooth.
 3. **Codex**: approve the hooks once: `/hooks` in the CLI, or **Settings › Hooks** in the app. Codex skips hooks until you approve them, and asks again if they change.
 4. Open a **new** Claude Code or Codex session: a session opened before you connected it isn't followed.
+
+Claude Code 2.1.78 or later (March 2026): before it, Claude Code doesn't know `StopFailure`, and up to 2.1.100 an event name it doesn't know makes it ignore the whole `~/.claude/settings.json`.
 
 No Node.js needed: the hooks run with the app's own. The cube follows your agents while the app runs: it launches at login, and quitting it stops TM-ONE until you open it again (the hooks then give up quietly).
 
@@ -86,8 +89,9 @@ Left in place: the ESP32 support for Arduino that `firmware/flash.sh` installs (
 | Event | Cube state |
 |---|---|
 | `UserPromptSubmit`, `PreToolUse`, `PostToolUse` | Thinking |
-| `PermissionRequest`, `Notification` (`permission_prompt`…) | Waiting |
+| `PermissionRequest`, `Elicitation`, `Notification` (`permission_prompt`…) | Waiting |
 | `Stop` (main agent) | Done |
+| `StopFailure` (main agent, during a turn) | Error, with its type (usage limit, login…); Waiting for `max_output_tokens`, where "continue" is enough |
 | `SessionStart` | Idle (the session appears in the list) |
 | `Interrupt` (Codex) | Idle |
 | `SessionEnd` | The session disappears |
@@ -104,7 +108,6 @@ Left in place: the ESP32 support for Arduino that `firmware/flash.sh` installs (
 ```bash
 node hooks/installer.js --claude                         # only Claude Code (or --codex)
 node hooks/installer.js --project ~/Projects/feedae      # a single project: its .claude/settings.json and .codex/hooks.json
-node hooks/installer.js --full                           # Claude Code: adds recent events (API errors, MCP dialogs)
 node hooks/installer.js --app /Applications/TM-ONE.app   # the hooks run with the app's Node.js (what Connect does)
 node hooks/installer.js --dry-run                        # prints the result without writing anything
 ```
@@ -189,10 +192,10 @@ Quit the app first: both use port 4747. The settings are the same file, `~/.tm-o
 
 Each session is tracked separately (key `agent:session`). Subagents are attached to their session and their end is ignored.
 
-- **Priority mode** (default): a single color, that of the most urgent state. The order is Waiting › Thinking › Done › Idle: as long as an agent is working or needs you, a finished one doesn't hide it.
+- **Priority mode** (default): a single color, that of the most urgent state. The order is Error › Waiting › Thinking › Done › Idle: as long as an agent is working or needs you, a finished one doesn't hide it.
 - **Bands mode**: one vertical band per active agent, up to 4, left to right in order of arrival. Beyond 4, the most urgent ones are kept.
 - **Choosing which agents are tracked**: in the window's **Sessions** section, switch a session off, or pick **Always Ignore** in its menu (its ⋯ button, or a right click) to leave out its whole project. Ignored projects are saved in the settings.
-- **Timeouts**: "Thinking" with no news for 20 min goes idle. "Done" goes idle after 10 min. Unhandled "Waiting" goes idle after 30 min. A session silent for 1 h is removed.
+- **Timeouts**: "Thinking" with no news for 20 min goes idle. "Done" goes idle after 10 min. Unhandled "Waiting" and "Error" go idle after 30 min. A session silent for 1 h is removed.
 
 ## Layout
 
@@ -222,7 +225,7 @@ CONTRIBUTING.md          commit conventions
 npm test
 ```
 
-The tests cover event mapping, a full turn, priorities across multiple agents, bands mode, tracking and per-project rules, timeouts, sounds, the hub (hook, generic signal, settings, its log, protection against other sites and DNS rebinding, no web page), the relay (forwarding, only the fields the hub reads, silence with the app quit), the installer (both tools, merge, backup, removal, detection, the copied relay), the uninstall (files, firmware backups kept), the launcher (the app's Node.js, a moved or trashed app) and the desktop app's logic (the hub it runs, a busy port, cube detection, USB serial link and the setup's test light, pairing, the cube over USB then Bluetooth and back, its firmware update and install, what the menu and the window say about it, the Bluetooth link against a simulated cube (proof, pieces, a cube paired elsewhere, searching again) and its UUIDs matching the firmware's, the firmware it carries (manifest, every byte checked, what to offer), the flasher (serialport as a Web Serial port, each part at its address, another chip left alone), setup progress, agent detection, connection and refresh at launch, the log, menu bar icons), update checks and the release (one version everywhere, the workflow, the firmware rebuilt only with a new version), without Electron.
+The tests cover event mapping, a full turn, priorities across multiple agents, bands mode, tracking and per-project rules, timeouts, sounds, the hub (hook, generic signal, settings, its log, protection against other sites and DNS rebinding, no web page), the relay (forwarding, only the fields the hub reads, silence with the app quit), the installer (both tools, merge, backup, removal, detection, the copied relay), the uninstall (files, firmware backups kept), the launcher (the app's Node.js, a moved or trashed app) and the desktop app's logic (the hub it runs, a busy port, cube detection, USB serial link and the setup's test light, pairing, error only to a firmware that shows it, the cube over USB then Bluetooth and back, its firmware update and install, what the menu and the window say about it, the Bluetooth link against a simulated cube (proof, pieces, a cube paired elsewhere, searching again) and its UUIDs matching the firmware's, the firmware it carries (manifest, every byte checked, what to offer), the flasher (serialport as a Web Serial port, each part at its address, another chip left alone), setup progress, agent detection, connection and refresh at launch, the log, menu bar icons), update checks and the release (one version everywhere, the workflow, the firmware rebuilt only with a new version), without Electron.
 
 ## Contributing
 
