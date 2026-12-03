@@ -8,7 +8,7 @@
  * If this lights the matrix and the TM-ONE firmware doesn't, the LED library is at fault.
  * If this doesn't light it either, look at the wiring: solder joints, power, DIN.
  *
- * Flash: sh firmware/flash.sh --sketch test-matrix --no-backup
+ * Flash: sh firmware/flash.sh --sketch test-matrix
  */
 #include "esp_cpu.h"
 #include "soc/gpio_reg.h"

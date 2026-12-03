@@ -61,6 +61,7 @@
         "to": "core/src",
         "filter": [
           "state.js",
+          "states.js",
           "config.js"
         ]
       },

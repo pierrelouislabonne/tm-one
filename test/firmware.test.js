@@ -26,6 +26,15 @@ test('firmware: its version and protocol, read from the sketch', () => {
   assert.throws(() => script.readSketch('void setup() {}'), /VERSION or PROTOCOL not found/);
 });
 
+test('firmware: the same states as the app, in the same order', () => {
+  // The cube ignores a whole show or led line with a state it doesn't know (stateFromName).
+  const source = fs.readFileSync(path.join(ROOT, 'firmware', 'tm-one', 'tm-one.ino'), 'utf8');
+  const names = /const char \*NAMES\[\] = \{([^}]*)\}/.exec(source)[1].match(/"(\w+)"/g).map((n) => n.slice(1, -1));
+  assert.deepEqual(names, require('../src/states').STATES);
+  const loop = /for \(uint8_t i = 0; i < (\d+); i\+\+\) if \(!strcmp\(name, NAMES\[i\]\)\)/.exec(source);
+  assert.equal(Number(loop[1]), names.length, 'stateFromName goes through all of them');
+});
+
 test('firmware: the loop reads the clock after the lines, which stamp themselves with millis()', () => {
   // Read before, `now` could be older than lastMessage: `now - lastMessage` wraps around (uint32_t)
   // and the cube drops its display for the white dot, at random.

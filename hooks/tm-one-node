@@ -7,11 +7,9 @@
 # The hooks always call this file, at this place: they never change when the app moves
 # (Codex asks to approve its hooks again whenever they change).
 #   - The app writes its location to ~/.tm-one/app/app-path at every launch.
-#   - Moved since? Spotlight finds it again by its bundle id (Spotlight doesn't see the Trash).
-#   - Put in the Trash? TM-ONE removes itself with the app's own Node.js, in the background:
-#     hooks and files. The firmware backups join the app in the Trash, and go when it is
-#     emptied. After that, or when the app is nowhere to be found (a disk unplugged, the Trash
-#     already emptied), this launcher does nothing.
+#   - Moved since? Spotlight finds it again by its bundle id, and the new place is remembered.
+#   - In the Trash, or nowhere to be found (a disk unplugged): this launcher does nothing. The
+#     hooks stay until TM-ONE is uninstalled (the app's General section, or installer.js uninstall).
 # It never prints anything and always exits 0: a missing app never gets in the agent's way.
 
 HERE=$(cd "$(dirname "$0")/.." && pwd)  # ~/.tm-one/app
@@ -20,28 +18,13 @@ MDFIND=${TMONE_MDFIND:-mdfind}
 
 runs() { [ -n "$1" ] && [ -x "$1/Contents/MacOS/TM-ONE" ]; }
 
-RECORDED=$(cat "$HERE/app-path" 2>/dev/null)
-APP=$RECORDED
+APP=$(cat "$HERE/app-path" 2>/dev/null)
 case "$APP" in */.Trash/*) APP= ;; esac
 
 if ! runs "$APP"; then
-  FOUND=$("$MDFIND" "kMDItemCFBundleIdentifier == '$ID'" 2>/dev/null | grep -v '/\.Trash/' | head -n 1)
-  if runs "$FOUND"; then
-    APP=$FOUND
-    printf '%s\n' "$APP" > "$HERE/app-path" 2>/dev/null
-  else
-    for TRASHED in "$HOME/.Trash/$(basename "${RECORDED:-TM-ONE.app}")" "$HOME/.Trash/TM-ONE.app"; do
-      if runs "$TRASHED" && [ -f "$HERE/hooks/installer.js" ]; then
-        # Once, though more events arrive meanwhile. A lock left by a cleanup that died goes after 10 min.
-        [ -n "$(find "$HERE/.removing" -maxdepth 0 -mmin +10 2>/dev/null)" ] && rmdir "$HERE/.removing" 2>/dev/null
-        mkdir "$HERE/.removing" 2>/dev/null || exit 0
-        ELECTRON_RUN_AS_NODE=1 "$TRASHED/Contents/MacOS/TM-ONE" "$HERE/hooks/installer.js" \
-          uninstall --backups-to-trash --background >/dev/null 2>&1
-        break
-      fi
-    done
-    exit 0
-  fi
+  APP=$("$MDFIND" "kMDItemCFBundleIdentifier == '$ID'" 2>/dev/null | grep -v '/\.Trash/' | head -n 1)
+  runs "$APP" || exit 0
+  printf '%s\n' "$APP" > "$HERE/app-path" 2>/dev/null
 fi
 
 ELECTRON_RUN_AS_NODE=1 exec "$APP/Contents/MacOS/TM-ONE" "$@"

@@ -22,9 +22,10 @@ Plugged into the computer, the cube gets the display from the desktop app (`../d
 ```bash
 sh firmware/flash.sh              # matrix DIN on D0
 sh firmware/flash.sh --pin D3     # another pin
+sh firmware/flash.sh --backup     # first save what the board holds (a board that ran something else)
 ```
 
-The first run downloads `arduino-cli` to `~/.tm-one/tools`, then the ESP32 support for Arduino and the Adafruit NeoPixel library (about 7 GB once installed). The firmware needs the ESP32 support 4.0 or later, for its BLE library: an older one is updated first. Bluetooth, the pairing secret's storage and HMAC all come with it: no other library. Before writing, it saves the board's whole flash to `~/.tm-one/backups/`, and prints the command that puts it back. macOS and Linux.
+The first run downloads `arduino-cli` to `~/.tm-one/tools`, then the ESP32 support for Arduino and the Adafruit NeoPixel library (about 7 GB once installed). The firmware needs the ESP32 support 4.0 or later, for its BLE library: an older one is updated first. Bluetooth, the pairing secret's storage and HMAC all come with it: no other library. With `--backup`, it first saves the board's whole flash to `~/.tm-one/backups/` (a minute or two), and prints the command that puts it back: only worth it for a board that ran something you want to keep. macOS and Linux.
 
 At power-up, the matrix flashes dim white for 0.2 s, then a white dot pulses until the app talks to it. Open the TM-ONE app again: the window shows **Cube connected · firmware 0.4.0**, and the app pairs with the cube.
 
@@ -56,7 +57,7 @@ XIAO GND ─────────▶ matrix −      1000 µF capacitor betwe
 ### Troubleshooting
 
 - **`test`**: sent over the serial port (with the app closed), it lights 1 LED through D0, 2 through D1 … 11 through D10, 3 s each, and blinks the board LED fast. The number of lit LEDs tells which pin the matrix is on. Any `show` line ends it.
-- **`sh firmware/flash.sh --sketch test-matrix --no-backup`**: a program with no LED library that cycles the whole matrix green, red, blue. If it lights the matrix, the wiring is fine. Flash `tm-one` again afterwards (without `--sketch`).
+- **`sh firmware/flash.sh --sketch test-matrix`**: a program with no LED library that cycles the whole matrix green, red, blue. If it lights the matrix, the wiring is fine. Flash `tm-one` again afterwards (without `--sketch`).
 
 ## Bluetooth
 

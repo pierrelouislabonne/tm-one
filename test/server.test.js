@@ -34,19 +34,6 @@ test('the hook replies 200 with an empty body (success for Claude Code)', async 
   assert.equal(state.global, 'thinking');
 });
 
-test('Claude Code HTTP hooks tell where the session runs in a header, even for a session not seen starting', async () => {
-  const send = (body, entry) => fetch(`${BASE}/hook?agent=claude`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-TM-One-Entrypoint': entry }, body: JSON.stringify(body),
-  });
-  const origin = async (id) => (await (await fetch(`${BASE}/api/state`)).json()).sessions.find((x) => x.key === `claude:${id}`).origin;
-  await send({ hook_event_name: 'UserPromptSubmit', session_id: 'hdr1', cwd: '/tmp/demo' }, 'claude-desktop');
-  assert.equal(await origin('hdr1'), 'app');
-  await send({ hook_event_name: 'UserPromptSubmit', session_id: 'hdr2', cwd: '/tmp/demo' }, 'cli');
-  assert.equal(await origin('hdr2'), '');
-  await send({ hook_event_name: 'UserPromptSubmit', session_id: 'hdr3', cwd: '/tmp/demo', entrypoint: 'claude-desktop' }, 'cli');
-  assert.equal(await origin('hdr3'), 'app', 'the body wins over the header');
-});
-
 test('an invalid or huge body breaks nothing', async () => {
   const r = await fetch(`${BASE}/hook`, { method: 'POST', body: 'not json' });
   assert.equal(r.status, 200);
@@ -63,31 +50,29 @@ test('generic /state signal (curl, Cursor…)', async () => {
   assert.equal((await fetch(`${BASE}/state`)).status, 400);
 });
 
-test('the live stream sends the state and the chime', async () => {
-  const ctrl = new AbortController();
-  const r = await fetch(`${BASE}/api/stream`, { signal: ctrl.signal });
-  const reader = r.body.getReader();
-  let text = '';
-  const read = (async () => { while (!text.includes('event: sound')) { const { value, done } = await reader.read(); if (done) break; text += Buffer.from(value).toString(); } })();
-  await new Promise((res) => setTimeout(res, 100));
-  await hook({ hook_event_name: 'PermissionRequest', session_id: 'srv2', cwd: '/tmp/demo2' });
-  await Promise.race([read, new Promise((res) => setTimeout(res, 2000))]);
-  ctrl.abort();
-  assert.match(text, /event: state/);
-  assert.match(text, /data: "chime"/);
-});
-
-test('settings: applied over HTTP or by the app, and saved', async () => {
-  const r = await fetch(`${BASE}/api/mode`, { method: 'POST', body: JSON.stringify({ mode: 'bands' }) });
-  assert.equal((await r.json()).mode, 'bands');
+test('settings: changed by the app, saved, and read back by the next hub', async () => {
+  assert.equal(hub.apply('mode', { mode: 'bands' }).mode, 'bands');
   assert.equal(JSON.parse(fs.readFileSync(path.join(dataDir, 'settings.local.json'), 'utf8')).mode, 'bands');
+  await hook({ hook_event_name: 'PermissionRequest', session_id: 'srv2', cwd: '/tmp/demo2' });
   assert.equal(hub.apply('rule', { cwd: '/tmp/demo2', ignore: true }).sessions.find((s) => s.key === 'claude:srv2').tracked, false);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dataDir, 'settings.local.json'), 'utf8')).rules.ignore, ['/tmp/demo2']);
   assert.equal(hub.apply('mode', { mode: 'nope' }), null);
   assert.equal(hub.apply('track', {}), null, 'no session key');
   assert.equal(hub.apply('unknown', {}), null);
-  assert.equal((await fetch(`${BASE}/api/track`, { method: 'POST', body: '{' })).status, 400);
   assert.equal(createHub({ dataDir }).tmOne.mode, 'bands', 'read back by the next hub');
+  assert.equal((await fetch(`${BASE}/api/mode`, { method: 'POST', body: '{"mode":"priority"}' })).status, 405, 'not over HTTP: only the app changes them');
+});
+
+test('the log: one line per change of state', async () => {
+  const lines = [];
+  const h = createHub({ dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'tm-one-hub-')), log: (l) => lines.push(l) });
+  h.tmOne.hook({ hook_event_name: 'UserPromptSubmit', session_id: 'l1', cwd: '/tmp/proj' });
+  h.tmOne.hook({ hook_event_name: 'PreToolUse', session_id: 'l1', cwd: '/tmp/proj' });
+  h.tmOne.signal({ agent: 'cursor', session: 'x', state: 'done', source: 'signal' });
+  await h.close();
+  assert.equal(lines.length, 2);
+  assert.match(lines[0], /^claude +proj +→ thinking {2}\(UserPromptSubmit\)$/);
+  assert.match(lines[1], /^cursor +→ done {2}\(signal\)$/);
 });
 
 test('a page from another site can neither drive the cube nor read the sessions', async () => {
@@ -113,6 +98,7 @@ test('no web page', async () => {
 test('on its own (node hub/server.js): listens, and keeps its settings in TMONE_DATA_DIR', async () => {
   const port = 47400 + Math.floor(Math.random() * 500);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-one-cli-'));
+  fs.writeFileSync(path.join(dir, 'settings.local.json'), JSON.stringify({ mode: 'bands' }));
   const proc = spawn(process.execPath, [path.join(__dirname, '..', 'hub', 'server.js'), '--port', String(port)],
     { stdio: 'ignore', env: { ...process.env, TMONE_DATA_DIR: dir } });
   try {
@@ -121,8 +107,7 @@ test('on its own (node hub/server.js): listens, and keeps its settings in TMONE_
       try { up = (await fetch(`http://127.0.0.1:${port}/api/state`)).ok; } catch { await new Promise((r) => setTimeout(r, 100)); }
     }
     assert.ok(up, 'the server starts');
-    await fetch(`http://127.0.0.1:${port}/api/mode`, { method: 'POST', body: JSON.stringify({ mode: 'bands' }) });
-    assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'settings.local.json'), 'utf8')).mode, 'bands');
+    assert.equal((await (await fetch(`http://127.0.0.1:${port}/api/state`)).json()).mode, 'bands');
   } finally {
     proc.kill();
   }

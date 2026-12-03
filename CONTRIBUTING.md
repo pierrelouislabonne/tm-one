@@ -60,9 +60,9 @@ The cube's firmware has a version of its own, `VERSION` in `firmware/tm-one/tm-o
 Any change to `PROTOCOL.md` that breaks existing clients (hooks, other tools, the cube's firmware) is a breaking change. Mark it with `!` after the type/scope **and** a `BREAKING CHANGE:` footer:
 
 ```
-feat(protocol)!: rename /api/stream to /api/events
+feat(protocol)!: rename /api/state to /api/display
 
-BREAKING CHANGE: clients listening on /api/stream must switch to /api/events.
+BREAKING CHANGE: clients reading /api/state must switch to /api/display.
 ```
 
 ### Examples

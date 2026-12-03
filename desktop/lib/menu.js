@@ -21,9 +21,9 @@
  * or `symbol:<SF Symbol>` (macOS only). Actions: open, settings, retry, update, flash.
  */
 
-const STATES = { idle: 'Idle', thinking: 'Thinking', waiting: 'Waiting', done: 'Done' };
-const PRIORITY = { idle: 0, done: 1, thinking: 2, waiting: 3 };
-const AGENTS = { claude: 'Claude Code', codex: 'Codex', test: 'Test' };
+const { LABELS, AGENTS } = require('./core').load('src/states');
+const view = require('./view');
+
 const MAX_SESSIONS = 6;
 
 /**
@@ -59,27 +59,14 @@ function template(status, options = {}) {
   ];
 }
 
-/** The cube: plugged in, in reach over Bluetooth or not, answering or not, and a way to try again when it doesn't. */
+/** The cube, as lib/view.js says it, and a way to try again when that may help. */
 function cube(status, item) {
-  const bluetooth = status.via === 'bluetooth';
-  if (!status.cube && !bluetooth) {
-    return status.paired ? searching(status.bluetooth || {}, item)
-      : [item('No cube plugged in', 'Plug it in over USB', { icon: 'dot:off', action: 'open' })];
-  }
-  const { state, version, update } = status.link || {};
-  const over = bluetooth ? 'Bluetooth' : 'USB';
-  const name = bluetooth ? over : `${over} · ${status.cube.name}`;
-  const retry = item('Connect to the cube again', null, { icon: 'symbol:arrow.clockwise', action: 'retry' });
-  const open = { action: 'open' };
-  if (state === 'ready') return [item('Cube connected', `${over} · Firmware ${version}`, { icon: 'dot:ok', ...open })];
-  if (state === 'no-firmware') return [item('Board without TM-ONE firmware', name, { icon: 'dot:warn', ...open }), retry];
-  if (state === 'incompatible') {
-    return [update === 'app'
-      ? item('Cube needs a newer TM-ONE', `Firmware ${version}`, { icon: 'dot:warn', ...open })
-      : item('Cube firmware too old', `Firmware ${version} · flash it again`, { icon: 'dot:warn', ...open }), retry];
-  }
-  if (state === 'error') return [item('Cube port unavailable', name, { icon: 'dot:warn', ...open }), retry];
-  return [item('Connecting to the cube…', name, { icon: 'dot:off', ...open })];
+  const v = view.link(status);
+  const dot = v.tone === 'ok' || v.tone === 'warn' ? `dot:${v.tone}` : 'dot:off';
+  return [
+    item(v.short, v.sub, { icon: dot, action: 'open' }),
+    ...(v.retry ? [item('Connect to the cube again', null, { icon: 'symbol:arrow.clockwise', action: 'retry' })] : []),
+  ];
 }
 
 /** Writing the firmware, or what there is to write: a newer one, or TM-ONE on a bare board. */
@@ -87,7 +74,7 @@ function cubeFirmware(status, item) {
   const icon = 'symbol:arrow.down.circle';
   const f = status.flash;
   if (f && f.state === 'flashing') {
-    return [item(`Updating the cube to ${f.to}…`, `${Math.round((f.progress || 0) * 100)} % · keep it plugged in`, { icon, enabled: false })];
+    return [item(`Updating the cube to ${f.to}…`, `${view.percent(f.progress)} · keep it plugged in`, { icon, enabled: false })];
   }
   const o = status.offer;
   if (!o) return [];
@@ -96,25 +83,14 @@ function cubeFirmware(status, item) {
   return [item(`Update the Cube to ${o.to}…`, `Firmware ${o.from} now`, { icon, action: 'flash' })];
 }
 
-const OUT_OF_REACH = { unauthorized: 'Allow Bluetooth for TM-ONE', 'powered-off': 'Bluetooth is off', unavailable: 'Bluetooth unavailable' };
-
-/** A paired cube, unplugged: looking for it over Bluetooth, or why it can't. */
-function searching(bluetooth, item) {
-  const why = OUT_OF_REACH[bluetooth.state];
-  if (why) return [item('Cube out of reach', why, { icon: 'dot:warn', action: 'open' })];
-  return [item('Looking for the cube…', 'Over Bluetooth, or plug it in', { icon: 'dot:off', action: 'open' })];
-}
-
-/** The sessions the cube follows, most urgent first, or why there are none. */
+/** The sessions the cube follows, most urgent first (the hub's order), or why there are none. */
 function sessions(status, item) {
   if (!status.hub) {
     return [status.hubError
       ? item('Not receiving events', status.hubError, { icon: 'dot:warn', action: 'open' })
       : item('Starting…', null, { enabled: false })];
   }
-  const list = ((status.display && status.display.sessions) || [])
-    .filter((s) => s.tracked)
-    .sort((a, b) => (PRIORITY[b.state] || 0) - (PRIORITY[a.state] || 0));  // stable: arrival order within a state
+  const list = ((status.display && status.display.sessions) || []).filter((s) => s.tracked);
   if (!list.length) {
     const connected = (status.tools || []).some((t) => t.hooks);
     return [connected
@@ -123,11 +99,11 @@ function sessions(status, item) {
   }
   const rows = list.slice(0, MAX_SESSIONS).map((s) => {
     const agent = AGENTS[s.agent] || s.agent;
-    const where = [STATES[s.state] || s.state, agent, s.origin === 'app' ? 'Desktop app' : null].filter(Boolean).join(' · ');
+    const where = `${LABELS[s.state] || s.state} · ${agent}`;
     return item(s.project || agent, where, { icon: `state:${s.state}`, action: 'open', toolTip: (s.project && s.cwd) || undefined });
   });
   if (list.length > MAX_SESSIONS) rows.push(item(`${list.length - MAX_SESSIONS} more in TM-ONE…`, null, { action: 'open' }));
   return rows;
 }
 
-module.exports = { template, STATES, MAX_SESSIONS };
+module.exports = { template, MAX_SESSIONS };

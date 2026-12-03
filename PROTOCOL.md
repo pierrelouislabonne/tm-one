@@ -18,8 +18,6 @@ Priority, highest first: `waiting` › `thinking` › `done` › `idle`. The pse
 ### `POST /hook?agent=claude`
 Body: the JSON of a Claude Code or Codex hook. Claude Code sends it whole (HTTP hook), Codex through `hooks/relay.js` (`?agent=codex`), which keeps only the fields used: `hook_event_name`, `session_id`, `cwd`, `notification_type` (for `Notification`) and `agent_id` (present inside a subagent).
 
-The relay also adds `entrypoint`, where the session runs, as the tool says it: `CLAUDE_CODE_ENTRYPOINT` for Claude Code (its `SessionStart` goes through the relay), `CODEX_INTERNAL_ORIGINATOR_OVERRIDE` for Codex. Each tool only reads its own: they inherit each other's. Claude Code's HTTP hooks send `CLAUDE_CODE_ENTRYPOINT` in the `X-TM-One-Entrypoint` header (`allowedEnvVars`), used when the body has no `entrypoint`: the hub learns where a session runs even when it didn't see it start (the app opened, or restarted, after it). The hub turns it into `origin` (see Outputs) and keeps it for the events that come without it.
-
 Response: **always `200` with an empty body**, sent immediately. Claude Code treats an empty body as success and never blocks. Invalid JSON is ignored.
 
 | `hook_event_name` | State |
@@ -54,26 +52,22 @@ Response: `200` with the current display as JSON, or `400` if the state is unkno
   "global": "waiting",
   "bands": ["waiting"],
   "sessions": [
-    { "key": "claude:9f3a21c0", "agent": "claude", "origin": "app", "project": "feedae", "cwd": "/Users/…/feedae",
+    { "key": "claude:9f3a21c0", "agent": "claude", "project": "feedae", "cwd": "/Users/…/feedae",
       "state": "thinking", "since": 1764443625000, "tracked": true, "source": "PreToolUse" }
   ],
   "timestamp": 1764443630000
 }
 ```
 - `global`: the highest-priority state among tracked sessions.
-- `origin`: `app` when the session runs in a desktop app, from `entrypoint`: `claude-desktop…` (the Claude app), `local-agent` (Cowork), `Codex` or any name with both `codex` and `desktop`, such as `codex_work_desktop` (the Codex app). Empty otherwise: terminal, IDE, unknown, or a session the hub didn't see start whose hooks predate the `X-TM-One-Entrypoint` header.
+- `sessions`: most urgent first, then in order of arrival.
 - `project`: the name of the session's folder. Empty when there is none, or when the folder is one an app made for itself rather than a project: inside the system's app data (`~/Library` on macOS, `%APPDATA%` and `%LOCALAPPDATA%` on Windows, where the Claude app keeps its scratch sessions and Cowork's) or temporary folders, or the Codex app's folder for a conversation without a project (`~/Documents/Codex/<date>/…`). `cwd` keeps the folder either way.
 - `bands`: in `priority` mode, `[global]`. In `bands` mode, one state per active tracked session, at most 4, in order of arrival. Equals `["idle"]` when no session is active.
 
-### `GET /api/stream` (Server-Sent Events)
-For tools that follow the display. The app itself reads the hub directly.
-- `event: state`: the full display, on every change.
-- `event: sound`: `"chime"` when a tracked session enters `waiting`, `"ding"` when it enters `done`.
+### Sounds
+`chime` when a tracked session enters `waiting`, `ding` when it enters `done`. The app plays them in its window and on the cube (`sound`, below).
 
 ## Settings
-- `POST /api/mode` `{ "mode": "priority" | "bands" }`
-- `POST /api/track` `{ "key": "claude:9f3a…", "track": false }`: for the current session only.
-- `POST /api/rule` `{ "cwd": "/Users/…/personal", "ignore": true }`: permanent rule, by folder prefix.
+The display mode (`priority` or `bands`), a session switched off, and the ignored project folders (by folder prefix): set in the app's window, which runs the hub. They are kept in `~/.tm-one/settings.local.json`, read by `node hub/server.js` too.
 
 Errors are returned as `{ "error": "<message>" }`.
 
@@ -86,7 +80,7 @@ Errors are returned as `{ "error": "<message>" }`.
 | `idle` with no event | 1 h | session removed |
 
 ## Security
-- The local hub listens on `127.0.0.1` only (the standalone `node hub/server.js` can take `--lan`). It serves no web page (`GET` on anything else → `404`).
+- The local hub listens on `127.0.0.1` only. It serves no web page (`GET` on anything else → `404`).
 - A request from a web page of another site is rejected (`403`), whatever its method: `Sec-Fetch-Site` `cross-site` or `same-site`, or an `Origin` that isn't the hub. So is a request whose `Host` isn't `localhost`, `127.0.0.1` or `[::1]` (DNS rebinding). Hooks and curl send none of these.
 - Claude Code sends the whole hook JSON to the hub, prompt and tool output included, over the loopback interface. The relay sends only the fields listed under `/hook`. The hub keeps only event names, session identifiers and folder paths, and the cube receives nothing but the display.
 
@@ -104,7 +98,7 @@ When the cube is plugged into the computer, the desktop app (`desktop/`) sends i
 | cube → app | `tm-one <protocol> <version>` | Answer to `hello`, e.g. `tm-one 1 0.1.0`. This document is protocol `1`. |
 | app → cube | `show <state> [<state>…]` | The display: 1 to 4 bands, each `idle`, `thinking`, `waiting` or `done`. In priority mode, a single band. A line with an unknown state is ignored entirely. |
 | app → cube | `led <state>` | The board's own LED, which shows a single state: `global` from `GET /api/state`. Sent right after every `show` line. A `show` line also puts its first band on this LED, so an app that never sends `led` still lights it right in priority mode. Firmware before 0.2.0 ignores this line and picks the state itself. |
-| app → cube | `sound chime` / `sound ding` | Same as the `sound` event of `/api/stream`. |
+| app → cube | `sound chime` / `sound ding` | See "Sounds". |
 | app → cube | `bye` | The app is leaving (quit, uninstall): the cube shows its white dot at once instead of after 30 s. Sent after `show idle` and `led idle`, which firmware before 0.3.0 (which ignores `bye`) needs to go dark. |
 | any → cube | `test` | Wiring test: lights 1 LED through D0, 2 through D1 … 11 through D10, 3 s each, until the next `show` line. For diagnosis only. |
 | app → cube | `pair <secret>` | USB only. The secret that lets this app drive the cube over Bluetooth: 16 bytes in 32 hex digits. The cube keeps it in its flash (written only when it changes) and drops a Bluetooth connection proved with the previous one. Firmware before 0.4.0 ignores this line. |

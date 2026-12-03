@@ -1,16 +1,16 @@
 #!/bin/sh
 # Flashes the TM-ONE firmware onto a XIAO ESP32-S3 (macOS or Linux).
 #
-#   sh firmware/flash.sh [--pin D0] [--port /dev/cu.usbmodem2101] [--no-backup] [--sketch test-matrix]
+#   sh firmware/flash.sh [--pin D0] [--port /dev/cu.usbmodem2101] [--backup] [--sketch test-matrix]
 #
 #   --pin         the pin wired to the matrix DIN (default D0)
 #   --port        the board's serial port (default: the first USB modem found)
-#   --no-backup   skip saving what the board holds now
+#   --backup      first save what the board holds now (its whole flash) to ~/.tm-one/backups/:
+#                 for a board that ran something else worth keeping
 #   --sketch      another program from this folder: test-matrix lights the matrix without any library
 #
 # The first run downloads arduino-cli to ~/.tm-one/tools, then the ESP32 support for
 # Arduino and the Adafruit NeoPixel library (about 7 GB, in Arduino's usual folder).
-# Before writing, it saves the board's whole flash to ~/.tm-one/backups/.
 # Quit the TM-ONE app first: it holds the serial port while the cube is connected.
 set -eu
 
@@ -24,13 +24,13 @@ FLASH_SIZE=0x800000  # 8 MB on the XIAO ESP32-S3
 
 PIN=D0
 PORT=""
-BACKUP=1
+BACKUP=0
 SKETCH=tm-one
 while [ $# -gt 0 ]; do
   case "$1" in
     --pin) PIN="$2"; shift 2 ;;
     --port) PORT="$2"; shift 2 ;;
-    --no-backup) BACKUP=0; shift ;;
+    --backup) BACKUP=1; shift ;;
     --sketch) SKETCH="$2"; shift 2 ;;
     *) echo "Unknown option: $1" >&2; exit 1 ;;
   esac
@@ -105,7 +105,7 @@ if [ "$BACKUP" = 1 ]; then
   [ -n "$DATA" ] || DATA="$HOME/Library/Arduino15"
   ESPTOOL=$(ls "$DATA"/packages/esp32/tools/esptool_py/*/esptool "$DATA"/packages/esp32/tools/esptool_py/*/esptool.py 2>/dev/null | tail -n 1 || true)
   if [ -z "$ESPTOOL" ]; then
-    echo "esptool not found in $DATA: cannot back up. Run again with --no-backup to flash anyway." >&2
+    echo "esptool not found in $DATA: cannot back up. Run again without --backup to flash anyway." >&2
     exit 1
   fi
   mkdir -p "$HOME/.tm-one/backups"
@@ -122,7 +122,7 @@ if [ "$BACKUP" = 1 ]; then
     until "$ESPTOOL" --chip esp32s3 --port "$PORT" --baud 921600 read_flash "$OFFSET" "$CHUNK" "$PARTS/$i.bin" >"$PARTS/log" 2>&1; do
       if [ "$tries" -ge 3 ]; then
         tail -n 5 "$PARTS/log" >&2
-        echo "Backup failed at $OFFSET. Nothing was written to the board. Run again, or with --no-backup." >&2
+        echo "Backup failed at $OFFSET. Nothing was written to the board. Run again, or without --backup." >&2
         rm -rf "$PARTS"
         exit 1
       fi

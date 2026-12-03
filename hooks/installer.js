@@ -13,8 +13,6 @@
  *   --full                Claude Code: also recent events (API errors, MCP dialogs)
  *   --app <TM-ONE.app>    the hooks run with the Node.js inside this app (macOS), through
  *                         hooks/tm-one-node: no Node.js needed on the computer. The app passes it.
- *   --backups-to-trash    uninstall: move the firmware backups to the Trash instead of keeping them
- *   --background          return at once, and do the rest in a detached process (hooks/tm-one-node)
  *   --dry-run             prints the result without writing anything
  *
  * What it writes:
@@ -48,9 +46,6 @@ const CODEX_EVENTS = [
 const APP_FILES = ['package.json', 'hooks/relay.js', 'hooks/installer.js', 'hooks/uninstall.js', 'hooks/tm-one-node', 'src/config.js'];
 const LAUNCHER = 'hooks/tm-one-node';
 const MARKER = 'X-TM-One';
-// Where the session runs (cli, claude-vscode, claude-desktop…), on every HTTP hook: Claude Code
-// fills in the variable itself (allowedEnvVars), so the hub knows it even for a session it didn't see start.
-const ENTRYPOINT_HEADER = 'X-TM-One-Entrypoint';
 
 const HELP = `TM-ONE: connects Claude Code and Codex to the TM-ONE app.
 
@@ -104,21 +99,13 @@ function relayCommand(relay, agent, launcher) {
   return `${launcher ? `"${launcher}" "${relay}"` : `node "${relay}"`} --agent ${agent}`;
 }
 
-/**
- * Claude Code: HTTP hooks, except SessionStart (commands only), which goes through the relay.
- * That one also lets hooks/tm-one-node notice an app put in the Trash. The HTTP ones send
- * CLAUDE_CODE_ENTRYPOINT in a header, as the relay does in its body.
- */
+/** Claude Code: HTTP hooks, except SessionStart (commands only), which goes through the relay. */
 function claudeHooks({ relay, full = false, launcher }) {
   const out = {};
   for (const ev of full ? [...EVENTS, ...FULL_EVENTS] : EVENTS) {
     out[ev] = ev === 'SessionStart'
       ? { type: 'command', command: relayCommand(relay, 'claude', launcher), timeout: 3 }
-      : {
-        type: 'http', url: `${config.BASE}/hook?agent=claude`, timeout: 2,
-        headers: { [MARKER]: '1', [ENTRYPOINT_HEADER]: '$CLAUDE_CODE_ENTRYPOINT' },
-        allowedEnvVars: ['CLAUDE_CODE_ENTRYPOINT'],
-      };
+      : { type: 'http', url: `${config.BASE}/hook?agent=claude`, timeout: 2, headers: { [MARKER]: '1' } };
   }
   return out;
 }
@@ -183,14 +170,6 @@ function run(args, {
   }
   if (words[0] === 'help' || args.includes('--help') || args.includes('-h')) { log(HELP); return 0; }
   const uninstall = words[0] === 'uninstall';
-  // From the hook launcher: answer at once and work in a process of its own, which outlives the hook
-  // (Codex stops a hook after 3 s).
-  if (args.includes('--background')) {
-    require('child_process').spawn(process.execPath, [__filename, ...args.filter((a) => a !== '--background')], {
-      detached: true, stdio: 'ignore', env,
-    }).unref();
-    return 0;
-  }
   const dryRun = args.includes('--dry-run');
   const show = (p) => (p.startsWith(home + path.sep) ? `~${p.slice(home.length)}` : p);
 
@@ -271,10 +250,8 @@ function run(args, {
     // One tool's or one project's hooks leave the rest in place: the copy serves the others.
     if (full) {
       if (uninstaller.hasData(dataDir)) {
-        const trash = args.includes('--backups-to-trash') ? path.join(home, '.Trash') : null;
-        const { kept, trashed } = uninstaller.removeData(dataDir, { trash });
+        const kept = uninstaller.removeData(dataDir);
         report.push(`  ${'Files'.padEnd(12)} ${show(dataDir)}, deleted${kept ? ' except the firmware backups' : ''}`);
-        if (trashed) report.push(`  ${'Backups'.padEnd(12)} moved to the Trash: ${show(trashed)}`);
         if (kept) notes.push(`Kept: ${show(kept)}, what the board held before TM-ONE (see firmware/flash.sh). Delete it once you no longer need it.`);
       }
       const found = appData ? appDirs.filter((d) => fs.existsSync(d)) : [];

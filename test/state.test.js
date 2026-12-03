@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { TmOne, stateFromHook, originOf, projectName, appPlaces } = require('../src/state');
+const { TmOne, stateFromHook, projectName, appPlaces } = require('../src/state');
 
 const ev = (name, session = 's1', extra = {}) => ({ hook_event_name: name, session_id: session, cwd: '/Users/me/Projects/feedae', ...extra });
 
@@ -95,23 +95,26 @@ test('sounds: chime when an agent starts waiting, ding when it finishes', () => 
   assert.deepEqual(sounds, [null, 'chime', null, 'ding']);
 });
 
-test('origin: kept from the event that carries it, empty when unknown', () => {
+test('sessions: most urgent first, then in order of arrival', () => {
   const t = new TmOne();
-  t.hook(ev('UserPromptSubmit', 'old'));
-  assert.equal(t.display().sessions[0].origin, '', 'a session the hub did not see start');
-  t.hook(ev('SessionStart', 'v', { entrypoint: 'claude-desktop' }));
-  t.hook(ev('Notification', 'v', { notification_type: 'idle_prompt' }));
-  t.hook(ev('Stop', 'v'));
-  const v = t.display().sessions.find((s) => s.key === 'claude:v');
-  assert.equal(v.origin, 'app');
-  assert.equal(v.state, 'done');
-  t.hook(ev('SessionStart', 'n', { entrypoint: 42 }));
-  assert.equal(t.display().sessions.find((s) => s.key === 'claude:n').origin, '', 'only a string');
+  t.hook(ev('Stop', 'a'));
+  t.hook(ev('UserPromptSubmit', 'b'));
+  t.hook(ev('SessionStart', 'c'));
+  t.hook(ev('UserPromptSubmit', 'd'));
+  t.hook(ev('PermissionRequest', 'e'));
+  assert.deepEqual(t.display().sessions.map((s) => s.key), ['claude:e', 'claude:b', 'claude:d', 'claude:a', 'claude:c']);
 });
 
-test('origin: only the desktop apps are marked, Claude and Codex', () => {
-  for (const e of ['claude-desktop', 'claude-desktop-3p', 'local-agent', 'Codex', 'codex_work_desktop']) assert.equal(originOf(e), 'app', e);
-  for (const e of ['cli', 'claude-vscode', 'codex_vscode', 'codex_cli_rs', 'sdk-ts', 'desktop', '', undefined, 42]) assert.equal(originOf(e), '', String(e));
+test('transitions: each change of state once, for the log', () => {
+  const seen = [];
+  const t = new TmOne({ onTransition: ({ from, to, source }) => seen.push(`${from}→${to} (${source})`) });
+  t.hook(ev('UserPromptSubmit'));
+  t.hook(ev('PreToolUse'));                                  // still thinking
+  t.hook(ev('Notification', 's1', { notification_type: 'idle_prompt' }));  // no state
+  t.hook(ev('Stop'));
+  t.hook(ev('SessionEnd'));
+  t.hook(ev('SessionEnd'));                                  // already gone
+  assert.deepEqual(seen, ['null→thinking (UserPromptSubmit)', 'thinking→done (Stop)', 'done→end (SessionEnd)']);
 });
 
 test('project: the folder\'s name, none in a folder an app made for itself', () => {

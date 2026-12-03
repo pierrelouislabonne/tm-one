@@ -9,10 +9,7 @@
 
 const os = require('os');
 const path = require('path');
-
-const STATES = ['idle', 'thinking', 'done', 'waiting'];
-// An agent at work (or waiting for the user) always wins over one that has finished.
-const PRIORITY = { idle: 0, done: 1, thinking: 2, waiting: 3 };
+const { STATES, PRIORITY, SOUNDS, MAX_BANDS, byUrgency } = require('./states');
 
 // Claude Code and Codex events → state. `null` = ignored, 'end' = session over.
 const WAITING_NOTIFICATIONS = new Set(['permission_prompt', 'elicitation_dialog', 'elicitation_url_dialog', 'agent_needs_input']);
@@ -48,23 +45,12 @@ function stateFromHook(ev) {
 }
 
 const DEFAULTS = {
-  maxBands: 4,
+  maxBands: MAX_BANDS,
   thinkingTimeout: 20 * 60e3,  // no news for 20 min while "thinking" → idle
   doneTimeout: 10 * 60e3,      // "done" turns itself off after 10 min
   waitingTimeout: 30 * 60e3,   // unhandled "waiting" after 30 min → idle
   forgetTimeout: 60 * 60e3,    // idle session with no event for 1 h → removed
 };
-
-/**
- * 'app' when the session runs in a desktop app (the Claude app, Cowork, the Codex app), from the
- * `entrypoint` the relay sends; '' otherwise (terminal, IDE, unknown). The Codex app has called
- * itself `Codex`, then `codex_work_desktop`: any name with both words counts.
- */
-function originOf(entrypoint) {
-  const e = typeof entrypoint === 'string' ? entrypoint : '';
-  const codexApp = e === 'Codex' || (/codex/i.test(e) && /desktop/i.test(e));
-  return /^claude-desktop/.test(e) || e === 'local-agent' || codexApp ? 'app' : '';
-}
 
 /**
  * Folders where apps work without a project, so a session there is in no one's project:
@@ -106,57 +92,60 @@ function projectName(cwd, places = appPlaces()) {
 }
 
 class TmOne {
+  /**
+   * options: the saved settings (mode, rules), the timeouts (DEFAULTS), `places` (appPlaces), and
+   * onTransition({ agent, cwd, from, to, source }), called when a session changes state.
+   */
   constructor(options = {}) {
     this.opts = { ...DEFAULTS, ...options };
     this.sessions = new Map();      // key "agent:session" → session
     this.mode = options.mode || 'priority';       // 'priority' | 'bands'
     this.rules = { ignore: [], ...(options.rules || {}) }; // ignored folder prefixes
-    this.choices = new Map(Object.entries(options.choices || {})); // key → true/false (checkbox)
+    this.choices = new Map();       // key → true/false (a session's switch, until it goes)
     this.order = 0;
     this.listeners = new Set();
     this.places = options.places || appPlaces(); // folders that are no one's project
   }
 
   // ------------------------------------------------------------ inputs
-  /**
-   * Raw event from a Claude Code or Codex hook (its JSON). `entrypoint`, added by the relay,
-   * tells where the session runs; the session keeps it for the events that come without it.
-   */
+  /** Raw event from a Claude Code or Codex hook (its JSON). */
   hook(ev, agent = 'claude', now = Date.now()) {
     if (!ev || typeof ev !== 'object' || !ev.session_id) return null;
     const state = stateFromHook(ev);
-    const origin = originOf(ev.entrypoint);
     if (state === null) {
-      this._touch(agent, ev.session_id, ev.cwd, now, origin);
+      this._touch(agent, ev.session_id, ev.cwd, now);
       return null;
     }
-    return this.signal({ agent, session: ev.session_id, state, cwd: ev.cwd, source: ev.hook_event_name, origin }, now);
+    return this.signal({ agent, session: ev.session_id, state, cwd: ev.cwd, source: ev.hook_event_name }, now);
   }
 
-  /** Generic signal: { agent, session, state: idle|thinking|waiting|done|end, cwd, origin } */
-  signal({ agent = 'other', session = 'default', state, cwd = '', source = '', origin = '' }, now = Date.now()) {
+  /** Generic signal: { agent, session, state: idle|thinking|waiting|done|end, cwd } */
+  signal({ agent = 'other', session = 'default', state, cwd = '', source = '' }, now = Date.now()) {
     if (state !== 'end' && !STATES.includes(state)) return null;
     const key = `${agent}:${session}`;
     const before = this.display(now);
+    const from = this.sessions.has(key) ? this.sessions.get(key).state : null;
     if (state === 'end') {
       this.sessions.delete(key);
     } else {
-      const s = this._touch(agent, session, cwd, now, origin);
+      const s = this._touch(agent, session, cwd, now);
       if (s.state !== state) { s.state = state; s.since = now; }
       s.source = source;
+    }
+    if (state !== from && (state !== 'end' || from) && this.opts.onTransition) {
+      this.opts.onTransition({ agent, cwd, from, to: state, source });
     }
     return this._notify(before, now);
   }
 
-  _touch(agent, session, cwd, now, origin = '') {
+  _touch(agent, session, cwd, now) {
     const key = `${agent}:${session}`;
     let s = this.sessions.get(key);
     if (!s) {
-      s = { key, agent, session, cwd: cwd || '', project: projectName(cwd, this.places), origin: '', state: 'idle', since: now, updated: now, rank: this.order++ };
+      s = { key, agent, session, cwd: cwd || '', project: projectName(cwd, this.places), state: 'idle', since: now, updated: now, rank: this.order++ };
       this.sessions.set(key, s);
     }
     if (cwd && cwd !== s.cwd) { s.cwd = cwd; s.project = projectName(cwd, this.places); }
-    if (origin) s.origin = origin;
     s.updated = now;
     return s;
   }
@@ -207,6 +196,7 @@ class TmOne {
   }
 
   // ------------------------------------------------------------ output
+  /** What the cube shows, and the sessions, most urgent first (then in order of arrival). */
   display(now = Date.now()) {
     const list = [...this.sessions.values()].sort((a, b) => a.rank - b.rank);
     const tracked = list.filter((s) => this.isTracked(s));
@@ -215,15 +205,14 @@ class TmOne {
     // bands: active tracked sessions (≠ idle), in order of arrival, keeping the most urgent if there are too many
     let active = tracked.filter((s) => s.state !== 'idle');
     if (active.length > this.opts.maxBands) {
-      active = [...active].sort((a, b) => PRIORITY[b.state] - PRIORITY[a.state] || a.rank - b.rank)
-        .slice(0, this.opts.maxBands).sort((a, b) => a.rank - b.rank);
+      active = [...active].sort(byUrgency).slice(0, this.opts.maxBands).sort((a, b) => a.rank - b.rank);
     }
     return {
       mode: this.mode,
       global,
       bands: this.mode === 'bands' ? (active.length ? active.map((s) => s.state) : ['idle']) : [global],
-      sessions: list.map((s) => ({
-        key: s.key, agent: s.agent, origin: s.origin, project: s.project, cwd: s.cwd, state: s.state,
+      sessions: [...list].sort(byUrgency).map((s) => ({
+        key: s.key, agent: s.agent, project: s.project, cwd: s.cwd, state: s.state,
         since: s.since, tracked: this.isTracked(s), source: s.source || '',
       })),
       timestamp: now,
@@ -234,13 +223,13 @@ class TmOne {
 
   _notify(before, now) {
     const after = this.display(now);
-    const signature = (d) => JSON.stringify([d.mode, d.global, d.bands, d.sessions.map((s) => [s.key, s.state, s.tracked, s.project, s.origin])]);
+    const signature = (d) => JSON.stringify([d.mode, d.global, d.bands, d.sessions.map((s) => [s.key, s.state, s.tracked, s.project])]);
     if (signature(before) === signature(after)) return after;
-    // chime: a tracked session just entered "waiting"; short ding: entered "done"
+    // The sound of the most urgent state a followed session just entered (SOUNDS), if any.
     const statesBefore = new Map(before.sessions.map((s) => [s.key, s.state]));
     const entered = (st) => after.sessions.some((s) => s.tracked && s.state === st && statesBefore.get(s.key) !== st);
-    const sound = entered('waiting') ? 'chime' : entered('done') ? 'ding' : null;
-    for (const fn of this.listeners) fn(after, sound);
+    const sound = [...STATES].reverse().filter((st) => SOUNDS[st]).find(entered);
+    for (const fn of this.listeners) fn(after, sound ? SOUNDS[sound] : null);
     return after;
   }
 
@@ -249,4 +238,4 @@ class TmOne {
   }
 }
 
-module.exports = { TmOne, stateFromHook, originOf, projectName, appPlaces, appFolder, STATES, PRIORITY };
+module.exports = { TmOne, stateFromHook, projectName, appPlaces, appFolder };

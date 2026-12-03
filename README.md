@@ -74,7 +74,7 @@ Either way, it removes everything TM-ONE added to this computer:
 | What | How |
 |---|---|
 | Hooks in `~/.claude/settings.json` and `~/.codex/hooks.json` | the TM-ONE ones only, after a backup |
-| `~/.tm-one` | deleted, except `backups/`: what the board held before it was flashed |
+| `~/.tm-one` | deleted, except `backups/` if `firmware/flash.sh --backup` made any: what the board held before it was flashed |
 | The desktop app's settings, its pairing with the cube, and its log | deleted (macOS: `~/Library/Application Support/TM-ONE` and `~/Library/Logs/TM-ONE`) |
 
 Then restart any open Claude Code or Codex session (and, from a terminal, quit the app). `--dry-run` lists what would go, without removing anything. `--claude` or `--codex` only removes that tool's hooks.
@@ -92,7 +92,7 @@ Left in place: the ESP32 support for Arduino that `firmware/flash.sh` installs (
 | `Interrupt` (Codex) | Idle |
 | `SessionEnd` | The session disappears |
 
-- **Claude Code** sends its events over HTTP, straight to the hub. `SessionStart` only accepts commands: it goes through `hooks/relay.js`, which also lets a trashed app clean up after itself (see [Packaging](#packaging-dmg)).
+- **Claude Code** sends its events over HTTP, straight to the hub. `SessionStart` only accepts commands: it goes through `hooks/relay.js`.
 - **Codex** has no HTTP hooks: every event goes through `hooks/relay.js`, which forwards only what the hub reads (event, session, folder), never the prompt or the tools' output.
 - Codex has no `Notification` event: amber lights up for permission requests, not for a question asked in the chat (the cube turns green instead). Pressing Escape during a turn (`Interrupt`) puts the cube back to idle. Hooks must run on your computer: Codex in the cloud isn't seen.
 - **Not yet tried on a real Codex.** The hooks follow OpenAI's documentation, but the exact event payloads still need to be checked.
@@ -164,8 +164,7 @@ To ship without that warning, an Apple Developer Program membership (99 € a ye
 
 - The app writes its location to `~/.tm-one/app/app-path` at every launch, and refreshes the relay there and the hooks of the connected tools, so they match its version. Hooks that wouldn't change aren't rewritten.
 - **Moved** since (and not opened again yet)? The launcher finds it with Spotlight, by its bundle id, and remembers the new place.
-- **In the Trash?** At the next command hook (a Claude Code session start, any Codex event), the launcher removes TM-ONE with the Node.js of the trashed app, in the background (the hook returns at once): hooks and files. The firmware backups are moved to the Trash too (`TM-ONE firmware backups`), so they go when it is emptied, and can be put back until then. More events meanwhile don't start a second cleanup.
-- **Nowhere** (a disk unplugged, the Trash already emptied): it does nothing and says nothing, and the agents carry on.
+- **In the Trash, or nowhere** (a disk unplugged): it does nothing and says nothing, and the agents carry on. The hooks stay until TM-ONE is uninstalled ([Uninstalling](#uninstalling)): uninstall from the app before trashing it.
 
 ### Releasing
 
@@ -199,12 +198,13 @@ Each session is tracked separately (key `agent:session`). Subagents are attached
 
 ```
 src/state.js             state logic (events → states, priorities, timeouts)
+src/states.js            the states, their order, names and sounds: shared by the hub, the app and its window
 src/config.js            the paths and the address shared by the hub, the hooks and the app
-hub/server.js            local hub, dependency-free HTTP server: /hook, /state, live stream, settings. Run by the app.
+hub/server.js            local hub, dependency-free HTTP server: /hook, /state, /api/state, settings. Run by the app.
 hooks/relay.js           stdin → hub relay (Codex, and Claude Code's SessionStart), keeping only what the hub reads
 hooks/installer.js       connects Claude Code and Codex (the app's Connect, npx), and uninstalls
 hooks/uninstall.js       the rest of an uninstall: TM-ONE's files
-hooks/tm-one-node        hook launcher for the packaged app: its Node.js, wherever it is, and cleanup once trashed
+hooks/tm-one-node        hook launcher for the packaged app: its Node.js, wherever it is
 desktop/                 menu bar app (Electron): the hub, the cube on screen, display over USB or Bluetooth, firmware updates, agent connection, settings
 desktop/firmware/        the cube's firmware the app carries: built by scripts/firmware.js, not in git
 firmware/                XIAO ESP32-S3 + 8×8 matrix: USB and Bluetooth, and flash.sh
@@ -222,7 +222,7 @@ CONTRIBUTING.md          commit conventions
 npm test
 ```
 
-The tests cover event mapping, a full turn, priorities across multiple agents, bands mode, tracking and per-project rules, timeouts, sounds, the hub (hook, generic signal, live stream, settings, protection against other sites and DNS rebinding, no web page), the relay (forwarding, only the fields the hub reads, silence with the app quit), the installer (both tools, merge, backup, removal, detection, the copied relay), the uninstall (files, firmware backups kept), the launcher (the app's Node.js, a moved or trashed app) and the desktop app's logic (the hub it runs, a busy port, cube detection, USB serial link and the setup's test light, pairing, the Bluetooth link against a simulated cube (proof, pieces, a cube paired elsewhere, searching again) and its UUIDs matching the firmware's, the firmware it carries (manifest, every byte checked, what to offer), the flasher (serialport as a Web Serial port, each part at its address, another chip left alone), setup progress, agent detection, connection and refresh at launch, the log, menu bar icons), update checks and the release (one version everywhere, the workflow, the firmware rebuilt only with a new version), without Electron.
+The tests cover event mapping, a full turn, priorities across multiple agents, bands mode, tracking and per-project rules, timeouts, sounds, the hub (hook, generic signal, settings, its log, protection against other sites and DNS rebinding, no web page), the relay (forwarding, only the fields the hub reads, silence with the app quit), the installer (both tools, merge, backup, removal, detection, the copied relay), the uninstall (files, firmware backups kept), the launcher (the app's Node.js, a moved or trashed app) and the desktop app's logic (the hub it runs, a busy port, cube detection, USB serial link and the setup's test light, pairing, the cube over USB then Bluetooth and back, its firmware update and install, what the menu and the window say about it, the Bluetooth link against a simulated cube (proof, pieces, a cube paired elsewhere, searching again) and its UUIDs matching the firmware's, the firmware it carries (manifest, every byte checked, what to offer), the flasher (serialport as a Web Serial port, each part at its address, another chip left alone), setup progress, agent detection, connection and refresh at launch, the log, menu bar icons), update checks and the release (one version everywhere, the workflow, the firmware rebuilt only with a new version), without Electron.
 
 ## Contributing
 

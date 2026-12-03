@@ -15,9 +15,9 @@
  * asleep), it does so after 30 s without news.
  * During the setup, preview() lights the cube on its own, over whatever the agents are doing.
  */
+const { STATES, MAX_BANDS } = require('./core').load('src/states');
+
 const PROTOCOL = 1;  // the lines of PROTOCOL.md, "USB serial", that this app speaks
-const STATES = ['idle', 'thinking', 'waiting', 'done'];
-const MAX_BANDS = 4;
 
 /** The line that puts a display (GET /api/state) on the cube's matrix. */
 function showLine(display) {

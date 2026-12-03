@@ -72,9 +72,7 @@ test('install: Claude Code gets HTTP hooks, SessionStart goes through the copied
     } else {
       assert.equal(mine[0].type, 'http');
       assert.equal(mine[0].url, 'http://localhost:4747/hook?agent=claude');
-      assert.ok('X-TM-One' in mine[0].headers);
-      assert.equal(mine[0].headers['X-TM-One-Entrypoint'], '$CLAUDE_CODE_ENTRYPOINT', 'where the session runs');
-      assert.deepEqual(mine[0].allowedEnvVars, ['CLAUDE_CODE_ENTRYPOINT'], 'Claude Code fills in only the variables listed');
+      assert.deepEqual(mine[0].headers, { 'X-TM-One': '1' }, 'how TM-ONE knows its own hooks');
     }
   }
   assert.ok(fs.readdirSync(path.join(h, '.claude')).some((f) => f.startsWith('settings.json.before-tm-one-')), 'backup');
@@ -356,52 +354,20 @@ test('launcher: an app moved since is found again by Spotlight, and remembered',
   assert.equal(fs.readFileSync(path.join(h, '.tm-one', 'app', 'app-path'), 'utf8').trim(), moved);
 });
 
-async function waitFor(check, ms = 10000) {
-  const until = Date.now() + ms;
-  while (!check()) {
-    if (Date.now() > until) throw new Error('timed out');
-    await new Promise((r) => setTimeout(r, 50));
-  }
-}
-
-test('launcher: the app in the Trash removes TM-ONE in the background; backups join it', unixOnly, async () => {
+test('launcher: an app in the Trash is never run, and the hooks stay until TM-ONE is uninstalled', unixOnly, () => {
   const h = home();
-  const settings = path.join(h, '.claude', 'settings.json');
-  fs.writeFileSync(settings, JSON.stringify({ model: 'opus', hooks: { Stop: [{ hooks: [FOREIGN] }] } }));
   const apps = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-one-apps-'));
-  const bundle = fakeApp(apps);
-  install(h, ['--app', bundle]);
-  fs.mkdirSync(path.join(h, '.tm-one', 'backups'));
-  fs.writeFileSync(path.join(h, '.tm-one', 'backups', 'xiao.bin'), 'flash');
-  // Dragged to the Trash.
+  install(h, ['--app', fakeApp(apps)]);
+  // Dragged to the Trash: where the app last recorded itself, and where Spotlight would find it.
   fs.mkdirSync(path.join(h, '.Trash'));
-  fs.renameSync(bundle, path.join(h, '.Trash', 'TM-ONE.app'));
-
-  const t0 = Date.now();
-  assert.equal(launch(h, ['ignored.js', '--agent', 'codex'], { stdin: '{}' }), '', 'silent');
-  assert.ok(Date.now() - t0 < 2000, 'the hook returns at once');
-  assert.equal(launch(h, ['ignored.js', '--agent', 'codex']), '', 'another event meanwhile');
-  assert.deepEqual(calls(apps).map((c) => c.replace(h, '~')),
-    ['1 ~/.tm-one/app/hooks/installer.js uninstall --backups-to-trash --background'], 'one cleanup only');
-
-  await waitFor(() => !fs.existsSync(path.join(h, '.tm-one')));
-  assert.deepEqual(readJson(settings), { model: 'opus', hooks: { Stop: [{ hooks: [FOREIGN] }] } }, 'only TM-ONE\'s hooks went');
-  assert.equal(fs.existsSync(path.join(h, '.codex', 'hooks.json')), false);
-  assert.equal(fs.readFileSync(path.join(h, '.Trash', 'TM-ONE firmware backups', 'xiao.bin'), 'utf8'), 'flash');
-});
-
-test('uninstall --backups-to-trash: a second set of backups gets a dated name', () => {
-  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-one-data-'));
-  const trash = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-one-trash-'));
-  for (let i = 0; i < 2; i++) {
-    fs.mkdirSync(path.join(data, 'backups'), { recursive: true });
-    fs.writeFileSync(path.join(data, 'backups', `b${i}.bin`), String(i));
-    const r = uninstaller.removeData(data, { trash });
-    assert.equal(r.kept, null);
-    assert.ok(r.trashed.startsWith(path.join(trash, 'TM-ONE firmware backups')));
-  }
-  assert.equal(fs.readdirSync(trash).length, 2);
-  assert.equal(fs.existsSync(data), false);
+  const trashed = path.join(h, '.Trash', 'TM-ONE.app');
+  fs.renameSync(path.join(apps, 'TM-ONE.app'), trashed);
+  fs.writeFileSync(path.join(h, '.tm-one', 'app', 'app-path'), `${trashed}\n`);
+  const mdfind = path.join(apps, 'mdfind');
+  fs.writeFileSync(mdfind, `#!/bin/sh\necho "${trashed}"\n`, { mode: 0o755 });
+  assert.equal(launch(h, ['x.js', '--agent', 'codex'], { stdin: '{}', mdfind }), '', 'silent');
+  assert.deepEqual(calls(apps), [], 'not run');
+  assert.ok(readJson(path.join(h, '.codex', 'hooks.json')).hooks.Stop, 'hooks kept');
 });
 
 test('launcher: an app nowhere to be found (disk unplugged, Trash emptied): silent, nothing removed', unixOnly, () => {

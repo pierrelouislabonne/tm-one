@@ -14,7 +14,7 @@ const { PORT } = core.load('src/config');
 
 /**
  * onState(display) · onSound('chime' | 'ding') · onStatus(up, message)
- * Returns { display(), apply(name, body), signal(query), stop(), up }.
+ * Returns { display(), apply(name, body), stop(), up }.
  */
 function run({ port = PORT, dataDir, log = null, retry = 5000, onState, onSound, onStatus } = {}) {
   const hub = createHub({ ...(dataDir ? { dataDir } : {}), log });
@@ -46,7 +46,6 @@ function run({ port = PORT, dataDir, log = null, retry = 5000, onState, onSound,
   return {
     display: () => hub.tmOne.display(),
     apply: hub.apply,
-    signal: hub.signal,
     stop() { stopped = true; clearTimeout(timer); up = false; return hub.close(); },
     get up() { return up; },
   };

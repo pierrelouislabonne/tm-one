@@ -16,19 +16,12 @@
  *     to the agent's context.
  *   - Always exit code 0: a missing cube must never get in the agent's way.
  *
- * Environment variables:
- *   TMONE_URL                the hub's address, for development (default http://localhost:4747)
- *   CLAUDE_CODE_ENTRYPOINT   set by Claude Code: where the session runs (cli, claude-vscode,
- *                            claude-desktop…). Sent along as `entrypoint`, for Claude Code.
- *   CODEX_INTERNAL_ORIGINATOR_OVERRIDE   set by the Codex app (Codex) and the VS Code extension
- *                            (codex_vscode), not by the CLI. Sent as `entrypoint`, for Codex.
- * Each tool only reads its own: a Codex started from a Claude Code session inherits Claude Code's.
+ * TMONE_URL: the hub's address, for development (default http://localhost:4747).
  */
 const config = require('../src/config');
 
 const FIELDS = ['hook_event_name', 'session_id', 'cwd', 'notification_type', 'agent_id'];
 const SEND_TIMEOUT = 1500;
-const MAX_ENTRYPOINT = 40;
 
 function readStdin() {
   return new Promise((resolve) => {
@@ -38,13 +31,6 @@ function readStdin() {
     process.stdin.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
     process.stdin.on('error', () => resolve(''));
   });
-}
-
-/** Where the session runs, as the tool itself says it, or ''. */
-function entrypoint(agent, env) {
-  if (agent === 'claude') return env.CLAUDE_CODE_ENTRYPOINT || '';
-  if (agent === 'codex') return env.CODEX_INTERNAL_ORIGINATOR_OVERRIDE || '';
-  return '';
 }
 
 /** The fields of a hook's JSON that the hub reads, or null when it isn't a JSON object. */
@@ -74,8 +60,6 @@ async function send(base, agent, ev) {
 async function relay({ body, agent = 'other', env = process.env } = {}) {
   const ev = pick(body);
   if (!ev) return 'invalid';
-  const origin = entrypoint(agent, env);
-  if (origin) ev.entrypoint = String(origin).slice(0, MAX_ENTRYPOINT);
   const base = (env.TMONE_URL || config.BASE).replace(/\/+$/, '');
   return (await send(base, agent, ev)) ? 'sent' : 'absent';
 }

@@ -2,8 +2,8 @@
 /**
  * Removes TM-ONE's files from this computer (installer.js removes the hooks): its folder,
  * ~/.tm-one, and the desktop app's own folders (its data, and its log on macOS). Firmware
- * backups (~/.tm-one/backups) are kept: they are the only way back to what the board held
- * before TM-ONE.
+ * backups (~/.tm-one/backups, made by firmware/flash.sh --backup) are kept: they are the only
+ * way back to what the board held before TM-ONE.
  *
  * Dependency-free, like the rest of hooks/: it also runs from the copy in ~/.tm-one/app.
  */
@@ -22,29 +22,15 @@ function hasData(dataDir) {
 }
 
 /**
- * Deletes what TM-ONE wrote in its folder. Firmware backups are kept where they are or, with
- * `trash` (the Trash folder), moved there: they go when the Trash is emptied, like the app.
- * Returns { kept, trashed }: where the backups now are, if any.
+ * Deletes what TM-ONE wrote in its folder, except the firmware backups (firmware/flash.sh --backup).
+ * Returns where they are, or null when there are none.
  */
-function removeData(dataDir, { trash } = {}) {
+function removeData(dataDir) {
   for (const e of DATA_ENTRIES) fs.rmSync(path.join(dataDir, e), { recursive: true, force: true });
   const backups = path.join(dataDir, BACKUPS);
-  let kept = null;
-  let trashed = null;
-  try {
-    if (!fs.readdirSync(backups).length) fs.rmdirSync(backups);
-    else if (trash && fs.existsSync(trash)) trashed = moveTo(backups, trash, 'TM-ONE firmware backups');
-    if (fs.existsSync(backups)) kept = backups;
-  } catch { /* none */ }
+  try { if (!fs.readdirSync(backups).length) fs.rmdirSync(backups); } catch { /* none */ }
   try { fs.rmdirSync(dataDir); } catch { /* not empty: backups, or someone else's files */ }
-  return { kept, trashed };
-}
-
-/** Moves a folder into `dir` under `name`, or `name <date>` when taken. Returns the new path, or null. */
-function moveTo(from, dir, name) {
-  let to = path.join(dir, name);
-  if (fs.existsSync(to)) to = path.join(dir, `${name} ${new Date().toISOString().slice(0, 19).replace(/[T:]/g, (c) => (c === 'T' ? ' ' : '.'))}`);
-  try { fs.renameSync(from, to); return to; } catch { return null; }
+  return fs.existsSync(backups) ? backups : null;
 }
 
 /**

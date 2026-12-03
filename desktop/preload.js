@@ -4,7 +4,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('tmOne', {
   platform: process.platform,  // 'darwin': no title bar, the traffic lights sit in the sidebar
-  status: () => ipcRenderer.invoke('status'),
+  status: () => ipcRenderer.invoke('status'),  // with `connection`: what to say about the cube (lib/view.js)
+  words: () => ipcRenderer.invoke('words'),  // { labels, agents }: the states' and the agents' names (src/states.js)
   connect: (id) => ipcRenderer.invoke('connect', id),
   disconnect: (id) => ipcRenderer.invoke('disconnect', id),
   retryLink: () => ipcRenderer.invoke('retry-link'),

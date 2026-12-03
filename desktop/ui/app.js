@@ -44,7 +44,9 @@ function changed(node, key) {
 }
 
 // ---------------------------------------------------------------- words
-const LABELS = { idle: 'Idle', thinking: 'Thinking', waiting: 'Waiting', done: 'Done' };
+// The states' and the agents' names, from the app (src/states.js), before the first render.
+let LABELS = {};
+let AGENTS = {};
 const LOOKS = { idle: 'Pulsing white dot', thinking: 'Breathing blue', waiting: 'Blinking amber', done: 'Solid green' };
 const MEANINGS = {
   idle: 'No active agent.',
@@ -52,10 +54,7 @@ const MEANINGS = {
   waiting: 'An agent needs you.',
   done: 'An agent has finished: your turn.',
 };
-const AGENTS = { claude: 'Claude Code', codex: 'Codex', test: 'Test' };
-const PRIORITY = { idle: 0, done: 1, thinking: 2, waiting: 3 };
 const agentName = (id) => AGENTS[id] || id;
-const byUrgency = (a, b) => PRIORITY[b.state] - PRIORITY[a.state];  // stable: arrival order within a state
 const connected = (t) => t.hooks;
 
 function ago(ms) {
@@ -106,86 +105,10 @@ window.addEventListener('focus', () => document.body.classList.remove('inactive'
 // ---------------------------------------------------------------- the cube's link
 const overBluetooth = (s) => Boolean(s && s.via === 'bluetooth');
 const cubeReady = (s) => Boolean(s && (s.cube || overBluetooth(s)) && s.link && s.link.state === 'ready');
-const FLASH_IT = 'Flash it again: sh firmware/flash.sh, from the repository.';
 
-/** Plugged in: whether the cube can carry on without the cable. */
-function wirelessNote(s) {
-  if (s.wireless === 'paired') return 'Paired: unplug it, it carries on over Bluetooth.';
-  if (s.wireless === 'unsupported') return 'Its firmware has no Bluetooth: flash it again to use it without the cable.';
-  return '';
-}
-
-/** A paired cube, unplugged: looking for it over Bluetooth, or why it can't. */
-function bluetoothView(b) {
-  if (b.state === 'unauthorized') {
-    return { tone: 'warn', short: 'Bluetooth not allowed', title: 'TM-ONE may not use Bluetooth', detail: 'Allow it in System Settings › Privacy & Security › Bluetooth, then try again.', retry: true };
-  }
-  if (b.state === 'powered-off') return { tone: 'warn', short: 'Bluetooth is off', title: 'Bluetooth is off', detail: 'Turn it on to reach the cube without the cable, or plug it in.' };
-  if (b.state === 'unavailable') return { tone: 'warn', short: 'Bluetooth unavailable', title: 'Bluetooth unavailable', detail: b.message || 'Plug the cube in over USB.' };
-  if (b.state === 'connecting') return { tone: 'pulse', short: 'Connecting…', title: 'Connecting over Bluetooth…' };
-  return {
-    tone: 'pulse', short: 'Looking for the cube', title: 'Looking for the cube over Bluetooth…',
-    detail: b.refused === 'denied' ? 'A cube nearby is paired with another computer. Plug yours in once to pair it with this one.'
-      : b.refused === 'unpaired' ? 'A cube nearby isn\'t paired yet: plug it in once.'
-        : 'Put it within reach of this computer, or plug it in.',
-    retry: Boolean(b.refused),
-  };
-}
-
-const percent = (p) => `${Math.round((p || 0) * 100)} %`;
-
-/**
- * The link to the cube, with what the app can write on it: the update being written, the one that
- * failed, or the one to offer. A dot, a few words for the sidebar, a row for Cube › Connection.
- */
-function linkView(s) {
-  const f = s.flash;
-  if (f && f.state === 'flashing') {
-    return { tone: 'pulse', short: 'Updating the cube…', title: `Updating the cube to ${f.to}…`, detail: 'Keep it plugged in: it restarts on its own.', aside: percent(f.progress) };
-  }
-  if (f && f.state === 'failed') {
-    return { tone: 'warn', short: 'Update failed', title: `The update to ${f.to} failed`, detail: `${f.message} Try again, or flash it by hand: sh firmware/flash.sh.`, update: 'Try Again' };
-  }
-  const v = baseLinkView(s);
-  const o = s.offer;
-  if (!o) return v;
-  if (o.action === 'install') return { ...v, detail: 'If this board is your cube\'s, TM-ONE can install its firmware: it replaces what the board runs now.', retry: false, update: 'Install TM-ONE' };
-  if (!o.usb) return { ...v, detail: `Firmware ${o.to} is available: plug the cube in to update it.` };
-  if (o.required) return { ...v, detail: `TM-ONE can update it to ${o.to}.`, retry: false, update: 'Update the Cube' };
-  return { ...v, detail: `Firmware ${o.to} is available.`, update: 'Update the Cube' };
-}
-
-function baseLinkView(s) {
-  const link = s.link || { state: 'off' };
-  if (overBluetooth(s)) {
-    if (link.state === 'ready') return { tone: 'ok', short: 'Cube connected', title: 'Connected over Bluetooth', aside: `Firmware ${link.version}` };
-    if (link.state === 'incompatible') {
-      return link.update === 'app'
-        ? { tone: 'warn', short: 'Needs a newer TM-ONE', title: `The cube's firmware ${link.version} needs a newer TM-ONE`, detail: 'Update TM-ONE in General, then try again.', retry: true }
-        : { tone: 'warn', short: 'Firmware too old', title: `The cube's firmware ${link.version} is too old`, detail: `Plug it in, then: ${FLASH_IT}`, retry: true };
-    }
-    return { tone: 'pulse', short: 'Connecting…', title: 'Connecting over Bluetooth…' };
-  }
-  if (s.cube) {
-    if (link.state === 'ready') return { tone: 'ok', short: 'Cube connected', title: 'Connected over USB', detail: wirelessNote(s), aside: `Firmware ${link.version}`, tip: s.cube.path };
-    if (link.state === 'no-firmware') return { tone: 'warn', short: 'No TM-ONE firmware', title: 'This board has no TM-ONE firmware', detail: 'Flash it: sh firmware/flash.sh, from the repository.', retry: true };
-    if (link.state === 'incompatible') {
-      return link.update === 'app'
-        ? { tone: 'warn', short: 'Needs a newer TM-ONE', title: `The cube's firmware ${link.version} needs a newer TM-ONE`, detail: 'Update TM-ONE in General, then try again.', retry: true }
-        : { tone: 'warn', short: 'Firmware too old', title: `The cube's firmware ${link.version} is too old`, detail: FLASH_IT, retry: true };
-    }
-    if (link.state === 'error') {
-      return { tone: 'warn', short: 'Port unavailable', title: 'The cube\'s port is unavailable', detail: link.message || 'Another program holds it. Close it, then try again.', retry: true };
-    }
-    return { tone: 'pulse', short: 'Connecting…', title: 'Connecting to the cube…', aside: s.cube.name };
-  }
-  if (s.paired) return bluetoothView(s.bluetooth || { state: 'off' });
-  if (s.usbError) return { tone: 'warn', short: 'USB detection unavailable', title: 'USB detection unavailable', detail: s.usbError };
-  return { tone: '', short: 'No cube plugged in', title: 'No cube plugged in', detail: 'Plug it in with a USB-C cable that carries data: some only charge.' };
-}
-
+/** The dot and few words in the sidebar, the row in Cube › Connection: status.connection (lib/view.js). */
 function renderConnection(s) {
-  const v = linkView(s);
+  const v = s.connection;
   $('deviceDot').className = `dot ${v.tone}`;
   $('deviceText').textContent = v.short;
   const box = $('connection');
@@ -203,7 +126,6 @@ function renderConnection(s) {
 // ---------------------------------------------------------------- the cube on screen
 const flash = { state: null, timer: null };  // a light tried for a few seconds: Try a light, the setup's Show
 const SHOW_FOR = 4000;
-const SOUND_OF = { waiting: 'chime', done: 'ding' };
 
 /** Paints one cube on screen; only when its light changes, so that the blinking keeps its rhythm. */
 function paintCube(ids, bands, global) {
@@ -251,8 +173,8 @@ function renderHero(s, display) {
     sub.textContent = '';
     return;
   }
-  const tracked = display.sessions.filter((x) => x.tracked);
-  const top = [...tracked].sort(byUrgency)[0];
+  const tracked = display.sessions.filter((x) => x.tracked);  // most urgent first: the hub's order
+  const top = tracked[0];
   $('stateText').textContent = LABELS[display.global];
   if (!top || top.state === 'idle') {
     const any = (s.tools || []).some(connected);
@@ -289,7 +211,7 @@ function twins(sessions) {
 
 function sessionRow(x, same) {
   const name = x.project || agentName(x.agent);
-  const where = [agentName(x.agent), x.origin === 'app' ? 'desktop app' : null].filter(Boolean).join(', ');
+  const where = agentName(x.agent);
   const id = x.key.split(':').slice(1).join(':').slice(0, 6);
   const time = el('span', { className: 'sub' });
   since(time, x.since);
@@ -344,7 +266,7 @@ function renderSessions(s, display) {
       any ? null : ['agents', 'Connect an agent']));
   } else {
     const same = twins(display.sessions);
-    const followed = display.sessions.filter((x) => x.tracked).sort(byUrgency);
+    const followed = display.sessions.filter((x) => x.tracked);
     const others = display.sessions.filter((x) => !x.tracked);
     body.replaceChildren(...[
       followed.length
@@ -536,12 +458,11 @@ function syncPreview(sound) {
   tm.preview(want, Boolean(sound));
 }
 
-/** Shows a light for a few seconds, on screen, on the cube and in the menu bar, with its sound. */
+/** Shows a light for a few seconds, on screen, on the cube and in the menu bar, with its sound (played by the app). */
 function flashLight(state) {
   clearTimeout(flash.timer);
   flash.state = state;
   syncPreview(true);
-  play(SOUND_OF[state]);
   showProgress(state);
   flash.timer = setTimeout(() => { flash.state = null; showProgress(null); syncPreview(); repaint(); }, SHOW_FOR);
   repaint();
@@ -576,22 +497,13 @@ function repaint() {
   if (setup.open) renderSetup();
 }
 
-/** The plug step, from the cube's status. */
+const QUIT_FIRST = 'Quit TM-ONE from the menu bar first: it holds the cube\'s port. Open it again afterwards: the setup picks up here.';
+
+/** The plug step: what the app says about the cube (status.connection, lib/view.js), and the setup's own question once it answers. */
 function plugView(s) {
-  const link = s.link || { state: 'off' };
-  const name = s.cube && s.cube.name;
   const without = setup.only ? [] : [['skip-cube', 'Continue without the cube']];
-  const flashIt = () => el('span', {}, 'Quit TM-ONE from the menu bar, run ', el('code', { textContent: 'sh firmware/flash.sh' }), ' from the repository, then open TM-ONE again: the setup picks up here.');
-  const f = s.flash;
-  const o = s.offer;
-  if (f && f.state === 'flashing') {
-    return { dot: 'pulse', text: `Updating the cube to ${f.to}… ${percent(f.progress)}`, note: 'Keep it plugged in: it restarts on its own, then this step goes on.', actions: [] };
-  }
-  if (f && f.state === 'failed') {
-    return { dot: 'warn', text: `The update to ${f.to} failed`, help: [f.message, flashIt()], actions: [['update-cube', 'Try Again', true], ...without] };
-  }
   if (cubeReady(s)) {
-    const text = `Cube connected${overBluetooth(s) ? ' over Bluetooth' : ''}, firmware ${link.version}`;
+    const text = `Cube connected${overBluetooth(s) ? ' over Bluetooth' : ''}, firmware ${s.link.version}`;
     if (setup.answer === 'no') {
       return {
         dot: 'ok', text,
@@ -610,63 +522,22 @@ function plugView(s) {
       actions: [['yes', 'Yes, It\'s Green', true], ['no', 'No']],
     };
   }
-  if (s.cube && link.state === 'no-firmware') {
-    if (o && o.action === 'install') {
-      return {
-        dot: 'warn', text: `${name}: no TM-ONE firmware`,
-        help: ['This board didn\'t answer like a TM-ONE.', 'If it is your cube\'s board, TM-ONE can install its firmware. It replaces what the board runs now.'],
-        actions: [['update-cube', 'Install TM-ONE', true], ['retry', 'Try Again'], ...without],
-      };
-    }
-    return {
-      dot: 'warn', text: `${name}: no TM-ONE firmware`,
-      help: ['This board didn\'t answer like a TM-ONE.', flashIt()],
-      actions: [['retry', 'Try Again', true], ...without],
-    };
-  }
-  if (s.cube && link.state === 'incompatible' && o && o.usb) {
-    return {
-      dot: 'warn', text: `${name}: firmware ${link.version} too old`,
-      help: ['The cube speaks an older protocol than this app.', `TM-ONE can update it to ${o.to}.`],
-      actions: [['update-cube', 'Update the Cube', true], ...without],
-    };
-  }
-  if (s.cube && link.state === 'incompatible') {
-    const newer = link.update === 'app';
-    return {
-      dot: 'warn', text: `${name}: firmware ${link.version} ${newer ? 'needs a newer TM-ONE' : 'too old'}`,
-      help: newer
-        ? ['The cube speaks a newer protocol than this app.', 'Update TM-ONE (Not Now, then General › Check for Updates), then try again.']
-        : ['The cube speaks an older protocol than this app.', flashIt()],
-      actions: [['retry', 'Try Again', true], ...without],
-    };
-  }
-  if (s.cube && link.state === 'error') {
-    return {
-      dot: 'warn', text: `${name}: port unavailable`,
-      help: ['Another program holds the cube (a serial monitor, the Arduino IDE, esptool). Close it, then try again.', link.message],
-      actions: [['retry', 'Try Again', true], ...without],
-    };
-  }
-  if (s.cube) return { dot: 'pulse', text: `Cube found on ${name}. Saying hello…`, actions: without };
-  if (s.usbError) return { dot: 'warn', text: 'USB detection unavailable', help: [s.usbError], actions: without };
-  if (s.paired) {
-    return {
-      dot: 'pulse', text: 'Looking for the cube…',
-      note: 'Plug it in, or put it within reach: it is paired with this computer over Bluetooth.',
-      actions: without,
-    };
-  }
-  return {
-    dot: 'pulse', text: 'Looking for the cube…',
-    note: 'Use a USB-C cable that carries data: some only charge. No cube yet? Carry on: this step comes back when you plug it in.',
-    actions: without,
-  };
+  const c = s.connection;
+  const writing = s.flash && s.flash.state === 'flashing';
+  const actions = [
+    ...(c.update ? [['update-cube', c.update, true]] : []),
+    ...(c.retry ? [['retry', 'Try Again', !c.update]] : []),
+    ...(writing ? [] : without),
+  ];
+  const view = { dot: c.tone, text: writing ? `${c.title} ${c.aside}` : c.title, actions };
+  if (c.tone === 'warn') return { ...view, help: [c.detail, c.byHand ? QUIT_FIRST : null] };
+  const later = !s.cube && !s.paired ? 'No cube yet? Carry on: this step comes back when you plug it in.' : null;
+  return { ...view, note: [c.detail, later].filter(Boolean).join(' ') };
 }
 
 function renderPlug(s) {
   const body = $('plugBody');
-  if (!changed(body, [cubeReady(s), s.link, s.cube && s.cube.name, s.via, s.paired, s.usbError, s.offer, s.flash, setup.answer, setup.only])) return null;
+  if (!changed(body, [cubeReady(s), s.connection, s.link, setup.answer, setup.only])) return null;
   const v = plugView(s);
   $('plugTitle').textContent = cubeReady(s) ? 'Your cube is connected' : 'Plug in your cube';
   body.replaceChildren(...[
@@ -748,10 +619,10 @@ function renderSetup() {
   renderSetupCube(s);
 }
 
-/** "Try it" ticks a light once a real agent (not a test signal) has shown it. */
+/** "Try it" ticks a light once a real agent has shown it. */
 function trackSeen(s) {
   if (setup.step !== 'try' || !s.display) return;
-  for (const x of s.display.sessions) if (x.tracked && x.agent !== 'test') setup.seen.add(x.state);
+  for (const x of s.display.sessions) if (x.tracked) setup.seen.add(x.state);
 }
 
 // ---------------------------------------------------------------- render
@@ -836,7 +707,7 @@ async function toolClick(e, box) {
 $('tools').addEventListener('click', (e) => toolClick(e, $('message')));
 $('setupTools').addEventListener('click', (e) => toolClick(e, $('setupMessage')));
 
-// Every setting returns the new display: show it right away, the live stream follows.
+// Every setting returns the new display: show it right away, the status follows.
 async function act(promise) {
   const display = await promise;
   if (display && current) render({ ...current, display });
@@ -927,5 +798,8 @@ tm.onOpenSettings(() => {
   show('general', true);
 });
 
-tm.onStatus(render);
-tm.status().then(render);
+Promise.all([tm.words(), tm.status()]).then(([words, s]) => {
+  ({ labels: LABELS, agents: AGENTS } = words);
+  tm.onStatus(render);
+  render(s);
+});
