@@ -19,6 +19,7 @@ const setup = require('../desktop/lib/setup');
 const journal = require('../desktop/lib/log');
 const core = require('../desktop/lib/core');
 const view = require('../desktop/lib/view');
+const { focus, plan } = require('../desktop/lib/focus');
 const { Cube } = require('../desktop/lib/cube');
 const { EventEmitter } = require('node:events');
 
@@ -261,7 +262,7 @@ test('menu: the followed sessions, in the hub\'s order (most urgent first)', () 
   const items = menu.template(menuStatus({ display: { global: 'waiting', sessions } }), MAC);
   const rows = items.filter((i) => i.icon && i.icon.startsWith('state:'));
   assert.deepEqual(rows.map((r) => r.label), ['tm-one', 'api', 'site', 'docs'], 'ignored sessions are left out');
-  assert.deepEqual(rows[0], { label: 'tm-one', sublabel: 'Waiting · Claude Code', icon: 'state:waiting', action: 'open', toolTip: '/code/tm-one' });
+  assert.deepEqual(rows[0], { label: 'tm-one', sublabel: 'Waiting · Claude Code', icon: 'state:waiting', action: 'jump', session: 'claude:4', toolTip: '/code/tm-one' });
   assert.equal(rows[1].sublabel, 'Thinking · Codex');
   const failed = menu.template(menuStatus({ display: { global: 'error', sessions: [{ key: 'claude:9', agent: 'claude', project: 'api', state: 'error', error: 'rate_limit', tracked: true }] } }), MAC);
   assert.equal(find(failed, 'api').sublabel, 'Error · Claude Code · Usage limit reached', 'why, in a few words');
@@ -799,6 +800,25 @@ test('view: the connection adds the firmware the app can write', () => {
   assert.equal(view.connection({ ...ready, cube: null, via: 'bluetooth', offer: { ...offer, usb: false } }).detail, 'Firmware 0.5.0 is available: plug the cube in to update it.');
   assert.equal(view.connection({ ...ready, flash: { state: 'flashing', to: '0.5.0', progress: 0.416 } }).aside, '42 %');
   assert.equal(view.connection({ ...ready, flash: { state: 'failed', to: '0.5.0', message: 'Timed out.' } }).update, 'Try Again');
+});
+
+// ------------------------------------------------------------------ jump to a session (lib/focus.js)
+test('focus: the session\'s tab in Terminal or iTerm2 by its tty, any other app as a whole', async () => {
+  const calls = [];
+  const run = (answers) => (cmd, args, _o, cb) => { calls.push([cmd, args.at(-1)]); setImmediate(() => cb(null, answers.shift() || '')); };
+  const mac = (answers) => ({ platform: 'darwin', run: run(answers) });
+  assert.equal(await focus({ tty: '/dev/ttys003', app: 'com.apple.Terminal' }, mac(['found'])), true);
+  assert.deepEqual(calls, [['osascript', '/dev/ttys003']], 'the tty as the script\'s argument');
+  calls.length = 0;
+  assert.equal(await focus({ tty: '/dev/ttys003', app: 'com.googlecode.iterm2' }, mac(['missing', ''])), true);
+  assert.deepEqual(calls, [['osascript', '/dev/ttys003'], ['open', 'com.googlecode.iterm2']], 'tab gone: the app all the same');
+  calls.length = 0;
+  assert.equal(await focus({ tty: '/dev/ttys003', app: 'com.microsoft.VSCode' }, mac([''])), true);
+  assert.deepEqual(calls, [['open', 'com.microsoft.VSCode']]);
+  assert.equal(await focus({ tty: '', app: '' }, mac([])), false, 'a session started before TM-ONE: nowhere to go');
+  assert.equal(await focus({ app: 'com.apple.Terminal' }, { platform: 'linux', run: run([]) }), false, 'macOS only');
+  assert.deepEqual(plan({ tty: '/dev/ttys1" & quit', app: 'com.apple.Terminal' }), ['open', ['-b', 'com.apple.Terminal']], 'a strange tty never reaches the script');
+  assert.equal(plan({ app: 'x" & do shell script "y' }), null);
 });
 
 // ------------------------------------------------------------------ the cube, over USB or Bluetooth (lib/cube.js)

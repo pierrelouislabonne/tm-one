@@ -147,6 +147,17 @@ test('error: wins over waiting, in both modes, rings the chime, and goes idle af
   assert.equal(t.display().sessions.find((s) => s.key === 'claude:b').state, 'idle');
 });
 
+test('whereabouts: the tty and app from SessionStart, kept for the later events; anything else is dropped', () => {
+  const t = new TmOne();
+  t.hook(ev('SessionStart', 'w', { tty: '/dev/ttys003', app: 'com.apple.Terminal' }));
+  t.hook(ev('UserPromptSubmit', 'w'));
+  const w = t.display().sessions.find((s) => s.key === 'claude:w');
+  assert.deepEqual([w.tty, w.app], ['/dev/ttys003', 'com.apple.Terminal']);
+  t.hook(ev('SessionStart', 'x', { tty: '/dev/ttys1; rm -rf ~', app: 'a" & do shell script "x' }));
+  const x = t.display().sessions.find((s) => s.key === 'claude:x');
+  assert.deepEqual([x.tty, x.app], ['', '']);
+});
+
 test('sessions: most urgent first, then in order of arrival', () => {
   const t = new TmOne();
   t.hook(ev('Stop', 'a'));

@@ -19,6 +19,8 @@ Priority, highest first: `error` › `waiting` › `thinking` › `done` › `id
 ### `POST /hook?agent=claude`
 Body: the JSON of a Claude Code or Codex hook. Claude Code sends it whole (HTTP hook), Codex through `hooks/relay.js` (`?agent=codex`), which keeps only the fields used: `hook_event_name`, `session_id`, `cwd`, `notification_type` (for `Notification`), `agent_id` (present inside a subagent) and `error` (for `StopFailure`).
 
+At `SessionStart` (Claude Code's goes through the relay too), the relay adds where the session can be found again, on macOS: `tty`, its terminal (`/dev/ttys003`), and `app`, the bundle id of the app it runs in (`com.apple.Terminal`), from `__CFBundleIdentifier` or else the app in front. The session keeps them for its later events. The menu bar uses them to bring the session forward.
+
 Response: **always `200` with an empty body**, sent immediately. Claude Code treats an empty body as success and never blocks. Invalid JSON is ignored.
 
 | `hook_event_name` | State |
@@ -55,7 +57,7 @@ Response: `200` with the current display as JSON, or `400` if the state is unkno
   "sessions": [
     { "key": "claude:9f3a21c0", "agent": "claude", "project": "feedae", "cwd": "/Users/…/feedae",
       "state": "thinking", "since": 1764443625000, "tracked": true, "source": "PreToolUse",
-      "error": "" }
+      "error": "", "tty": "/dev/ttys003", "app": "com.apple.Terminal" }
   ],
   "timestamp": 1764443630000
 }
@@ -63,6 +65,7 @@ Response: `200` with the current display as JSON, or `400` if the state is unkno
 - `global`: the highest-priority state among tracked sessions.
 - `sessions`: most urgent first, then in order of arrival.
 - `error`: while the session is in `error`, why: `StopFailure`'s type (`rate_limit`, `authentication_failed`, `billing_error`, `server_error`…), `unknown` for a type TM-ONE doesn't know, empty after a generic signal.
+- `tty`, `app`: where the session runs, from its `SessionStart` (see `/hook`), or empty.
 - `project`: the name of the session's folder. Empty when there is none, or when the folder is one an app made for itself rather than a project: inside the system's app data (`~/Library` on macOS, `%APPDATA%` and `%LOCALAPPDATA%` on Windows, where the Claude app keeps its scratch sessions and Cowork's) or temporary folders, or the Codex app's folder for a conversation without a project (`~/Documents/Codex/<date>/…`). `cwd` keeps the folder either way.
 - `bands`: in `priority` mode, `[global]`. In `bands` mode, one state per active tracked session, at most 4, in order of arrival. Equals `["idle"]` when no session is active.
 
@@ -86,7 +89,7 @@ Errors are returned as `{ "error": "<message>" }`.
 ## Security
 - The local hub listens on `127.0.0.1` only. It serves no web page (`GET` on anything else → `404`).
 - A request from a web page of another site is rejected (`403`), whatever its method: `Sec-Fetch-Site` `cross-site` or `same-site`, or an `Origin` that isn't the hub. So is a request whose `Host` isn't `localhost`, `127.0.0.1` or `[::1]` (DNS rebinding). Hooks and curl send none of these.
-- Claude Code sends the whole hook JSON to the hub, prompt and tool output included, over the loopback interface. The relay sends only the fields listed under `/hook`. The hub keeps only event names, session identifiers, folder paths and a `StopFailure`'s error type (never its message), and the cube receives nothing but the display.
+- Claude Code sends the whole hook JSON to the hub, prompt and tool output included, over the loopback interface. The relay sends only the fields listed under `/hook`. The hub keeps only event names, session identifiers, folder paths, a `StopFailure`'s error type (never its message) and where a session runs (`tty`, `app`), and the cube receives nothing but the display.
 
 ## USB serial (desktop app → cube)
 

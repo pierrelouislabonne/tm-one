@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { createHub } = require('../hub/server');
-const { relay, pick } = require('../hooks/relay');
+const { relay, pick, whereabouts, terminalOf } = require('../hooks/relay');
 
 const RELAY = path.join(__dirname, '..', 'hooks', 'relay.js');
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'tm-one-relay-'));
@@ -61,4 +61,26 @@ test('relay: hooks written by an earlier version (--start) still work', async ()
   const r = await run(['--agent', 'claude', '--start'], { hook_event_name: 'SessionStart', session_id: 'old1', cwd: '/tmp/o' }, { TMONE_URL: BASE });
   assert.equal(r.code, 0);
   assert.equal(hub.tmOne.sessions.get('claude:old1').state, 'idle');
+});
+
+test('relay: at SessionStart, where the session can be found again; no lookup on other events', async () => {
+  const where = () => ({ tty: '/dev/ttys007', app: 'com.apple.Terminal' });
+  await relay({ body: JSON.stringify({ hook_event_name: 'SessionStart', session_id: 'w1', cwd: '/tmp/w' }), agent: 'codex', env: { TMONE_URL: BASE }, where });
+  const s = hub.tmOne.display().sessions.find((x) => x.key === 'codex:w1');
+  assert.deepEqual([s.tty, s.app], ['/dev/ttys007', 'com.apple.Terminal']);
+  let asked = 0;
+  await relay({ body: JSON.stringify({ hook_event_name: 'Stop', session_id: 'w1' }), agent: 'codex', env: { TMONE_URL: BASE }, where: () => { asked += 1; return {}; } });
+  assert.equal(asked, 0);
+});
+
+test('relay: the app macOS names, else the one in front; the terminal of the closest ancestor that has one', () => {
+  const terminal = () => '/dev/ttys002';
+  assert.deepEqual(whereabouts({ platform: 'darwin', env: { __CFBundleIdentifier: 'com.googlecode.iterm2' }, terminal, front: () => 'com.other' }),
+    { tty: '/dev/ttys002', app: 'com.googlecode.iterm2' });
+  assert.deepEqual(whereabouts({ platform: 'darwin', env: {}, terminal: () => '', front: () => 'com.apple.Terminal' }), { app: 'com.apple.Terminal' });
+  assert.deepEqual(whereabouts({ platform: 'linux', env: { __CFBundleIdentifier: 'x' } }), {}, 'macOS only');
+  const ps = ' 1 0 ??\n 10 1 ttys004\n 20 10 ??\n 30 20 ??\n';
+  assert.equal(terminalOf(30, ps), '/dev/ttys004', 'a hook started without a terminal of its own');
+  assert.equal(terminalOf(1, ps), '');
+  assert.equal(terminalOf(30, ''), '', 'ps failed');
 });

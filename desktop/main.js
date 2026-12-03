@@ -27,6 +27,7 @@ const journal = require('./lib/log');
 const updates = require('./lib/updates');
 const firmware = require('./lib/firmware');
 const view = require('./lib/view');
+const { focus } = require('./lib/focus');
 const { Cube } = require('./lib/cube');
 
 const installer = core.load('hooks/installer');
@@ -94,13 +95,20 @@ function menuIcon(name) {
   });
 }
 
-const MENU_ACTIONS = { open: showWindow, settings: showSettings, retry: () => cube.retry(), update: openUpdate, flash: updateCube };
+/** A session clicked in the menu: its tab or its app forward (lib/focus.js), else the window's Sessions. */
+async function jump(key) {
+  const s = ((status.display && status.display.sessions) || []).find((x) => x.key === key);
+  if (s && await focus(s)) return;
+  showWindow();
+}
+
+const MENU_ACTIONS = { open: showWindow, settings: showSettings, retry: () => cube.retry(), update: openUpdate, flash: updateCube, jump };
 
 function electronMenu(items) {
-  return items.map(({ icon: name, action, submenu, ...item }) => ({
+  return items.map(({ icon: name, action, session, submenu, ...item }) => ({
     ...item,
     ...(name ? { icon: menuIcon(name) } : {}),
-    ...(action ? { click: () => MENU_ACTIONS[action]() } : {}),
+    ...(action ? { click: () => MENU_ACTIONS[action](session) } : {}),
     ...(submenu ? { submenu: electronMenu(submenu) } : {}),
   }));
 }

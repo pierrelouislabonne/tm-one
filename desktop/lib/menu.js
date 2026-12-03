@@ -9,8 +9,8 @@
  *   ↓ Update the Cube to 0.5.0…   a newer firmware in this app, or the update being written
  *   ───────
  *   Sessions
- *   ■ tm-one                      the sessions the cube follows, most urgent first
- *     Waiting · Claude Code
+ *   ■ tm-one                      the sessions the cube follows, most urgent first: a click brings
+ *     Waiting · Claude Code       the session's tab (or app) forward, see lib/focus.js
  *   ───────
  *   Open TM-ONE
  *   Settings…                     the window, on its General section: the settings live there
@@ -18,7 +18,8 @@
  *   Quit TM-ONE
  *
  * Icons are names: `state:<idle|thinking|waiting|done|error>` (the menu bar cube), `dot:<ok|warn|off>`,
- * or `symbol:<SF Symbol>` (macOS only). Actions: open, settings, retry, update, flash.
+ * or `symbol:<SF Symbol>` (macOS only). Actions: open, settings, retry, update, flash, and jump with
+ * `session`, the session's key.
  */
 
 const { LABELS, AGENTS, ERRORS } = require('./core').load('src/states');
@@ -100,7 +101,7 @@ function sessions(status, item) {
   const rows = list.slice(0, MAX_SESSIONS).map((s) => {
     const agent = AGENTS[s.agent] || s.agent;
     const where = [LABELS[s.state] || s.state, agent, s.state === 'error' && ERRORS[s.error]].filter(Boolean).join(' · ');
-    return item(s.project || agent, where, { icon: `state:${s.state}`, action: 'open', toolTip: (s.project && s.cwd) || undefined });
+    return item(s.project || agent, where, { icon: `state:${s.state}`, action: 'jump', session: s.key, toolTip: (s.project && s.cwd) || undefined });
   });
   if (list.length > MAX_SESSIONS) rows.push(item(`${list.length - MAX_SESSIONS} more in TM-ONE…`, null, { action: 'open' }));
   return rows;

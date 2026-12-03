@@ -74,6 +74,11 @@ function appPlaces({ home = os.homedir(), tmp = os.tmpdir(), env = process.env }
   };
 }
 
+// Where a session can be found again (the relay sends them at SessionStart): its terminal, and the
+// bundle id of the app it runs in (macOS). See desktop/lib/focus.js.
+const TTY = /^\/dev\/ttys\d{1,4}$/;
+const BUNDLE = /^[A-Za-z0-9][A-Za-z0-9.-]{0,99}$/;
+
 const norm = (p) => String(p).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
 const within = (p, dir) => Boolean(dir) && (p === dir || p.startsWith(`${dir}/`));
 
@@ -111,8 +116,8 @@ class TmOne {
 
   // ------------------------------------------------------------ inputs
   /**
-   * Raw event from a Claude Code or Codex hook (its JSON). Of it, the session keeps the folder and
-   * the error type of a StopFailure: no content.
+   * Raw event from a Claude Code or Codex hook (its JSON). Of it, the session keeps the folder, the
+   * error type of a StopFailure, and the tty and app the relay adds at SessionStart: no content.
    */
   hook(ev, agent = 'claude', now = Date.now()) {
     if (!ev || typeof ev !== 'object' || !ev.session_id) return null;
@@ -121,7 +126,11 @@ class TmOne {
     // session's id and no agent_id (claude-code#91419): only a turn under way can die of it.
     const current = this.sessions.get(`${agent}:${ev.session_id}`);
     if (ev.hook_event_name === 'StopFailure' && (!current || current.state !== 'thinking')) state = null;
-    const about = state === 'error' ? { error: Object.prototype.hasOwnProperty.call(ERRORS, ev.error) ? ev.error : 'unknown' } : {};
+    const about = {
+      ...(typeof ev.tty === 'string' && TTY.test(ev.tty) ? { tty: ev.tty } : {}),
+      ...(typeof ev.app === 'string' && BUNDLE.test(ev.app) ? { app: ev.app } : {}),
+      ...(state === 'error' ? { error: Object.prototype.hasOwnProperty.call(ERRORS, ev.error) ? ev.error : 'unknown' } : {}),
+    };
     if (state === null) {
       this._touch(agent, ev.session_id, ev.cwd, now, about);
       return null;
@@ -131,7 +140,7 @@ class TmOne {
 
   /**
    * Generic signal: { agent, session, state: idle|thinking|waiting|done|error|end, cwd }.
-   * `about`, from hook(): what the session keeps of the event ({ error }).
+   * `about`, from hook(): what the session keeps of the event ({ tty, app, error }).
    */
   signal({ agent = 'other', session = 'default', state, cwd = '', source = '', about = {} }, now = Date.now()) {
     if (state !== 'end' && !STATES.includes(state)) return null;
@@ -158,7 +167,7 @@ class TmOne {
     if (!s) {
       s = {
         key, agent, session, cwd: cwd || '', project: projectName(cwd, this.places), state: 'idle',
-        since: now, updated: now, rank: this.order++, error: '',
+        since: now, updated: now, rank: this.order++, error: '', tty: '', app: '',
       };
       this.sessions.set(key, s);
     }
@@ -233,7 +242,7 @@ class TmOne {
       sessions: [...list].sort(byUrgency).map((s) => ({
         key: s.key, agent: s.agent, project: s.project, cwd: s.cwd, state: s.state,
         since: s.since, tracked: this.isTracked(s), source: s.source || '',
-        error: s.state === 'error' ? s.error : '',
+        error: s.state === 'error' ? s.error : '', tty: s.tty, app: s.app,
       })),
       timestamp: now,
     };
