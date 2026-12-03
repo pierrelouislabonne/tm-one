@@ -50,7 +50,7 @@ const bool STATUS_LED_ACTIVE_LOW = true;
 
 // ------------------------------------------------------------------ protocol
 const int PROTOCOL = 1;
-const char *VERSION = "0.5.0";  // 0.5.0: error (desktop/lib/link.js, ERROR_SINCE)
+const char *VERSION = "0.5.1";  // 0.5.0: error (desktop/lib/link.js, ERROR_SINCE). 0.5.1: smooth breathing
 const uint32_t STALE_MS = 30000;
 const uint8_t MAX_BANDS = 4;
 
@@ -125,13 +125,30 @@ uint16_t pixel(uint8_t x, uint8_t y) {
   return y * MATRIX_W + x;
 }
 
+// At BRIGHTNESS 26 a channel only has 26 real steps: a breath through them shows each step.
+// So the brightness is applied here, in floats, and each pixel's channels are dithered in time:
+// what a frame can't show (the fraction below 1) is carried to the next, so that over a few
+// frames, at 200 a second, the eye sees the exact level in between.
+float carry[MATRIX_W * MATRIX_H][3];
+
+uint8_t dither(float v, float &e) {
+  float want = v * BRIGHTNESS / 255.0f + e;
+  int out = constrain((int)want, 0, 255);
+  e = want - out;
+  return out;
+}
+
+// r, g, b: 0 to 255, before the brightness.
+void put(uint16_t i, float r, float g, float b) {
+  matrix.setPixelColor(i, dither(r, carry[i][0]), dither(g, carry[i][1]), dither(b, carry[i][2]));
+}
+
 void render(uint32_t now) {
   // Bands are vertical: with 4 agents, 2 columns each.
   for (uint8_t x = 0; x < MATRIX_W; x++) {
     State s = bands[x * bandCount / MATRIX_W];
     float k = level(s, now);
-    uint32_t c = matrix.Color((uint8_t)(RGB[s][0] * k), (uint8_t)(RGB[s][1] * k), (uint8_t)(RGB[s][2] * k));
-    for (uint8_t y = 0; y < MATRIX_H; y++) matrix.setPixelColor(pixel(x, y), c);
+    for (uint8_t y = 0; y < MATRIX_H; y++) put(pixel(x, y), RGB[s][0] * k, RGB[s][1] * k, RGB[s][2] * k);
   }
   matrix.show();
   statusLed(level(led, now));
@@ -147,10 +164,12 @@ bool nothingToShow() {
 // A dim white dot, 2×2 in the middle, pulsing over 3 s. Unlike any state's light.
 void renderDot(uint32_t now) {
   float k = 0.1f + 0.9f * (0.5f - 0.5f * cosf(2 * PI * (now % 3000) / 3000.0f));
-  uint8_t v = (uint8_t)(160 * k);
-  matrix.clear();
-  for (uint8_t y = MATRIX_H / 2 - 1; y <= MATRIX_H / 2; y++)
-    for (uint8_t x = MATRIX_W / 2 - 1; x <= MATRIX_W / 2; x++) matrix.setPixelColor(pixel(x, y), matrix.Color(v, v, v));
+  float v = 160 * k;
+  for (uint8_t y = 0; y < MATRIX_H; y++)
+    for (uint8_t x = 0; x < MATRIX_W; x++) {
+      bool dot = x >= MATRIX_W / 2 - 1 && x <= MATRIX_W / 2 && y >= MATRIX_H / 2 - 1 && y <= MATRIX_H / 2;
+      put(pixel(x, y), dot ? v : 0, dot ? v : 0, dot ? v : 0);
+    }
   matrix.show();
   statusLed(lastMessage ? level(led, now) : 0);  // the board LED still follows the app's "led" line
 }
@@ -170,7 +189,7 @@ void renderTest(uint32_t now) {
     Serial.printf("test D%d: %d LED%s\n", step, step + 1, step ? "s" : "");
   }
   matrix.clear();
-  for (uint8_t i = 0; i <= step; i++) matrix.setPixelColor(i, matrix.Color(0, 255, 0));
+  for (uint8_t i = 0; i <= step; i++) matrix.setPixelColor(i, matrix.Color(0, BRIGHTNESS, 0));
   matrix.show();
   statusLed((now / 250) % 2 ? 1.0f : 0.0f);  // fast blinking: test running
 }
@@ -520,9 +539,10 @@ void setup() {
   pinMode(STATUS_LED, OUTPUT);
   if (BUZZER_PIN >= 0) pinMode(BUZZER_PIN, OUTPUT);
   matrix.begin();
-  matrix.setBrightness(BRIGHTNESS);
+  // No matrix.setBrightness(): put() applies BRIGHTNESS itself, finer than the library would.
   // Short dim flash at power-up: the matrix is wired and alive.
-  matrix.fill(matrix.Color(60, 60, 60));
+  const uint8_t flash = 60 * BRIGHTNESS / 255;
+  matrix.fill(matrix.Color(flash, flash, flash));
   matrix.show();
   delay(200);
   matrix.clear();
@@ -545,7 +565,7 @@ void loop() {
     bands[0] = IDLE; bandCount = 1; led = IDLE; lastMessage = 0;
   }
   updateSound(now);
-  if (now - lastFrame >= 20) {  // 50 frames per second
+  if (now - lastFrame >= 5) {  // 200 frames per second, for the dithering (a frame takes about 2 ms)
     lastFrame = now;
     if (testing) renderTest(now);
     else if (nothingToShow()) renderDot(now);
