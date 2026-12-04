@@ -41,6 +41,7 @@ function icon(d, size = 16) {
 }
 const ICONS = {
   more: 'M3.5 8h0 M8 8h0 M12.5 8h0',
+  go: 'M6 4.5h5.5V10 M11.5 4.5 4.5 11.5',
   terminal: 'M3.5 2.75h9a1.75 1.75 0 0 1 1.75 1.75v7a1.75 1.75 0 0 1-1.75 1.75h-9a1.75 1.75 0 0 1-1.75-1.75v-7A1.75 1.75 0 0 1 3.5 2.75Z M5 6.25 6.75 8 5 9.75 M8.75 10h2.5',
 };
 // The tags on the cube on screen: 12 × 12, from the design.
@@ -243,25 +244,35 @@ function sessionRow(x, same) {
     el('span', { className: 'text' },
       label,
       el('span', { className: 'sub', textContent: same.has(`${x.agent}|${x.project}`) ? `${where} · ${id}` : where })),
-    el('span', { className: 'when' }, el('span', { className: 'label', textContent: LABELS[x.state] }), time),
-    // Its tab or app forward, wherever it runs (lib/focus.js): macOS only.
-    tm.platform === 'darwin'
-      ? el('button', { type: 'button', className: 'button small go', textContent: 'Go to Session', 'aria-label': `Go to ${name}`, dataset: { focus: x.key } })
-      : null,
     // Its menu ignores the whole project: a session without one has none.
     x.project
       ? el('button', { type: 'button', className: 'icon-button', title: 'More', 'aria-label': `More for ${name}`, dataset: { menu: x.key } }, icon(ICONS.more))
       : el('span', { className: 'icon-spacer' }),
+    // The columns, under their titles (sessionHead): State, Follow, Go to Session.
+    el('span', { className: 'when' }, el('span', { className: 'label', textContent: LABELS[x.state] }), time),
     el('button', {
       type: 'button', className: 'switch', role: 'switch',
       'aria-checked': String(x.tracked), 'aria-label': `Follow ${name} on the cube`, dataset: { track: x.key },
-    }, el('span', { className: 'knob' })));
+    }, el('span', { className: 'knob' })),
+    // Its tab or app forward, wherever it runs (lib/focus.js): macOS only.
+    tm.platform === 'darwin'
+      ? el('button', { type: 'button', className: 'button small go', title: 'Go to Session', 'aria-label': `Go to ${name}`, dataset: { focus: x.key } }, icon(ICONS.go))
+      : null);
 }
 
-function group(title, rows) {
+/** The titles of a session row's columns, on its group's heading line. Each row names them already, for a screen reader. */
+function sessionHead() {
+  return el('span', { className: 'cols', 'aria-hidden': 'true' },
+    el('span', { className: 'col c-state', textContent: 'State' }),
+    el('span', { className: 'col c-follow', textContent: 'Follow' }),
+    tm.platform === 'darwin' ? el('span', { className: 'col c-go', textContent: 'Go to Session' }) : null);
+}
+
+function group(title, rows, head) {
   const id = `h-${title.toLowerCase().replace(/\W+/g, '-')}`;
+  const h3 = el('h3', { id, textContent: title });
   return el('section', { className: 'group-section', 'aria-labelledby': id },
-    el('h3', { id, textContent: title }),
+    head ? el('div', { className: 'group-head' }, h3, head) : h3,
     el('div', { className: 'group' }, ...rows));
 }
 
@@ -293,9 +304,9 @@ function renderSessions(s, display) {
     const others = display.sessions.filter((x) => !x.tracked);
     body.replaceChildren(...[
       followed.length
-        ? group('On the cube', followed.map((x) => sessionRow(x, same)))
+        ? group('On the cube', followed.map((x) => sessionRow(x, same)), sessionHead())
         : group('On the cube', [el('div', { className: 'row' }, el('span', { className: 'sub', textContent: 'None: every session is switched off.' }))]),
-      others.length ? group('Not followed', others.map((x) => sessionRow(x, same))) : null,
+      others.length ? group('Not followed', others.map((x) => sessionRow(x, same)), sessionHead()) : null,
       el('p', { className: 'footnote', textContent: 'A session shows up as soon as its agent works, and leaves after an hour of silence. Switch one off to keep it off the cube; its menu ignores its whole project.' }),
     ].filter(Boolean));
   }
@@ -743,8 +754,9 @@ async function act(promise) {
 /** A session's Go to Session: says so on the button, a moment, when it can't be found. */
 async function goTo(b) {
   if (await tm.focusSession(b.dataset.focus)) return;
-  b.textContent = 'Not Found';
-  setTimeout(() => { b.textContent = 'Go to Session'; }, 2000);
+  b.classList.add('missing');
+  b.replaceChildren('Not Found');
+  setTimeout(() => { b.classList.remove('missing'); b.replaceChildren(icon(ICONS.go)); }, 2000);
 }
 
 /** A switch answers on the click, before the app confirms. */
