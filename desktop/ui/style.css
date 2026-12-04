@@ -151,11 +151,35 @@ body.inactive .nav-item[aria-current="page"] .nav-badge { color: var(--ink2); }
 .nav-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--waiting); }
 
 .update-card {
-  margin-top: auto; display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
-  padding: 10px 12px; border-radius: 10px; background: var(--group); border: 1px solid var(--group-edge);
+  margin-top: auto; display: flex; flex-direction: column; align-items: stretch; gap: 10px;
+  padding: 12px; border-radius: 10px; background: var(--group); border: 1px solid var(--group-edge);
+}
+.update-head { display: flex; align-items: center; gap: 8px; }
+.update-new {
+  padding: 3px 5px; border-radius: 4px; background: var(--hover);
+  font-size: 9px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--ink2);
 }
 .update-title { font-weight: 600; }
-.update-card .button { margin-top: 4px; }
+.update-version {
+  display: flex; align-items: center; justify-content: center; gap: 6px; padding: 5px 8px; border-radius: 4px;
+  background: var(--hover); font-size: 11px; letter-spacing: .02em; text-transform: uppercase; color: var(--ink2);
+}
+.update-version .tag { color: var(--ink); }
+/* Three numbered steps on a thread. */
+.update-steps { margin: 0; padding: 0; list-style: none; counter-reset: step; display: flex; flex-direction: column; gap: 14px; }
+.update-steps li {
+  position: relative; counter-increment: step; padding-left: 19px; min-height: 12px;
+  font-size: 11px; line-height: 14px; color: var(--ink2);
+}
+.update-steps li::before {
+  content: counter(step); position: absolute; left: 0; top: 1px; box-sizing: border-box; width: 12px; height: 12px;
+  display: grid; place-items: center; border: 1px solid var(--off); border-radius: 50%;
+  background: var(--group); font-size: 7px; line-height: 1; color: var(--ink2);
+}
+.update-steps li + li::after {
+  content: ""; position: absolute; left: 5.5px; bottom: calc(100% - 1px); height: 16px; width: 1px; background: var(--off);
+}
+.update-card .button { align-self: flex-start; }
 
 /* ---------- shared pieces ---------- */
 .group-section { display: flex; flex-direction: column; gap: 6px; }

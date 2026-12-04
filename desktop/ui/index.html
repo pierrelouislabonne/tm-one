@@ -45,8 +45,13 @@
     </div>
 
     <div class="update-card" id="updateCard" role="status" hidden>
-      <span class="update-title">Update available</span>
-      <span class="hint" id="updateText"></span>
+      <div class="update-head"><span class="update-new">New</span><span class="update-title">Update available</span></div>
+      <div class="update-version"><span>TM-ONE app</span><span class="tag" id="updateVersion"></span></div>
+      <ol class="update-steps">
+        <li>Download it</li>
+        <li>Quit TM-ONE</li>
+        <li>Then drag the new one to Applications</li>
+      </ol>
       <button type="button" class="button primary small" id="updateDownload">Download</button>
     </div>
   </nav>

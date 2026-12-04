@@ -396,7 +396,7 @@ function renderUpdates(s) {
   b.className = s.update ? 'button primary' : 'button';
   b.disabled = !packaged || checking;
   $('updateCard').hidden = !s.update;
-  setTagged($('updateText'), s.update ? `TM-ONE ${s.update.version}: download it, quit TM-ONE, then drag the new one to Applications.` : '');
+  $('updateVersion').textContent = s.update ? s.update.version : '';
 }
 
 async function checkUpdates() {
