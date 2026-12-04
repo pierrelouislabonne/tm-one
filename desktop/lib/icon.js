@@ -1,7 +1,8 @@
 'use strict';
 /**
- * Menu bar icons, drawn in code: a rounded square in the cube's colour for each state.
- * Idle is an outline, used as a macOS template image (it follows the light or dark menu bar).
+ * Menu bar icons, drawn in code. The menu bar: the app icon's three pills, in the cube's colour
+ * for each state. The menu's sessions: a rounded square in that colour. Idle is black (pills) or an
+ * outline (square), used as a macOS template image (it follows the light or dark menu bar).
  * The menu's status dots too.
  */
 const zlib = require('zlib');
@@ -72,6 +73,35 @@ function cubePng(state, size = 36) {
   return png(size, size, rgba);
 }
 
+/**
+ * The menu bar icon for a state, as a PNG of size × size pixels (36 = 18 pt on a Retina menu bar):
+ * the app icon's three pills (build/icon.js), edges on whole pixels so they stay sharp.
+ */
+function barsPng(state, size = 36) {
+  const [r, g, b] = COLORS[state] || [0, 0, 0];
+  const h = Math.round(size * 0.72);
+  const w = Math.round(h * 0.27);
+  const step = Math.round(h * 0.38);  // centre to centre
+  const left = Math.round(size / 2 - w / 2);
+  const top = Math.round(size / 2 - h / 2);
+  const rgba = Buffer.alloc(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      let d = Infinity;
+      for (const i of [-1, 0, 1]) {
+        // signed distance to a vertical pill (a capsule): negative inside
+        const cx = left + i * step + w / 2;
+        const half = h / 2 - w / 2;
+        const qy = Math.max(Math.abs(y + 0.5 - (top + h / 2)) - half, 0);
+        d = Math.min(d, Math.hypot(x + 0.5 - cx, qy) - w / 2);
+      }
+      const i = (y * size + x) * 4;
+      rgba[i] = r; rgba[i + 1] = g; rgba[i + 2] = b; rgba[i + 3] = Math.round(clamp(0.5 - d) * 255);
+    }
+  }
+  return png(size, size, rgba);
+}
+
 const isTemplate = (state) => !COLORS[state];
 
 /** The window's status dots (ui/style.css): the cube is ok, needs attention, or is not there. */
@@ -103,4 +133,4 @@ function dotPng(kind, size = 32) {
   return png(size, size, rgba);
 }
 
-module.exports = { cubePng, dotPng, png, isTemplate, COLORS, DOTS };
+module.exports = { barsPng, cubePng, dotPng, png, isTemplate, COLORS, DOTS };

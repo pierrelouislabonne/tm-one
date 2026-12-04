@@ -1,7 +1,8 @@
 'use strict';
 /**
- * Draws the app icon, build/icon.png (1024 × 1024): the cube from the front, "Signal" finish,
- * glowing green between its slats. electron-builder turns it into the .icns.
+ * Draws the app icon, build/icon.png (1024 × 1024): a grey rounded square, thick-rimmed, with three
+ * light pills standing in it. electron-builder turns it into the .icns. The window's sidebar shows
+ * the same drawing as an SVG (ui/index.html, `.app-icon`).
  *
  *   npm run icon
  */
@@ -10,9 +11,13 @@ const path = require('path');
 const { png } = require('../lib/icon');
 
 const SIZE = 1024;
-const BODY = { x: 100, y: 100, w: 824, h: 824, r: 185 };  // macOS icon grid: 824 px body, 100 px margin
-const WINDOW = { x: 174, y: 174, w: 676, h: 676, r: 14 };
-const SLATS = 15;
+const BODY = { x: 100, y: 100, w: 824, h: 824, r: 194 };  // macOS icon grid: 824 px body, 100 px margin
+const RIM = 82;
+const HOLE = { x: BODY.x + RIM, y: BODY.y + RIM, w: BODY.w - 2 * RIM, h: BODY.h - 2 * RIM, r: BODY.r - RIM };
+const PILL = { w: 132, h: 494, gap: 182 };  // gap: centre to centre
+const PILLS = [-1, 0, 1].map((i) => ({
+  x: SIZE / 2 + i * PILL.gap - PILL.w / 2, y: SIZE / 2 - PILL.h / 2, w: PILL.w, h: PILL.h, r: PILL.w / 2,
+}));
 
 const clamp = (v) => Math.min(1, Math.max(0, v));
 const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
@@ -25,33 +30,13 @@ function box(px, py, { x, y, w, h, r }) {
   return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r;
 }
 
-const TOP = hex('#FFD323');
-const MID = hex('#F2C200');
-const SIDE = hex('#CF9F00');
-const SLAT = hex('#1E1E20');
-const SLAT_HI = hex('#3C3C3F');
-const GLOW_IN = hex('#B8F7D1');
-const GLOW = hex('#12B85E');
-const DARK = hex('#0A0A0B');
+const RIM_TOP = hex('#5D5D5D');
+const RIM_BOTTOM = hex('#535353');
+const HOLE_TOP = hex('#3E3E3E');
+const HOLE_BOTTOM = hex('#333333');
+const PILL_COLOR = hex('#ABABAB');
 
-function body(py) {
-  const t = (py - BODY.y) / BODY.h;
-  return t < 0.55 ? mix(TOP, MID, t / 0.55) : mix(MID, SIDE, (t - 0.55) / 0.45);
-}
-
-/** The window: green light seen between dark slats, darker towards the edges. */
-function windowColor(px, py) {
-  const u = (px - WINDOW.x) / WINDOW.w;
-  const v = (py - WINDOW.y) / WINDOW.h;
-  const r = Math.hypot((u - 0.5) / 0.75, (v - 0.55) / 0.85) * 2;
-  const light = r < 0.55 ? mix(GLOW_IN, GLOW, r / 0.55) : mix(GLOW, DARK, clamp((r - 0.55) / 0.45));
-  const f = (u * SLATS) % 1;  // position across one slat period
-  let c;
-  if (f < 0.04) c = SLAT_HI;
-  else if (f < 0.62) c = SLAT;
-  else c = light;
-  return mix(c, [0, 0, 0], 0.45 * clamp(1 - v / 0.14));  // shade under the top edge
-}
+const along = (py) => clamp((py - BODY.y) / BODY.h);
 
 const rgba = Buffer.alloc(SIZE * SIZE * 4);
 for (let y = 0; y < SIZE; y++) {
@@ -64,11 +49,13 @@ for (let y = 0; y < SIZE; y++) {
     let alpha = shadow;
     const inBody = clamp(0.5 - box(px, py, BODY));
     if (inBody > 0) {
-      const inWindow = clamp(0.5 - box(px, py, WINDOW));
-      const c = inWindow > 0 ? mix(body(py), windowColor(px, py), inWindow) : body(py);
-      color = c;
+      const t = along(py);
+      const inHole = clamp(0.5 - box(px, py, HOLE));
+      const inPill = clamp(0.5 - Math.min(...PILLS.map((p) => box(px, py, p))));
+      let c = mix(mix(RIM_TOP, RIM_BOTTOM, t), mix(HOLE_TOP, HOLE_BOTTOM, t), inHole);
+      c = mix(c, PILL_COLOR, inPill);
       alpha = inBody + shadow * (1 - inBody);
-      if (alpha > 0) color = c.map((v) => (v * inBody) / alpha);  // over a black shadow
+      color = alpha > 0 ? c.map((v) => (v * inBody) / alpha) : c;  // over a black shadow
     }
     const i = (y * SIZE + x) * 4;
     rgba[i] = Math.round(color[0]);

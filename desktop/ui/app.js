@@ -304,7 +304,6 @@ function renderHome(s) {
   const light = flash.state ? { bands: [flash.state], global: flash.state }
     : display ? { bands: display.bands, global: display.global } : { bands: ['idle'], global: 'idle' };
   paintCube({ bands: 'bands', halo: 'halo', cube: 'cube' }, light.bands, light.global);
-  paintCube({ bands: 'miniBands' }, light.bands, light.global);
   $('hero').classList.toggle('offline', !s.hub);
   renderVia(s);
   renderHero(s, display);

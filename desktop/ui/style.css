@@ -120,13 +120,7 @@ code, pre { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; us
 
 /* ---------- sidebar ---------- */
 .device { display: flex; align-items: center; gap: 10px; padding: 2px 6px 4px; }
-.mini {
-  position: relative; flex: none; width: 30px; height: 30px; border-radius: 6px;
-  background: linear-gradient(160deg, var(--body-top), var(--body) 55%, var(--body-side));
-  box-shadow: 0 2px 4px rgba(0, 0, 0, .18), inset 0 1px 0 rgba(255, 255, 255, .14);
-}
-.mini-window { position: absolute; inset: 4px; background: #0A0A0B; overflow: hidden; }
-.mini-slats { position: absolute; inset: 0; background: repeating-linear-gradient(90deg, var(--slat-hi) 0 .5px, var(--slat) .5px 2px, transparent 2px 3.4px); }
+.app-icon { flex: none; width: 30px; height: 30px; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .18)); }
 .device-text { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .device-name { font-weight: 600; }
 .device-status { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: 11px; color: var(--ink2); }

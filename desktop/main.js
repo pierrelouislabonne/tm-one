@@ -78,13 +78,13 @@ function cached(key, make) {
 
 function trayImage(state) {
   return cached(`tray:${state}`, () => {
-    const img = nativeImage.createFromBuffer(icon.cubePng(state), { scaleFactor: 2 });
+    const img = nativeImage.createFromBuffer(icon.barsPng(state), { scaleFactor: 2 });
     if (icon.isTemplate(state)) img.setTemplateImage(true);
     return img;
   });
 }
 
-/** The menu's icons, named by lib/menu.js: `state:…` (the menu bar cube), `dot:…`, `symbol:…` (SF Symbols). */
+/** The menu's icons, named by lib/menu.js: `state:…` (a session's square, in its state's colour), `dot:…`, `symbol:…` (SF Symbols). */
 function menuIcon(name) {
   return cached(name, () => {
     const [kind, value] = name.split(':');

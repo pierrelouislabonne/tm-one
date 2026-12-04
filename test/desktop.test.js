@@ -213,6 +213,20 @@ test('icon: a 36 px PNG per state, filled in colour or outlined when idle', () =
   assert.equal(icon.isTemplate('done'), false);
 });
 
+test('icon: the menu bar shows three pills, in colour or black (template) when idle', () => {
+  for (const state of ['idle', 'thinking', 'waiting', 'done', 'error']) {
+    const png = icon.barsPng(state);
+    assert.equal(png.readUInt32BE(16), 36);
+    assert.equal(png.readUInt32BE(20), 36);
+    assert.equal(alphaAt(png, 0, 0), 0, 'corner is transparent');
+    assert.equal(alphaAt(png, 18, 18), 255, 'middle pill');
+    assert.equal(alphaAt(png, 8, 18), 255, 'left pill');
+    assert.equal(alphaAt(png, 27, 18), 255, 'right pill');
+    assert.equal(alphaAt(png, 12, 18), 0, 'gap between pills');
+    assert.equal(alphaAt(png, 18, 2), 0, 'space above');
+  }
+});
+
 test('icon: a 32 px status dot, round and centred', () => {
   const png = icon.dotPng('ok');
   assert.equal(png.readUInt32BE(16), 32);
