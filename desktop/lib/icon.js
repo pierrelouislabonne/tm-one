@@ -79,16 +79,23 @@ const DOTS = {
   ok: [0x1E, 0x9E, 0x57],
   warn: [0xC2, 0x5A, 0x00],
   off: [0x8A, 0x88, 0x83],
+  search: [0x8A, 0x88, 0x83],
 };
 
-/** A round dot in the middle of a size × size PNG (32 = a 16 pt menu icon on Retina). */
+/**
+ * A round dot in the middle of a size × size PNG (32 = a 16 pt menu icon on Retina). `search`:
+ * three smaller dots in a triangle, one on top, the window's animation stopped (ui/style.css).
+ */
 function dotPng(kind, size = 32) {
   const [r, g, b] = DOTS[kind] || DOTS.off;
-  const radius = size * 0.25;
+  const c = size / 2;
+  const dots = kind === 'search'
+    ? [-90, 30, 150].map((a) => [c + size * 0.28 * Math.cos(a * Math.PI / 180), c + size * 0.28 * Math.sin(a * Math.PI / 180), size * 0.13])
+    : [[c, c, size * 0.25]];
   const rgba = Buffer.alloc(size * size * 4);
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
-      const d = Math.hypot(x + 0.5 - size / 2, y + 0.5 - size / 2) - radius;
+      const d = Math.min(...dots.map(([cx, cy, radius]) => Math.hypot(x + 0.5 - cx, y + 0.5 - cy) - radius));
       const i = (y * size + x) * 4;
       rgba[i] = r; rgba[i + 1] = g; rgba[i + 2] = b; rgba[i + 3] = Math.round(clamp(0.5 - d) * 255);
     }

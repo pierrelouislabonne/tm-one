@@ -313,7 +313,7 @@ test('menu: the cube over Bluetooth, or looked for once paired', () => {
   assert.equal(find(old, 'Connect to the cube again').action, 'retry');
 
   const away = menu.template(menuStatus({ cube: null, paired: true, link: { state: 'off' }, bluetooth: { state: 'searching' } }), MAC);
-  assert.deepEqual(find(away, 'Looking for the cube…'), { label: 'Looking for the cube…', sublabel: 'Over Bluetooth, or plug it in', icon: 'dot:off', action: 'open' });
+  assert.deepEqual(find(away, 'Looking for the cube…'), { label: 'Looking for the cube…', sublabel: 'Over Bluetooth, or plug it in', icon: 'dot:search', action: 'open' });
   const off = menu.template(menuStatus({ cube: null, paired: true, link: { state: 'off' }, bluetooth: { state: 'powered-off' } }), MAC);
   assert.deepEqual(find(off, 'Bluetooth is off'), { label: 'Bluetooth is off', sublabel: 'Turn it on, or plug the cube in', icon: 'dot:warn', action: 'open' });
   const denied = menu.template(menuStatus({ cube: null, paired: true, link: { state: 'off' }, bluetooth: { state: 'unauthorized' } }), MAC);

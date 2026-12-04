@@ -210,6 +210,40 @@ body.inactive .nav-item[aria-current="page"] .nav-badge { color: var(--ink2); }
 .dot.ok { background: var(--ok); }
 .dot.warn { background: var(--warn); }
 .dot.pulse { background: var(--thinking); animation: breathe 2.6s ease-in-out infinite; }
+/*
+ * Looking for the cube: one dot splits into three that turn, slow down, then speed up and close
+ * into one again, every 2 s. ::before is the dot, its shadows the three; --orbit spreads them.
+ */
+@property --orbit { syntax: '<number>'; inherits: false; initial-value: 0; }
+.dot.search { position: relative; width: 10px; height: 10px; border-radius: 0; background: none; }
+.dot.search::before {
+  --size: 3px;
+  --d: calc(var(--orbit) * var(--size) * 1.07);
+  content: ''; position: absolute; left: 50%; top: 50%;
+  width: var(--size); height: var(--size); margin: calc(var(--size) / -2);
+  border-radius: 50%; color: var(--thinking);
+  box-shadow: 0 calc(-1 * var(--d)) currentColor, calc(.866 * var(--d)) calc(.5 * var(--d)) currentColor, calc(-.866 * var(--d)) calc(.5 * var(--d)) currentColor;
+  animation: search 2s linear infinite;
+}
+@keyframes search {
+  0%, 6% { transform: rotate(100deg); --orbit: 0; }
+  13.5% { transform: rotate(62deg); --orbit: .35; }
+  16.5% { transform: rotate(44deg); --orbit: .7; }
+  20% { transform: rotate(33deg); --orbit: .8; }
+  23.5% { transform: rotate(24deg); --orbit: .85; }
+  30% { transform: rotate(13deg); --orbit: .93; }
+  40% { transform: rotate(6deg); --orbit: .98; }
+  50% { transform: rotate(0deg); --orbit: 1; }
+  56.5% { transform: rotate(-6deg); --orbit: .97; }
+  60% { transform: rotate(-24deg); --orbit: .87; }
+  63.5% { transform: rotate(-77deg); --orbit: .75; }
+  66.5% { transform: rotate(-110deg); --orbit: .6; }
+  70% { transform: rotate(-140deg); --orbit: .3; }
+  73.5% { transform: rotate(-150deg); --orbit: .2; }
+  80% { transform: rotate(-158deg); --orbit: .12; }
+  86.5% { transform: rotate(-160deg); --orbit: .03; }
+  93.5%, 100% { transform: rotate(-160deg); --orbit: 0; }
+}
 .dot.d-thinking { background: var(--thinking); }
 .dot.d-waiting { background: var(--waiting); }
 .dot.d-done { background: var(--done); }
@@ -412,6 +446,7 @@ body.inactive .nav-item[aria-current="page"] .nav-badge { color: var(--ink2); }
   .setup-cube .stage { width: 200px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .s-thinking, .s-waiting, .s-error, .halo, .dot.pulse, .band.s-idle::after { animation: none !important; }
+  .s-thinking, .s-waiting, .s-error, .halo, .dot.pulse, .dot.search::before, .band.s-idle::after { animation: none !important; }
+  .dot.search::before { --orbit: 1; }
   .switch, .switch .knob, .band, .halo { transition: none !important; }
 }

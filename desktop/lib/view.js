@@ -5,7 +5,7 @@
  * status: the window never works it out itself.
  *
  * link(status), the cube and how it is reached:
- *   tone     the dot: 'ok' | 'warn' | 'pulse' | ''
+ *   tone     the dot: 'ok' | 'warn' | 'pulse' | 'search' (three dots: looking for the cube) | ''
  *   short    a few words: the menu bar item, the sidebar
  *   sub      the menu bar item's second line
  *   title    a sentence: Cube › Connection, the setup
@@ -36,7 +36,7 @@ function searching(b) {
   if (b.state === 'unavailable') return { tone: 'warn', short: 'Bluetooth unavailable', sub: 'Plug the cube in', title: 'Bluetooth unavailable', detail: b.message || 'Plug the cube in over USB.' };
   if (b.state === 'connecting') return { tone: 'pulse', short: 'Connecting…', sub: 'Bluetooth', title: 'Connecting over Bluetooth…' };
   return {
-    tone: 'pulse', short: 'Looking for the cube…', sub: 'Over Bluetooth, or plug it in', title: 'Looking for the cube over Bluetooth…',
+    tone: 'search', short: 'Looking for the cube…', sub: 'Over Bluetooth, or plug it in', title: 'Looking for the cube over Bluetooth…',
     detail: b.refused === 'denied' ? 'A cube nearby is paired with another computer. Plug yours in once to pair it with this one.'
       : b.refused === 'unpaired' ? 'A cube nearby isn\'t paired yet: plug it in once.'
         : 'Put it within reach of this computer, or plug it in.',

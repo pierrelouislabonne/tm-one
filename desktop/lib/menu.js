@@ -18,7 +18,7 @@
  *   ───────
  *   Quit TM-ONE
  *
- * Icons are names: `state:<idle|thinking|waiting|done|error>` (the menu bar cube), `dot:<ok|warn|off>`,
+ * Icons are names: `state:<idle|thinking|waiting|done|error>` (the menu bar cube), `dot:<ok|warn|off|search>`,
  * or `symbol:<SF Symbol>` (macOS only). Actions: open, settings, retry, update, flash, and jump with
  * `session`, the session's key.
  */
@@ -65,7 +65,7 @@ function template(status, options = {}) {
 /** The cube, as lib/view.js says it, and a way to try again when that may help. */
 function cube(status, item) {
   const v = view.link(status);
-  const dot = v.tone === 'ok' || v.tone === 'warn' ? `dot:${v.tone}` : 'dot:off';
+  const dot = ['ok', 'warn', 'search'].includes(v.tone) ? `dot:${v.tone}` : 'dot:off';
   return [
     item(v.short, v.sub, { icon: dot, action: 'open' }),
     ...(v.retry ? [item('Connect to the cube again', null, { icon: 'symbol:arrow.clockwise', action: 'retry' })] : []),
