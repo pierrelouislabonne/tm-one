@@ -214,6 +214,10 @@ test('icon: the menu bar shows three pills, in colour or black (template) when i
   const small = icon.barsPng('done', 32);
   assert.equal(small.readUInt32BE(16), 32);
   assert.equal(alphaAt(small, 16, 16), 255, 'a session in the menu: same pills, 16 pt');
+  const outline = icon.barsPng('idle', 36, { outline: true });
+  assert.equal(alphaAt(outline, 18, 18), 0, 'no cube: the middle pill is hollow');
+  assert.equal(alphaAt(outline, 18, 5), 255, 'its edge drawn');
+  assert.equal(alphaAt(outline, 0, 0), 0, 'corner still transparent');
   assert.equal(icon.isTemplate('idle'), true);
   assert.equal(icon.isTemplate('done'), false);
 });

@@ -76,9 +76,12 @@ function cached(key, make) {
   return images[key];
 }
 
-function trayImage(state) {
-  return cached(`tray:${state}`, () => {
-    const img = nativeImage.createFromBuffer(icon.barsPng(state), { scaleFactor: 2 });
+/** The menu bar's pills, in the state's colour. While no cube is found: their edges alone, with no
+ *  session's colour (it shows nothing), black like idle so the menu bar tints them. */
+function trayImage(state, outline) {
+  if (outline) state = 'idle';
+  return cached(`tray:${state}:${outline ? 'outline' : 'filled'}`, () => {
+    const img = nativeImage.createFromBuffer(icon.barsPng(state, 36, { outline }), { scaleFactor: 2 });
     if (icon.isTemplate(state)) img.setTemplateImage(true);
     return img;
   });
@@ -183,7 +186,7 @@ function reopenTrayMenu() {
 function updateTray(s = current()) {
   if (!tray) return;
   const state = shownState();
-  tray.setImage(trayImage(state));
+  tray.setImage(trayImage(state, !s.cube && s.via !== 'bluetooth'));
   tray.setToolTip(`TM-ONE · ${LABELS[state]}${s.cube ? '' : ' · no cube plugged in'}`);
   const items = menu.template(s, menuOptions());
   const key = JSON.stringify(items);

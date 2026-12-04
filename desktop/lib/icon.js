@@ -53,14 +53,16 @@ const clamp = (v) => Math.min(1, Math.max(0, v));
 /**
  * The icon for a state, as a PNG of size × size pixels (36 = 18 pt on a Retina menu bar, 32 = a 16 pt menu icon):
  * the app icon's three pills (build/icon.js), edges on whole pixels so they stay sharp.
+ * `outline`: the pills' edges alone, for the menu bar while no cube is found.
  */
-function barsPng(state, size = 36) {
+function barsPng(state, size = 36, { outline = false } = {}) {
   const [r, g, b] = COLORS[state] || [0, 0, 0];
   const h = Math.round(size * 0.72);
   const w = Math.round(h * 0.27);
   const step = Math.round(h * 0.38);  // centre to centre
   const left = Math.round(size / 2 - w / 2);
   const top = Math.round(size / 2 - h / 2);
+  const line = size * 0.055;  // the outline: 1 pt at 18 pt
   const rgba = Buffer.alloc(size * size * 4);
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
@@ -72,6 +74,7 @@ function barsPng(state, size = 36) {
         const qy = Math.max(Math.abs(y + 0.5 - (top + h / 2)) - half, 0);
         d = Math.min(d, Math.hypot(x + 0.5 - cx, qy) - w / 2);
       }
+      if (outline) d = Math.abs(d + line / 2) - line / 2;
       const i = (y * size + x) * 4;
       rgba[i] = r; rgba[i + 1] = g; rgba[i + 2] = b; rgba[i + 3] = Math.round(clamp(0.5 - d) * 255);
     }
