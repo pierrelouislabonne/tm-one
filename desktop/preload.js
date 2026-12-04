@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld('tmOne', {
   setMode: (mode) => ipcRenderer.invoke('mode', mode),
   track: (key, track) => ipcRenderer.invoke('track', key, track),
   sessionMenu: (key) => ipcRenderer.invoke('session-menu', key),  // a native menu: ignore its project, or follow it again
+  focusSession: (key) => ipcRenderer.invoke('focus-session', key),  // its tab or app forward: false when it can't be found
   // The first-run setup: its progress ({ done, cube }), the light it puts on the cube, open at login.
   saveSetup: (patch) => ipcRenderer.invoke('setup', patch),
   preview: (state, sound) => ipcRenderer.invoke('preview', state, sound),

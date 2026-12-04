@@ -229,6 +229,10 @@ function sessionRow(x, same) {
       label,
       el('span', { className: 'sub', textContent: same.has(`${x.agent}|${x.project}`) ? `${where} · ${id}` : where })),
     el('span', { className: 'when' }, el('span', { className: 'label', textContent: LABELS[x.state] }), time),
+    // Its tab or app forward, wherever it runs (lib/focus.js): macOS only.
+    tm.platform === 'darwin'
+      ? el('button', { type: 'button', className: 'button small go', textContent: 'Go to Session', 'aria-label': `Go to ${name}`, dataset: { focus: x.key } })
+      : null,
     // Its menu ignores the whole project: a session without one has none.
     x.project
       ? el('button', { type: 'button', className: 'icon-button', title: 'More', 'aria-label': `More for ${name}`, dataset: { menu: x.key } }, icon(ICONS.more))
@@ -260,7 +264,8 @@ function renderSessions(s, display) {
   // The switch or menu that had the focus keeps it, once its row is drawn again.
   const a = document.activeElement;
   const keep = a && body.contains(a) && (a.dataset.track ? `[data-track="${CSS.escape(a.dataset.track)}"]`
-    : a.dataset.menu ? `[data-menu="${CSS.escape(a.dataset.menu)}"]` : null);
+    : a.dataset.menu ? `[data-menu="${CSS.escape(a.dataset.menu)}"]`
+    : a.dataset.focus ? `[data-focus="${CSS.escape(a.dataset.focus)}"]` : null);
   if (!display) {
     body.replaceChildren(emptyBox(s.hubError ? 'Not receiving events' : 'Starting…', s.hubError || ''));
   } else if (!display.sessions.length) {
@@ -716,6 +721,13 @@ async function act(promise) {
   if (display && current) render({ ...current, display });
 }
 
+/** A session's Go to Session: says so on the button, a moment, when it can't be found. */
+async function goTo(b) {
+  if (await tm.focusSession(b.dataset.focus)) return;
+  b.textContent = 'Not Found';
+  setTimeout(() => { b.textContent = 'Go to Session'; }, 2000);
+}
+
 /** A switch answers on the click, before the app confirms. */
 function flip(b) {
   const on = b.getAttribute('aria-checked') !== 'true';
@@ -735,6 +747,7 @@ $('home').addEventListener('click', (e) => {
   if ('updateCube' in b.dataset) tm.updateCube();
   if (b.dataset.track) act(tm.track(b.dataset.track, flip(b)));
   if (b.dataset.menu) tm.sessionMenu(b.dataset.menu);
+  if (b.dataset.focus) goTo(b);
 });
 // A right click on a session opens its menu too.
 $('sessionsBody').addEventListener('contextmenu', (e) => {

@@ -19,7 +19,7 @@ const setup = require('../desktop/lib/setup');
 const journal = require('../desktop/lib/log');
 const core = require('../desktop/lib/core');
 const view = require('../desktop/lib/view');
-const { focus, plan } = require('../desktop/lib/focus');
+const { focus, plan, locate } = require('../desktop/lib/focus');
 const { Cube } = require('../desktop/lib/cube');
 const { EventEmitter } = require('node:events');
 
@@ -332,7 +332,11 @@ test('menu: a newer firmware to write, a bare board to install, and the update b
   const bare = menu.template(menuStatus({ link: { state: 'no-firmware' }, offer: { action: 'install', to: '0.5.0', usb: true } }), MAC);
   assert.equal(find(bare, 'Install TM-ONE on the Board…').action, 'flash');
   const busy = menu.template(menuStatus({ link: { state: 'off' }, offer: null, flash: { state: 'flashing', to: '0.5.0', progress: 0.416 } }), MAC);
-  assert.deepEqual(find(busy, 'Updating the cube to 0.5.0…'), { label: 'Updating the cube to 0.5.0…', sublabel: '42 % · keep it plugged in', icon: 'symbol:arrow.down.circle', enabled: false });
+  assert.deepEqual(find(busy, 'Updating the cube to 0.5.0…'), { label: 'Updating the cube to 0.5.0…', sublabel: '▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱  42 % · keep it plugged in', icon: 'symbol:arrow.down.circle', enabled: false });
+  assert.equal(menu.bar(0), '▱'.repeat(16));
+  assert.equal(menu.bar(1), '▰'.repeat(16));
+  assert.equal(menu.bar(2, 4), '▰▰▰▰', 'never past full');
+  assert.equal(menu.bar(undefined, 4), '▱▱▱▱');
   assert.equal(labels(menu.template(menuStatus(), MAC)).some((l) => /Update|Install/.test(l)), false, 'up to date: nothing');
 });
 
@@ -803,22 +807,55 @@ test('view: the connection adds the firmware the app can write', () => {
 });
 
 // ------------------------------------------------------------------ jump to a session (lib/focus.js)
-test('focus: the session\'s tab in Terminal or iTerm2 by its tty, any other app as a whole', async () => {
+test('focus: the session\'s tab in Terminal by its tty, any other app as a whole', async () => {
   const calls = [];
   const run = (answers) => (cmd, args, _o, cb) => { calls.push([cmd, args.at(-1)]); setImmediate(() => cb(null, answers.shift() || '')); };
   const mac = (answers) => ({ platform: 'darwin', run: run(answers) });
   assert.equal(await focus({ tty: '/dev/ttys003', app: 'com.apple.Terminal' }, mac(['found'])), true);
   assert.deepEqual(calls, [['osascript', '/dev/ttys003']], 'the tty as the script\'s argument');
   calls.length = 0;
-  assert.equal(await focus({ tty: '/dev/ttys003', app: 'com.googlecode.iterm2' }, mac(['missing', ''])), true);
-  assert.deepEqual(calls, [['osascript', '/dev/ttys003'], ['open', 'com.googlecode.iterm2']], 'tab gone: the app all the same');
+  assert.equal(await focus({ tty: '/dev/ttys003', app: 'com.apple.Terminal' }, mac(['missing', ''])), true);
+  assert.deepEqual(calls, [['osascript', '/dev/ttys003'], ['open', 'com.apple.Terminal']], 'tab gone: the app all the same');
   calls.length = 0;
   assert.equal(await focus({ tty: '/dev/ttys003', app: 'com.microsoft.VSCode' }, mac([''])), true);
   assert.deepEqual(calls, [['open', 'com.microsoft.VSCode']]);
+  calls.length = 0;
+  assert.equal(await focus({ tty: '/dev/ttys003', app: 'com.googlecode.iterm2' }, mac([''])), true);
+  assert.deepEqual(calls, [['open', 'com.googlecode.iterm2']], 'another terminal: the app as a whole');
   assert.equal(await focus({ tty: '', app: '' }, mac([])), false, 'a session started before TM-ONE: nowhere to go');
   assert.equal(await focus({ app: 'com.apple.Terminal' }, { platform: 'linux', run: run([]) }), false, 'macOS only');
   assert.deepEqual(plan({ tty: '/dev/ttys1" & quit', app: 'com.apple.Terminal' }), ['open', ['-b', 'com.apple.Terminal']], 'a strange tty never reaches the script');
   assert.equal(plan({ app: 'x" & do shell script "y' }), null);
+});
+
+test('focus: a session that doesn\'t know where it runs, found among the running agents by its folder', async () => {
+  const PS = [
+    '  1     0 ??       /sbin/launchd',
+    ' 10     1 ??       /Applications/Visual Studio Code.app/Contents/MacOS/Code',
+    ' 11    10 ??       /Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper (Plugin).app/Contents/MacOS/Code Helper (Plugin)',
+    ' 12    11 ??       /Users/me/.vscode/extensions/claude-code/native-binary/claude',
+    ' 20     1 ??       /System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal',
+    ' 21    20 ttys004  login',
+    ' 22    21 ttys004  -zsh',
+    ' 23    22 ttys004  claude',
+    ' 24    22 ttys005  codex',
+  ].join('\n');
+  const LSOF = 'p12\nfcwd\nn/work/a\np23\nfcwd\nn/work/b\np24\nfcwd\nn/work/b\n';
+  const ids = { '/Applications/Visual Studio Code.app/Contents/Info.plist': 'com.microsoft.VSCode', '/System/Applications/Utilities/Terminal.app/Contents/Info.plist': 'com.apple.Terminal' };
+  const asked = [];
+  const run = (cmd, args, _o, cb) => {
+    asked.push(cmd);
+    const out = cmd === 'ps' ? PS : cmd === 'lsof' ? LSOF : ids[args.at(-1)] || '';
+    setImmediate(() => cb(null, out));
+  };
+  assert.deepEqual(await locate({ key: 'claude:a', agent: 'claude', cwd: '/work/a' }, [], { run }), { app: 'com.microsoft.VSCode' });
+  assert.deepEqual(await locate({ key: 'claude:b', agent: 'claude', cwd: '/work/b' }, [], { run }), { tty: '/dev/ttys004', app: 'com.apple.Terminal' });
+  assert.deepEqual(await locate({ key: 'codex:b', agent: 'codex', cwd: '/work/b' }, [], { run }), { tty: '/dev/ttys005', app: 'com.apple.Terminal' }, 'by its agent');
+  assert.deepEqual(await locate({ key: 'claude:b', agent: 'claude', cwd: '/work/b' }, [{ key: 'claude:x', tty: '/dev/ttys004' }], { run }), {}, 'a terminal another session holds');
+  assert.deepEqual(await locate({ key: 'claude:c', agent: 'claude', cwd: '/work/c' }, [], { run }), {}, 'no agent in its folder');
+  asked.length = 0;
+  assert.deepEqual(await locate({ key: 'claude:a', agent: 'claude', cwd: '' }, [], { run }), {});
+  assert.deepEqual(asked, [], 'no folder: nothing to look for');
 });
 
 // ------------------------------------------------------------------ the cube, over USB or Bluetooth (lib/cube.js)

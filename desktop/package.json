@@ -87,7 +87,7 @@
       "icon": "build/icon.png",
       "extendInfo": {
         "NSBluetoothAlwaysUsageDescription": "TM-ONE reaches your cube over Bluetooth while it isn't plugged in.",
-        "NSAppleEventsUsageDescription": "TM-ONE brings forward the Terminal or iTerm2 tab of a session you click in its menu."
+        "NSAppleEventsUsageDescription": "TM-ONE brings forward the Terminal tab of a session you click in its menu."
       }
     },
     "dmg": {

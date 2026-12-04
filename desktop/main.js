@@ -27,7 +27,7 @@ const journal = require('./lib/log');
 const updates = require('./lib/updates');
 const firmware = require('./lib/firmware');
 const view = require('./lib/view');
-const { focus } = require('./lib/focus');
+const { focus, locate } = require('./lib/focus');
 const { Cube } = require('./lib/cube');
 
 const installer = core.load('hooks/installer');
@@ -97,9 +97,19 @@ function menuIcon(name) {
 
 /** A session clicked in the menu: its tab or its app forward (lib/focus.js), else the window's Sessions. */
 async function jump(key) {
-  const s = ((status.display && status.display.sessions) || []).find((x) => x.key === key);
-  if (s && await focus(s)) return;
+  if (await bringForward(key)) return;
   showWindow();
+}
+
+/**
+ * The session's tab or app forward (lib/focus.js). A session that doesn't know where it runs (started
+ * before TM-ONE) is looked for among the running agents. False when it can't be found.
+ */
+async function bringForward(key) {
+  const all = (status.display && status.display.sessions) || [];
+  const s = all.find((x) => x.key === key);
+  if (!s || process.platform !== 'darwin') return false;
+  return focus(s.app ? s : { ...s, ...await locate(s, all) });
 }
 
 const MENU_ACTIONS = { open: showWindow, settings: showSettings, retry: () => cube.retry(), update: openUpdate, flash: updateCube, jump };
@@ -130,12 +140,59 @@ function shownState() {
   return (status.display && status.display.global) || 'idle';
 }
 
+/**
+ * The menu as last built, whether it is open, and a refresh of it while it is.
+ * macOS never redraws an open menu from a new one: it shows what it had when it opened. So a menu
+ * that changes while open (an update's progress, a cube that connects) is closed and opened again
+ * in place, at most once a second.
+ */
+const trayMenu = { key: '', items: null, open: false, reopening: false, timer: null, last: 0 };
+const REOPEN_EVERY = 1000;
+
+function setTrayMenu(items) {
+  const built = Menu.buildFromTemplate(electronMenu(items));
+  built.on('menu-will-show', () => { trayMenu.open = true; });
+  built.on('menu-will-close', () => {
+    trayMenu.open = false;
+    if (!trayMenu.reopening) return;
+    trayMenu.reopening = false;
+    // Let the closing menu leave its event loop before the new one opens.
+    setTimeout(() => {
+      setTrayMenu(trayMenu.items);
+      if (tray) tray.popUpContextMenu();
+    }, 40);
+  });
+  tray.setContextMenu(built);
+}
+
+function reopenTrayMenu() {
+  trayMenu.timer = null;
+  trayMenu.last = Date.now();
+  if (!trayMenu.open) { setTrayMenu(trayMenu.items); return; }
+  trayMenu.reopening = true;
+  tray.closeContextMenu();
+  // Should the menu not say it closed, still carry on with the latest items.
+  setTimeout(() => {
+    if (!trayMenu.reopening) return;
+    trayMenu.reopening = false;
+    trayMenu.open = false;
+    setTrayMenu(trayMenu.items);
+  }, 500);
+}
+
 function updateTray(s = current()) {
   if (!tray) return;
   const state = shownState();
   tray.setImage(trayImage(state));
   tray.setToolTip(`TM-ONE · ${LABELS[state]}${s.cube ? '' : ' · no cube plugged in'}`);
-  tray.setContextMenu(Menu.buildFromTemplate(electronMenu(menu.template(s, menuOptions()))));
+  const items = menu.template(s, menuOptions());
+  const key = JSON.stringify(items);
+  if (key === trayMenu.key) return;
+  trayMenu.key = key;
+  trayMenu.items = items;
+  if (!(trayMenu.open && process.platform === 'darwin')) { setTrayMenu(items); return; }
+  if (trayMenu.timer || trayMenu.reopening) return;  // the refresh on its way takes the latest items
+  trayMenu.timer = setTimeout(reopenTrayMenu, Math.max(0, trayMenu.last + REOPEN_EVERY - Date.now()));
 }
 
 // ---------------------------------------------------------------- window
@@ -226,9 +283,11 @@ function sessionMenu(key) {
   const s = ((status.display && status.display.sessions) || []).find((x) => x.key === key);
   if (!s || !s.cwd || !s.project || !win || win.isDestroyed()) return;
   const name = s.project;
-  Menu.buildFromTemplate([s.tracked
-    ? { label: `Always Ignore “${name}”`, click: () => hub.apply('rule', { cwd: s.cwd, ignore: true }) }
-    : { label: `Always Follow “${name}”`, click: () => hub.apply('rule', { cwd: s.cwd, ignore: false }) },
+  Menu.buildFromTemplate([
+    ...(process.platform === 'darwin' ? [{ label: 'Go to Session', click: () => bringForward(key) }, { type: 'separator' }] : []),
+    s.tracked
+      ? { label: `Always Ignore “${name}”`, click: () => hub.apply('rule', { cwd: s.cwd, ignore: true }) }
+      : { label: `Always Follow “${name}”`, click: () => hub.apply('rule', { cwd: s.cwd, ignore: false }) },
   ]).popup({ window: win });
 }
 
@@ -237,6 +296,7 @@ function hubActions() {
   ipcMain.handle('mode', (_e, mode) => hub.apply('mode', { mode }));
   ipcMain.handle('track', (_e, key, track) => hub.apply('track', { key, track: Boolean(track) }));
   ipcMain.handle('session-menu', (_e, key) => sessionMenu(String(key)));
+  ipcMain.handle('focus-session', (_e, key) => bringForward(String(key)));
 }
 
 function loginStatus() {

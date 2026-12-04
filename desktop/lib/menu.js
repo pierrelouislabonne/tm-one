@@ -6,7 +6,8 @@
  *   TM-ONE
  *   ● Cube connected              the cube, over USB or Bluetooth, and how to get it back when it doesn't answer
  *     Bluetooth · Firmware 0.4.0
- *   ↓ Update the Cube to 0.5.0…   a newer firmware in this app, or the update being written
+ *   ↓ Update the Cube to 0.5.0…   a newer firmware in this app, or the update being written,
+ *                                 with its progress bar (▰▰▰▱▱▱ 42 %)
  *   ───────
  *   Sessions
  *   ■ tm-one                      the sessions the cube follows, most urgent first: a click brings
@@ -26,6 +27,7 @@ const { LABELS, AGENTS, ERRORS } = require('./core').load('src/states');
 const view = require('./view');
 
 const MAX_SESSIONS = 6;
+const BAR_WIDTH = 16;
 
 /**
  * @param status   the app's status (main.js)
@@ -75,13 +77,19 @@ function cubeFirmware(status, item) {
   const icon = 'symbol:arrow.down.circle';
   const f = status.flash;
   if (f && f.state === 'flashing') {
-    return [item(`Updating the cube to ${f.to}…`, `${view.percent(f.progress)} · keep it plugged in`, { icon, enabled: false })];
+    return [item(`Updating the cube to ${f.to}…`, `${bar(f.progress)}  ${view.percent(f.progress)} · keep it plugged in`, { icon, enabled: false })];
   }
   const o = status.offer;
   if (!o) return [];
   if (!o.usb) return [item(`Firmware ${o.to} available`, 'Plug the cube in to update it', { icon, action: 'open' })];
   if (o.action === 'install') return [item('Install TM-ONE on the Board…', `Firmware ${o.to}`, { icon, action: 'flash' })];
   return [item(`Update the Cube to ${o.to}…`, `Firmware ${o.from} now`, { icon, action: 'flash' })];
+}
+
+/** A progress bar in text, `▰▰▰▱▱▱…`: a native menu item holds no other kind. */
+function bar(progress, width = BAR_WIDTH) {
+  const done = Math.round(Math.min(1, Math.max(0, progress || 0)) * width);
+  return '▰'.repeat(done) + '▱'.repeat(width - done);
 }
 
 /** The sessions the cube follows, most urgent first (the hub's order), or why there are none. */
@@ -107,4 +115,4 @@ function sessions(status, item) {
   return rows;
 }
 
-module.exports = { template, MAX_SESSIONS };
+module.exports = { template, bar, MAX_SESSIONS };

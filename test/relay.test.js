@@ -75,8 +75,8 @@ test('relay: at SessionStart, where the session can be found again; no lookup on
 
 test('relay: the app macOS names, else the one in front; the terminal of the closest ancestor that has one', () => {
   const terminal = () => '/dev/ttys002';
-  assert.deepEqual(whereabouts({ platform: 'darwin', env: { __CFBundleIdentifier: 'com.googlecode.iterm2' }, terminal, front: () => 'com.other' }),
-    { tty: '/dev/ttys002', app: 'com.googlecode.iterm2' });
+  assert.deepEqual(whereabouts({ platform: 'darwin', env: { __CFBundleIdentifier: 'com.microsoft.VSCode' }, terminal, front: () => 'com.other' }),
+    { tty: '/dev/ttys002', app: 'com.microsoft.VSCode' });
   assert.deepEqual(whereabouts({ platform: 'darwin', env: {}, terminal: () => '', front: () => 'com.apple.Terminal' }), { app: 'com.apple.Terminal' });
   assert.deepEqual(whereabouts({ platform: 'linux', env: { __CFBundleIdentifier: 'x' } }), {}, 'macOS only');
   const ps = ' 1 0 ??\n 10 1 ttys004\n 20 10 ??\n 30 20 ??\n';
