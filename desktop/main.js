@@ -84,12 +84,12 @@ function trayImage(state) {
   });
 }
 
-/** The menu's icons, named by lib/menu.js: `state:…` (a session's square, in its state's colour), `dot:…`, `symbol:…` (SF Symbols). */
+/** The menu's icons, named by lib/menu.js: `state:…` (a session's pills, in its state's colour), `dot:…`, `symbol:…` (SF Symbols). */
 function menuIcon(name) {
   return cached(name, () => {
     const [kind, value] = name.split(':');
     if (kind === 'symbol') return nativeImage.createMenuSymbol(value);
-    const img = nativeImage.createFromBuffer(kind === 'dot' ? icon.dotPng(value) : icon.cubePng(value, 32), { scaleFactor: 2 });
+    const img = nativeImage.createFromBuffer(kind === 'dot' ? icon.dotPng(value) : icon.barsPng(value, 32), { scaleFactor: 2 });
     if (kind === 'state' && icon.isTemplate(value)) img.setTemplateImage(true);
     return img;
   });

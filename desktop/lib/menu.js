@@ -18,7 +18,7 @@
  *   ───────
  *   Quit TM-ONE
  *
- * Icons are names: `state:<idle|thinking|waiting|done|error>` (a session's square), `dot:<ok|warn|off|search>`,
+ * Icons are names: `state:<idle|thinking|waiting|done|error>` (a session's pills), `dot:<ok|warn|off|search>`,
  * or `symbol:<SF Symbol>` (macOS only). Actions: open, settings, retry, update, flash, and jump with
  * `session`, the session's key.
  */

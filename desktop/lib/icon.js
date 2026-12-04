@@ -1,9 +1,8 @@
 'use strict';
 /**
- * Menu bar icons, drawn in code. The menu bar: the app icon's three pills, in the cube's colour
- * for each state. The menu's sessions: a rounded square in that colour. Idle is black (pills) or an
- * outline (square), used as a macOS template image (it follows the light or dark menu bar).
- * The menu's status dots too.
+ * Menu bar icons, drawn in code: the app icon's three pills, in the cube's colour for each state,
+ * for the menu bar and each session in its menu. Idle is black, used as a macOS template image
+ * (it follows the light or dark menu bar). The menu's status dots too.
  */
 const zlib = require('zlib');
 
@@ -51,30 +50,8 @@ function png(width, height, rgba) {
 
 const clamp = (v) => Math.min(1, Math.max(0, v));
 
-/** The icon for a state, as a PNG of size × size pixels (36 = 18 pt on a Retina menu bar). */
-function cubePng(state, size = 36) {
-  const rgb = COLORS[state];
-  const half = size / 2 - size * 0.14;
-  const radius = size * 0.18;
-  const stroke = size * 0.09;
-  const rgba = Buffer.alloc(size * size * 4);
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      // signed distance to the rounded square (negative inside)
-      const qx = Math.abs(x + 0.5 - size / 2) - (half - radius);
-      const qy = Math.abs(y + 0.5 - size / 2) - (half - radius);
-      const d = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - radius;
-      const cover = rgb ? clamp(0.5 - d) : clamp(0.5 - (Math.abs(d + stroke / 2) - stroke / 2));
-      const i = (y * size + x) * 4;
-      const [r, g, b] = rgb || [0, 0, 0];
-      rgba[i] = r; rgba[i + 1] = g; rgba[i + 2] = b; rgba[i + 3] = Math.round(cover * 255);
-    }
-  }
-  return png(size, size, rgba);
-}
-
 /**
- * The menu bar icon for a state, as a PNG of size × size pixels (36 = 18 pt on a Retina menu bar):
+ * The icon for a state, as a PNG of size × size pixels (36 = 18 pt on a Retina menu bar, 32 = a 16 pt menu icon):
  * the app icon's three pills (build/icon.js), edges on whole pixels so they stay sharp.
  */
 function barsPng(state, size = 36) {
@@ -133,4 +110,4 @@ function dotPng(kind, size = 32) {
   return png(size, size, rgba);
 }
 
-module.exports = { barsPng, cubePng, dotPng, png, isTemplate, COLORS, DOTS };
+module.exports = { barsPng, dotPng, png, isTemplate, COLORS, DOTS };

@@ -350,11 +350,12 @@ body.inactive .nav-item[aria-current="page"] .nav-badge { color: var(--ink2); }
 .try .light-progress { margin-top: 2px; }
 
 /* ---------- Sessions and Agents ---------- */
-.mark { flex: none; width: 14px; height: 14px; border-radius: 4px; box-shadow: inset 0 0 0 1.5px var(--off); }
-.mark.m-thinking { background: var(--thinking); box-shadow: 0 0 0 3px color-mix(in srgb, var(--thinking) 20%, transparent); }
-.mark.m-waiting { background: var(--waiting); box-shadow: 0 0 0 3px color-mix(in srgb, var(--waiting) 20%, transparent); }
-.mark.m-done { background: var(--done); box-shadow: 0 0 0 3px color-mix(in srgb, var(--done) 22%, transparent); }
-.mark.m-error { background: var(--error); box-shadow: 0 0 0 3px color-mix(in srgb, var(--error) 22%, transparent); }
+.mark { flex: none; width: 14px; height: 14px; display: flex; align-items: center; justify-content: center; gap: 1.5px; color: var(--off); }
+.mark i { width: 3px; height: 11px; border-radius: 1.5px; background: currentColor; }
+.mark.m-thinking { color: var(--thinking); }
+.mark.m-waiting { color: var(--waiting); }
+.mark.m-done { color: var(--done); }
+.mark.m-error { color: var(--error); }
 .session { min-height: 56px; padding-right: 12px; }
 .session.off .name { color: var(--ink2); }
 .slash { margin-left: 1px; color: var(--ink2); font-weight: 400; }

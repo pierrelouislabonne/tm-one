@@ -235,7 +235,8 @@ function sessionRow(x, same) {
     ? el('span', { className: 'label name', title: x.cwd }, x.project, el('span', { className: 'slash', textContent: '/' }))
     : el('span', { className: 'label name', textContent: name });
   return el('div', { className: `row session${x.tracked ? '' : ' off'}`, dataset: { key: x.key } },
-    el('span', { className: `mark m-${x.state}`, 'aria-hidden': 'true' }),
+    // The app icon's three pills, in the state's colour (as in the menu bar).
+    el('span', { className: `mark m-${x.state}`, 'aria-hidden': 'true' }, el('i'), el('i'), el('i')),
     el('span', { className: 'text' },
       label,
       el('span', { className: 'sub', textContent: same.has(`${x.agent}|${x.project}`) ? `${where} · ${id}` : where })),

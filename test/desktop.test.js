@@ -199,20 +199,6 @@ function alphaAt(buf, x, y) {
   return raw[y * (width * 4 + 1) + 1 + x * 4 + 3];
 }
 
-test('icon: a 36 px PNG per state, filled in colour or outlined when idle', () => {
-  for (const state of ['idle', 'thinking', 'waiting', 'done', 'error']) {
-    const png = icon.cubePng(state);
-    assert.deepEqual([...png.subarray(0, 8)], [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
-    assert.equal(png.readUInt32BE(16), 36);
-    assert.equal(png.readUInt32BE(20), 36);
-    assert.equal(alphaAt(png, 0, 0), 0, 'corner is transparent');
-  }
-  assert.equal(alphaAt(icon.cubePng('waiting'), 18, 18), 255, 'filled');
-  assert.equal(alphaAt(icon.cubePng('idle'), 18, 18), 0, 'outline only');
-  assert.equal(icon.isTemplate('idle'), true);
-  assert.equal(icon.isTemplate('done'), false);
-});
-
 test('icon: the menu bar shows three pills, in colour or black (template) when idle', () => {
   for (const state of ['idle', 'thinking', 'waiting', 'done', 'error']) {
     const png = icon.barsPng(state);
@@ -225,6 +211,11 @@ test('icon: the menu bar shows three pills, in colour or black (template) when i
     assert.equal(alphaAt(png, 12, 18), 0, 'gap between pills');
     assert.equal(alphaAt(png, 18, 2), 0, 'space above');
   }
+  const small = icon.barsPng('done', 32);
+  assert.equal(small.readUInt32BE(16), 32);
+  assert.equal(alphaAt(small, 16, 16), 255, 'a session in the menu: same pills, 16 pt');
+  assert.equal(icon.isTemplate('idle'), true);
+  assert.equal(icon.isTemplate('done'), false);
 });
 
 test('icon: a 32 px status dot, round and centred', () => {
