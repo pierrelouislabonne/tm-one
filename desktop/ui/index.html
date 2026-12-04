@@ -71,15 +71,20 @@
       <header class="pane-header drag"><h1 id="title-cube" tabindex="-1">Cube</h1></header>
       <div class="pane-body">
         <section class="hero" id="hero" aria-label="What the cube shows">
-          <div class="stage">
-            <div class="halo" id="halo" aria-hidden="true"></div>
+          <div class="stage" id="heroStage" data-link="none">
             <div class="cube" role="img" id="cube" aria-label="Cube: pulsing white dot">
-              <div class="window">
-                <div class="bands" id="bands"><div class="band s-idle"></div></div>
-                <div class="slats"></div>
-                <div class="shade"></div>
-              </div>
+              <div class="face"><div class="bands" id="bands"><div class="band s-idle"></div></div></div><span class="dot search seek" aria-hidden="true"></span>
             </div>
+            <svg class="cable" viewBox="0 0 24 47" aria-hidden="true">
+              <rect x="10" y="0" width="4" height="14" rx="2"/><rect x="2" y="12" width="20" height="4" rx="2"/><rect x="2" y="16.5" width="20" height="4" rx="2"/><rect x="2" y="21" width="20" height="4" rx="2"/>
+              <rect x="2" y="25.5" width="20" height="4" rx="2"/><rect x="2" y="30" width="20" height="4" rx="2"/><rect x="10" y="32" width="4" height="5" rx="2"/>
+              <path class="plug" d="M8 35h8a4 4 0 0 1 4 4v8H4v-8a4 4 0 0 1 4-4Z"/><rect class="tip" x="8" y="37" width="8" height="2" rx="1"/>
+            </svg>
+            <svg class="signal" viewBox="0 0 240 60" aria-hidden="true">
+              <path d="M114.34 30.34A8 8 0 0 1 125.66 30.34"/>
+              <path d="M109.39 25.39A15 15 0 0 1 130.61 25.39"/>
+              <path d="M104.44 20.44A22 22 0 0 1 135.56 20.44"/>
+            </svg>
             <span class="via" id="heroVia" hidden></span>
           </div>
           <div class="readout">
@@ -211,15 +216,21 @@
 
   <div class="setup-body">
     <section class="setup-cube" aria-label="Cube">
-      <div class="stage">
-        <div class="halo" id="setupHalo" aria-hidden="true"></div>
+      <div class="stage" id="setupStage" data-link="none">
         <div class="cube" role="img" id="setupCube" aria-label="Cube: pulsing white dot">
-          <div class="window">
-            <div class="bands" id="setupBands"><div class="band s-idle"></div></div>
-            <div class="slats"></div>
-            <div class="shade"></div>
-          </div>
+          <div class="face"><div class="bands" id="setupBands"><div class="band s-idle"></div></div></div><span class="dot search seek" aria-hidden="true"></span>
         </div>
+        <svg class="cable" viewBox="0 0 24 47" aria-hidden="true">
+          <rect x="10" y="0" width="4" height="14" rx="2"/><rect x="2" y="12" width="20" height="4" rx="2"/><rect x="2" y="16.5" width="20" height="4" rx="2"/><rect x="2" y="21" width="20" height="4" rx="2"/>
+          <rect x="2" y="25.5" width="20" height="4" rx="2"/><rect x="2" y="30" width="20" height="4" rx="2"/><rect x="10" y="32" width="4" height="5" rx="2"/>
+          <path class="plug" d="M8 35h8a4 4 0 0 1 4 4v8H4v-8a4 4 0 0 1 4-4Z"/><rect class="tip" x="8" y="37" width="8" height="2" rx="1"/>
+        </svg>
+        <svg class="signal" viewBox="0 0 240 60" aria-hidden="true">
+          <path d="M114.34 30.34A8 8 0 0 1 125.66 30.34"/>
+          <path d="M109.39 25.39A15 15 0 0 1 130.61 25.39"/>
+          <path d="M104.44 20.44A22 22 0 0 1 135.56 20.44"/>
+        </svg>
+        <span class="via" id="setupVia" hidden></span>
       </div>
       <div class="setup-readout" aria-live="polite">
         <span class="setup-state" id="setupState">Pulsing white dot</span>

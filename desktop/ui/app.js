@@ -29,10 +29,10 @@ function setTagged(node, text) {
   node.replaceChildren(...tagged(text));
 }
 
-/** A 16 × 16 stroke icon. */
-function icon(d) {
+/** A stroke icon, 16 × 16 unless said. */
+function icon(d, size = 16) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', '0 0 16 16');
+  svg.setAttribute('viewBox', `0 0 ${size} ${size}`);
   svg.setAttribute('aria-hidden', 'true');
   const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
   path.setAttribute('d', d);
@@ -42,8 +42,11 @@ function icon(d) {
 const ICONS = {
   more: 'M3.5 8h0 M8 8h0 M12.5 8h0',
   terminal: 'M3.5 2.75h9a1.75 1.75 0 0 1 1.75 1.75v7a1.75 1.75 0 0 1-1.75 1.75h-9a1.75 1.75 0 0 1-1.75-1.75v-7A1.75 1.75 0 0 1 3.5 2.75Z M5 6.25 6.75 8 5 9.75 M8.75 10h2.5',
-  usb: 'M6.25 2v3 M9.75 2v3 M4.75 5h6.5v2.5a3.25 3.25 0 0 1-6.5 0V5Z M8 10.75v3.25',
-  bluetooth: 'M4.75 5.25 11 10.5 7.75 13.25V2.75L11 5.5 4.75 10.75',
+};
+// The tags on the cube on screen: 12 × 12, from the design.
+const LINK_ICONS = {
+  usb: 'M6 1.5v9 M4.5 3 6 1.5 7.5 3 M6 7.5 3 5.5V4 M6 6l3-1.5v-1',
+  bluetooth: 'M3.5 3.5 8.5 8 6 10.5v-9L8.5 4l-5 4.5',
 };
 
 /** Rebuilds `node` only when `key` changed: otherwise a button would lose focus at every status. */
@@ -145,20 +148,20 @@ function paintCube(ids, bands, global) {
   const box = $(ids.bands);
   if (!changed(box, [bands, global])) return;
   box.replaceChildren(...bands.map((st) => el('div', { className: `band s-${st}` })));
-  if (ids.halo) $(ids.halo).className = `halo s-${global}`;
   if (ids.cube) $(ids.cube).setAttribute('aria-label', `Cube: ${LOOKS[global].toLowerCase()}`);
 }
 
-/** A tag on the cube on screen: how the real one is reached, once it answers. */
-function renderVia(s) {
-  const badge = $('heroVia');
+/** How the real cube is reached, on the cube on screen: a cable or waves under a tag, or its outline alone. */
+function renderVia(s, ids) {
+  const badge = $(ids.via);
   const via = cubeReady(s) ? (overBluetooth(s) ? 'bluetooth' : 'usb') : null;
   if (!changed(badge, via)) return;
+  $(ids.stage).dataset.link = via || 'none';
   badge.hidden = !via;
   if (!via) return;
   const name = via === 'bluetooth' ? 'Bluetooth' : 'USB';
   badge.title = `Connected over ${name}`;
-  badge.replaceChildren(icon(ICONS[via]), name);
+  badge.replaceChildren(icon(LINK_ICONS[via], 12), name);
 }
 
 /** Shows the link to another section, or nothing. */
@@ -304,9 +307,9 @@ function renderHome(s) {
   const display = s.hub ? s.display : null;
   const light = flash.state ? { bands: [flash.state], global: flash.state }
     : display ? { bands: display.bands, global: display.global } : { bands: ['idle'], global: 'idle' };
-  paintCube({ bands: 'bands', halo: 'halo', cube: 'cube' }, light.bands, light.global);
+  paintCube({ bands: 'bands', cube: 'cube' }, light.bands, light.global);
   $('hero').classList.toggle('offline', !s.hub);
-  renderVia(s);
+  renderVia(s, { stage: 'heroStage', via: 'heroVia' });
   renderHero(s, display);
   for (const b of document.querySelectorAll('[data-mode]')) {
     b.setAttribute('aria-pressed', String(Boolean(display) && b.dataset.mode === display.mode));
@@ -606,7 +609,8 @@ function renderSetupCube(s) {
   const preview = wantedPreview();
   const d = s.hub ? s.display : null;
   const global = preview || (d ? d.global : 'idle');
-  paintCube({ bands: 'setupBands', halo: 'setupHalo', cube: 'setupCube' }, preview ? [preview] : d ? d.bands : ['idle'], global);
+  paintCube({ bands: 'setupBands', cube: 'setupCube' }, preview ? [preview] : d ? d.bands : ['idle'], global);
+  renderVia(s, { stage: 'setupStage', via: 'setupVia' });
   $('setupState').textContent = LOOKS[global];
   $('setupDetail').textContent = preview && !flash.state ? 'A test light, to check your cube.' : MEANINGS[global];
 }
