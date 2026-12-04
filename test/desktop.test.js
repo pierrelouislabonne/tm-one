@@ -1086,3 +1086,57 @@ test('core: the packaged app carries the cube\'s firmware where lib/firmware.js 
   assert.equal(pkg.build.npmRebuild, false, 'serialport, noble: their prebuilt N-API binaries');
 });
 
+
+// ---------------------------------------------------------------- debug (menu bar › Debug)
+const debug = require('../desktop/lib/debug');
+
+test('debug: on from a clone, off once packaged, TM_ONE_DEBUG overrides', () => {
+  assert.equal(debug.enabled(false, {}), true);
+  assert.equal(debug.enabled(true, {}), false);
+  assert.equal(debug.enabled(true, { TM_ONE_DEBUG: '1' }), true);
+  assert.equal(debug.enabled(false, { TM_ONE_DEBUG: '0' }), false);
+});
+
+test('debug: every option renders in the window and the menu', () => {
+  const real = {
+    hub: true, hubError: null, display: null, tools: [], running: {}, version: '0.9.0',
+    cube: null, via: null, link: { state: 'off' }, paired: false, bluetooth: { state: 'off' },
+    firmware: { version: '0.5.1', pin: 'D0' }, offer: null, flash: null, update: null,
+  };
+  for (const [group, { options }] of Object.entries(debug.GROUPS)) {
+    for (const option of Object.keys(options)) {
+      const s = debug.apply(real, debug.choose(debug.CHOICES, `${group}:${option}`));
+      const c = view.connection(s);
+      assert.ok(c.short, `${group}:${option}`);
+      assert.ok(menu.template(s).length, `${group}:${option}`);
+    }
+  }
+});
+
+test('debug: a firmware update, a new TM-ONE, and the real status untouched', () => {
+  const real = { version: '0.9.0', firmware: { version: '0.5.1' }, cube: null, link: { state: 'off' } };
+  const s = debug.apply(real, { app: 'available', cube: 'update' });
+  assert.deepEqual(s.offer, { action: 'update', from: '0.4.0', to: '0.5.1', usb: true, required: false });
+  assert.equal(s.update.version, '0.10.0');
+  assert.equal(view.connection(s).update, 'Update the Cube');
+  assert.equal(real.offer, undefined);
+  assert.equal(debug.apply(real).debug, false);
+  assert.equal(debug.choose(debug.CHOICES, 'cube:nope'), debug.CHOICES);
+});
+
+test('debug: the cube\'s three groups are one choice, and sessions look like the hub\'s', () => {
+  let c = debug.choose(debug.CHOICES, 'cubeBluetooth:bt-off');
+  assert.equal(c.cube, 'bt-off');
+  c = debug.choose(c, 'cubeFirmware:update');
+  assert.equal(c.cube, 'update');
+  assert.equal(debug.choose(c, 'cube:real').cube, 'real');
+  assert.equal(debug.choose(c, 'cube:bt-off').cube, 'bt-off', 'the window sends the key');
+  assert.equal(debug.choose(c, 'cube:nope'), c);
+  const real = { version: '0.9.0', display: { mode: 'single', sessions: [] } };
+  const bands = debug.apply(real, { sessions: 'bands' }).display;
+  assert.deepEqual(bands.bands, ['thinking', 'waiting', 'done', 'thinking']);
+  assert.equal(bands.global, 'waiting');
+  const ignored = debug.apply(real, { sessions: 'ignored' }).display;
+  assert.equal(ignored.global, 'thinking', 'ignored sessions don\'t light the cube');
+  assert.ok(debug.apply(real, { sessions: 'errors' }).display.sessions.every((x) => x.state === 'error'));
+});

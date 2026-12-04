@@ -27,6 +27,7 @@ const journal = require('./lib/log');
 const updates = require('./lib/updates');
 const firmware = require('./lib/firmware');
 const view = require('./lib/view');
+const debug = require('./lib/debug');
 const { focus, locate } = require('./lib/focus');
 const { Cube } = require('./lib/cube');
 
@@ -59,9 +60,15 @@ let previewed = null;  // what the setup lights on the cube, put back when the w
 let log = () => {};    // the app's log (lib/log.js), opened at start
 let quitAfterFlash = false;
 
+// The window's Debug panel (lib/debug.js): in the app run from a clone, or with TM_ONE_DEBUG=1.
+const DEBUG = debug.enabled(app.isPackaged);
+let simulated = { ...debug.CHOICES };  // what Debug shows instead of the real status
+let fakeFlash = null;                   // a firmware update played by Debug: { timer, progress }
+
 /** Everything the window and the menu show: the cube's status, the app's, and what to say about the cube. */
 function current() {
-  const s = { ...cube.status, ...status };
+  let s = { ...cube.status, ...status };
+  if (DEBUG) s = { ...debug.apply(s, simulated, { progress: fakeFlash && fakeFlash.progress }), simulated };
   return { ...s, connection: view.connection(s) };
 }
 
@@ -138,9 +145,9 @@ function menuOptions() {
 }
 
 /** What the cube shows: the window's test light while the window is open, otherwise the agents. */
-function shownState() {
+function shownState(s = current()) {
   if (previewed && win && !win.isDestroyed() && win.isVisible()) return previewed;
-  return (status.display && status.display.global) || 'idle';
+  return (s.display && s.display.global) || 'idle';
 }
 
 /**
@@ -185,9 +192,9 @@ function reopenTrayMenu() {
 
 function updateTray(s = current()) {
   if (!tray) return;
-  const state = shownState();
+  const state = shownState(s);
   tray.setImage(trayImage(state, !s.cube && s.via !== 'bluetooth'));
-  tray.setToolTip(`TM-ONE · ${LABELS[state]}${s.cube ? '' : ' · no cube plugged in'}`);
+  tray.setToolTip(`TM-ONE · ${LABELS[state]}${s.cube ? '' : ' · no cube plugged in'}${s.debug ? ' · simulated' : ''}`);
   const items = menu.template(s, menuOptions());
   const key = JSON.stringify(items);
   if (key === trayMenu.key) return;
@@ -297,7 +304,8 @@ function sessionMenu(key) {
 /** Settings from the window, applied by the hub. Returns the new display, or null. */
 function hubActions() {
   ipcMain.handle('mode', (_e, mode) => hub.apply('mode', { mode }));
-  ipcMain.handle('track', (_e, key, track) => hub.apply('track', { key, track: Boolean(track) }));
+  // Sessions simulated by Debug (lib/debug.js) aren't the hub's: following them changes nothing.
+  ipcMain.handle('track', (_e, key, track) => (String(key).includes(':debug-') ? null : hub.apply('track', { key, track: Boolean(track) })));
   ipcMain.handle('session-menu', (_e, key) => sessionMenu(String(key)));
   ipcMain.handle('focus-session', (_e, key) => bringForward(String(key)));
 }
@@ -408,15 +416,25 @@ function showUpdate(update) {
   if (!update || notified === update.version) return;
   notified = update.version;
   log(`update available: ${update.version}`);
+  announceUpdate(update);
+}
+
+function announceUpdate(update) {
   notify(`TM-ONE ${update.version} is available`, 'Click to download it, then quit TM-ONE and drag the new one to Applications.', openUpdate);
 }
 
 function openUpdate() {
-  if (status.update && /^https:\/\//.test(status.update.download)) shell.openExternal(status.update.download);
+  const update = current().update;
+  if (update && update.debug) { log(`debug: would download TM-ONE ${update.version}`); shell.openExternal(`https://github.com/${REPO}/releases`); return; }
+  if (update && /^https:\/\//.test(update.download)) shell.openExternal(update.download);
 }
 
 /** The window's Check for updates: { update } (null when this is the latest), or { error } when GitHub can't be reached. */
 async function checkForUpdates() {
+  if (DEBUG && simulated.app !== 'real') {
+    const s = current();
+    return s.updateCheck && s.updateCheck.error ? { error: s.updateCheck.error } : { update: s.update || null };
+  }
   try {
     const update = await updates.check({ repo: REPO, current: app.getVersion(), strict: true });
     showUpdate(update);
@@ -446,6 +464,7 @@ async function confirmInstall(board, bundled) {
 
 /** Writes the firmware this app carries onto the cube; a quit asked meanwhile happens once it is done. */
 async function updateCube() {
+  if (DEBUG && debug.offersFirmware(simulated)) { playFlash(); return; }
   await cube.update();
   if (quitAfterFlash) app.quit();
 }
@@ -457,13 +476,76 @@ function startCube(bundled) {
   cube.on('ready', () => { refreshSetup(); if (status.setup.pending) showWindow(); });
   cube.on('plugged', (board) => { showWindow(); notify('TM-ONE plugged in', `Cube detected on ${board.name}.`); });
   cube.on('unplugged', (paired) => notify('TM-ONE unplugged', paired ? 'It carries on over Bluetooth.' : 'The app keeps showing the cube.'));
-  cube.on('offer', (o) => notify('Update your cube', `TM-ONE can update its firmware from ${o.from} to ${o.to}.${o.usb ? '' : ' Plug it in first.'}`, showWindow));
-  cube.on('updated', (version) => notify('Cube updated', `Firmware ${version}: it restarts, then connects again.`));
+  cube.on('offer', announceOffer);
+  cube.on('updated', announceUpdated);
   cube.start();
+}
+
+function announceOffer(o) {
+  notify('Update your cube', `TM-ONE can update its firmware from ${o.from} to ${o.to}.${o.usb ? '' : ' Plug it in first.'}`, showWindow);
+}
+
+function announceUpdated(version) {
+  notify('Cube updated', `Firmware ${version}: it restarts, then connects again.`);
+}
+
+// ---------------------------------------------------------------- debug
+/** Debug › a box ticked or unticked ("group:option", "group:real" or "reset"): the window and the menu show it, with its notification. */
+function simulate(pick) {
+  const before = simulated;
+  simulated = debug.choose(simulated, pick);
+  if (simulated === before) return;
+  stopFlash();
+  log(`debug: ${pick === 'reset' ? 'back to the real status' : pick}`);
+  // Being written: played from the start, as Update the Cube would.
+  if (simulated.cube === 'flashing') { playFlash(); return; }
+  publish();
+  const s = current();
+  if (simulated.app !== before.app && simulated.app === 'available') announceUpdate(s.update);
+  if (simulated.cube !== before.cube && s.offer && s.offer.action === 'update') announceOffer(s.offer);
+}
+
+/**
+ * Update the Cube while Debug shows a firmware to write, played as lib/cube.js does it: its progress
+ * (about 5 s), then the board restarts and the app connects to it again, then it is ready on its new
+ * firmware. Nothing is written.
+ */
+function playFlash() {
+  stopFlash();
+  simulated = { ...simulated, cube: 'flashing' };
+  const flash = { progress: 0, timer: null };
+  fakeFlash = flash;
+  log('debug: playing a firmware update, nothing is written');
+  publish();
+  flash.timer = setInterval(() => {
+    flash.progress = Math.min(1, flash.progress + 0.04);
+    if (flash.progress < 1) { publish(); return; }
+    clearInterval(flash.timer);
+    const { to } = current().flash;
+    simulated = { ...simulated, cube: 'connecting' };  // restarting, then connecting again
+    publish();
+    announceUpdated(to);
+    flash.timer = setTimeout(() => {
+      if (fakeFlash !== flash) return;
+      fakeFlash = null;
+      simulated = { ...simulated, cube: 'usb' };
+      publish();
+    }, 2500);
+  }, 200);
+}
+
+function stopFlash() {
+  if (fakeFlash) { clearInterval(fakeFlash.timer); clearTimeout(fakeFlash.timer); }
+  fakeFlash = null;
 }
 
 function toolAction(uninstall) {
   return (_e, id) => {
+    // Agents simulated by Debug: their buttons must not touch the real hooks.
+    if (DEBUG && simulated.agents !== 'real') {
+      log(`debug: would ${uninstall ? 'disconnect' : 'connect'} ${id}`);
+      return { ok: true, message: '' };
+    }
     const result = agents.connect(id, { uninstall, app: bundle() });
     log(`${uninstall ? 'disconnect' : 'connect'} ${id}: ${result.ok ? 'done' : `failed\n${result.message}`}`);
     refreshAgents();
@@ -480,6 +562,7 @@ async function start() {
   setupFile = path.join(app.getPath('userData'), 'setup.json');
   progress = setup.load(setupFile);
   const bundled = firmware.load(firmware.firmwareDir());
+  if (DEBUG) log('debug: the window has a Debug panel (TM_ONE_DEBUG=0 hides it)');
   log(bundled ? `carries the cube's firmware ${bundled.version}` : 'carries no cube firmware: scripts/firmware.js build adds it');
   // The cube only lights up while the app runs: on a first run, open at login by default (unticked in Settings).
   if (app.isPackaged && !progress.done) app.setLoginItemSettings({ openAtLogin: true });
@@ -503,6 +586,8 @@ async function start() {
   ipcMain.handle('open-update', openUpdate);
   ipcMain.handle('check-updates', checkForUpdates);
   ipcMain.handle('uninstall', () => { uninstall(); });
+  ipcMain.handle('debug', () => (DEBUG ? { groups: debug.GROUPS } : null));
+  ipcMain.handle('simulate', (_e, pick) => { if (DEBUG) simulate(String(pick)); });
   hubActions();
   setupActions();
 

@@ -384,20 +384,23 @@ function renderLogin(s) {
 let updateCheck = null;  // the last Check for Updates: { busy } | { latest } | { error }
 
 function renderUpdates(s) {
-  const packaged = Boolean(s.login && s.login.packaged);
-  const checking = Boolean(updateCheck && updateCheck.busy);
+  // The menu bar's Debug (lib/debug.js) may show an answer of its own, as the packaged app would.
+  const check = s.updateCheck || updateCheck;
+  const packaged = Boolean(s.login && s.login.packaged) || Boolean(s.updateCheck);
+  const checking = Boolean(check && check.busy);
   let text = `TM-ONE ${s.version}. Checked at launch, then every 6 hours.`;
   let tone = '';
-  if (!packaged) text = `TM-ONE ${s.version}, run from a clone: update it with git pull.`;
-  else if (s.update) text = `TM-ONE ${s.update.version} is available. You have ${s.version}.`;
-  else if (updateCheck && updateCheck.error) { text = `Could not check for updates: ${updateCheck.error}`; tone = 'error'; }
-  else if (updateCheck && updateCheck.latest) text = `TM-ONE ${s.version} is the latest version.`;
+  // A clone never hears of a release, except from the menu bar's Debug (lib/debug.js).
+  if (s.update) text = `TM-ONE ${s.update.version} is available. You have ${s.version}.`;
+  else if (!packaged) text = `TM-ONE ${s.version}, run from a clone: update it with git pull.`;
+  else if (check && check.error) { text = `Could not check for updates: ${check.error}`; tone = 'error'; }
+  else if (check && check.latest) text = `TM-ONE ${s.version} is the latest version.`;
   setTagged($('updateHint'), text);
   $('updateHint').className = `hint ${tone}`;
   const b = $('checkUpdates');
   setTagged(b, checking ? 'Checking…' : s.update ? `Download ${s.update.version}` : 'Check for Updates');
   b.className = s.update ? 'button primary' : 'button';
-  b.disabled = !packaged || checking;
+  b.disabled = (!packaged && !s.update) || checking;
   $('updateCard').hidden = !s.update;
   $('updateVersion').textContent = s.update ? s.update.version : '';
 }
@@ -667,6 +670,7 @@ function render(s) {
     renderSetup();
   }
   syncPreview();
+  renderDebug(s);
 }
 
 // ---------------------------------------------------------------- sound (Web Audio, off by default)
@@ -828,6 +832,46 @@ tm.onOpenSettings(() => {
   if (setup.open) return;
   show('general', true);
 });
+
+// ---------------------------------------------------------------- debug (from a clone, lib/debug.js)
+/** One box per state to show instead of the real one: ticking one unticks the rest of its group, unticking goes back to the real status. */
+function buildDebug(info) {
+  if (!info) return;
+  document.body.classList.add('has-debug');
+  $('debug').hidden = false;
+  // Groups with the same key (the cube's) are one choice: a box ticked in one unticks the others.
+  const groups = Object.entries(info.groups).map(([name, { key, label, options }]) => el('fieldset', { className: 'debug-group' },
+    el('legend', { textContent: label }),
+    ...Object.entries(options).map(([option, text]) => el('label', { className: 'debug-option' },
+      el('input', { type: 'checkbox', dataset: { group: key || name, option } }), text))));
+  $('debugGroups').replaceChildren(...groups);
+  $('debugGroups').addEventListener('change', (e) => {
+    const box = e.target;
+    tm.simulate(`${box.dataset.group}:${box.checked ? box.dataset.option : 'real'}`);
+  });
+  $('debugReset').addEventListener('click', () => tm.simulate('reset'));
+  $('debugToggle').addEventListener('click', () => openDebug($('debugPanel').hidden));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('debugPanel').hidden) openDebug(false); });
+  if (current) renderDebug(current);
+}
+
+function openDebug(open) {
+  $('debugPanel').hidden = !open;
+  $('debugToggle').setAttribute('aria-expanded', String(open));
+}
+
+function renderDebug(s) {
+  const chosen = s.simulated;
+  if (!chosen || $('debug').hidden) return;
+  for (const box of $('debugGroups').querySelectorAll('input')) box.checked = chosen[box.dataset.group] === box.dataset.option;
+  const on = Object.values(chosen).filter((v) => v !== 'real').length;
+  $('debug').classList.toggle('on', on > 0);
+  $('debugCount').hidden = !on;
+  $('debugCount').textContent = on;
+  $('debugReset').disabled = !on;
+}
+
+tm.debug().then(buildDebug);
 
 Promise.all([tm.words(), tm.status()]).then(([words, s]) => {
   ({ labels: LABELS, agents: AGENTS, errors: ERRORS } = words);

@@ -22,6 +22,9 @@ contextBridge.exposeInMainWorld('tmOne', {
   saveSetup: (patch) => ipcRenderer.invoke('setup', patch),
   preview: (state, sound) => ipcRenderer.invoke('preview', state, sound),
   setLogin: (on) => ipcRenderer.invoke('login', on),
+  // Debug (lib/debug.js), from a clone: its groups (null when off), and a box ticked or unticked.
+  debug: () => ipcRenderer.invoke('debug'),
+  simulate: (pick) => ipcRenderer.invoke('simulate', pick),
   onStatus: (fn) => ipcRenderer.on('status', (_e, s) => fn(s)),
   onSound: (fn) => ipcRenderer.on('sound', (_e, sound) => fn(sound)),
   onOpenSettings: (fn) => ipcRenderer.on('open-settings', () => fn()),

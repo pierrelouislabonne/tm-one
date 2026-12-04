@@ -312,6 +312,22 @@
   </footer>
 </div>
 
+<!-- Debug, from a clone (desktop/lib/debug.js): over everything, in the bottom left corner -->
+<div class="debug" id="debug" hidden>
+  <div class="debug-panel" id="debugPanel" role="dialog" aria-labelledby="debugTitle" hidden>
+    <div class="debug-head">
+      <span class="debug-title" id="debugTitle">Debug</span>
+      <span class="hint">Shown in the window and the menu bar only: nothing real changes.</span>
+    </div>
+    <div class="debug-groups" id="debugGroups"></div>
+    <div class="debug-foot"><button type="button" class="button small" id="debugReset">Untick All</button></div>
+  </div>
+  <button type="button" class="debug-toggle" id="debugToggle" aria-expanded="false" aria-controls="debugPanel">
+    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 4.5a3.5 3.5 0 0 1 3.5 3.5v2.5a3.5 3.5 0 0 1-7 0V8A3.5 3.5 0 0 1 8 4.5Z M8 4.5v9.5 M5.75 2.5 6.5 4.75 M10.25 2.5 9.5 4.75 M4.5 8.5H2 M11.5 8.5H14 M4.75 11.5 2.5 13 M11.25 11.5 13.5 13"/></svg>
+    <span>Debug</span><span class="debug-count" id="debugCount" hidden></span>
+  </button>
+</div>
+
 <script src="app.js"></script>
 </body>
 </html>
