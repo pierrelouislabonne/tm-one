@@ -172,6 +172,12 @@ body.inactive .nav-item[aria-current="page"] .nav-badge { color: var(--ink2); }
 .strong, .name { font-weight: 600; }
 .hint { font-size: 11px; color: var(--ink2); }
 .sub { font-size: 12px; color: var(--ink2); }
+/* A version (a firmware, the app's): a small outlined tag, in the colour of the text around it. */
+.tag {
+  display: inline-block; padding: 0 5px; margin: 0 1px; border: 1px solid currentColor; border-radius: 5px;
+  font-size: .9em; line-height: 1.35; font-variant-numeric: tabular-nums; vertical-align: baseline;
+  border-color: color-mix(in srgb, currentColor 40%, transparent);
+}
 .footnote { margin: 0; padding: 0 4px; font-size: 11px; line-height: 1.5; color: var(--ink2); }
 .status-line { display: flex; align-items: center; gap: 6px; }
 .status-line .dot { width: 6px; height: 6px; }

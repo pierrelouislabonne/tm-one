@@ -18,6 +18,17 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
+/** `text` with each version (0.5.1) in a tag: a firmware or the app's version, wherever it shows. */
+const VERSION = /(\d+\.\d+\.\d+)/;
+function tagged(text) {
+  return String(text).split(VERSION).filter(Boolean)
+    .map((part) => (VERSION.test(part) ? el('span', { className: 'tag', textContent: part }) : part));
+}
+/** Sets `node`'s text, its versions in tags. */
+function setTagged(node, text) {
+  node.replaceChildren(...tagged(text));
+}
+
 /** A 16 × 16 stroke icon. */
 function icon(d) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -118,9 +129,9 @@ function renderConnection(s) {
   box.replaceChildren(el('div', { className: 'row connection', title: v.tip || '' },
     el('span', { className: `dot ${v.tone}` }),
     el('span', { className: 'text' },
-      el('span', { className: 'label', textContent: v.title }),
-      v.detail ? el('span', { className: 'detail', textContent: v.detail }) : null),
-    v.aside ? el('span', { className: 'aside', textContent: v.aside }) : null,
+      el('span', { className: 'label' }, ...tagged(v.title)),
+      v.detail ? el('span', { className: 'detail' }, ...tagged(v.detail)) : null),
+    v.aside ? el('span', { className: 'aside' }, ...tagged(v.aside)) : null,
     v.update ? el('button', { type: 'button', className: 'button primary', textContent: v.update, dataset: { updateCube: '' } }) : null,
     v.retry ? el('button', { type: 'button', className: 'button', textContent: 'Try Again', dataset: { retry: '' } }) : null));
 }
@@ -378,14 +389,14 @@ function renderUpdates(s) {
   else if (s.update) text = `TM-ONE ${s.update.version} is available. You have ${s.version}.`;
   else if (updateCheck && updateCheck.error) { text = `Could not check for updates: ${updateCheck.error}`; tone = 'error'; }
   else if (updateCheck && updateCheck.latest) text = `TM-ONE ${s.version} is the latest version.`;
-  $('updateHint').textContent = text;
+  setTagged($('updateHint'), text);
   $('updateHint').className = `hint ${tone}`;
   const b = $('checkUpdates');
-  b.textContent = checking ? 'Checking…' : s.update ? `Download ${s.update.version}` : 'Check for Updates';
+  setTagged(b, checking ? 'Checking…' : s.update ? `Download ${s.update.version}` : 'Check for Updates');
   b.className = s.update ? 'button primary' : 'button';
   b.disabled = !packaged || checking;
   $('updateCard').hidden = !s.update;
-  $('updateText').textContent = s.update ? `TM-ONE ${s.update.version}: download it, quit TM-ONE, then drag the new one to Applications.` : '';
+  setTagged($('updateText'), s.update ? `TM-ONE ${s.update.version}: download it, quit TM-ONE, then drag the new one to Applications.` : '');
 }
 
 async function checkUpdates() {
@@ -400,9 +411,9 @@ async function checkUpdates() {
 
 function renderHub(s) {
   $('hubDot').className = `dot ${s.hub ? 'ok' : s.hubError ? 'warn' : ''}`;
-  $('hubText').textContent = s.hub
+  setTagged($('hubText'), s.hub
     ? `Receiving the agents' events on localhost:4747. Version ${s.version}.`
-    : s.hubError ? `Not receiving events: ${s.hubError}` : 'Starting…';
+    : s.hubError ? `Not receiving events: ${s.hubError}` : 'Starting…');
 }
 
 // ---------------------------------------------------------------- setup
@@ -549,7 +560,7 @@ function renderPlug(s) {
   const v = plugView(s);
   $('plugTitle').textContent = cubeReady(s) ? 'Your cube is connected' : 'Plug in your cube';
   body.replaceChildren(...[
-    el('div', { className: 'status-card' }, el('span', { className: `dot ${v.dot}` }), el('span', { textContent: v.text })),
+    el('div', { className: 'status-card' }, el('span', { className: `dot ${v.dot}` }), el('span', {}, ...tagged(v.text))),
     v.question ? el('p', { className: 'question', textContent: v.question }) : null,
     v.note ? el('p', { className: 'note', textContent: v.note }) : null,
     v.help ? el('div', { className: 'help' }, ...v.help.filter(Boolean).map((h) => el('p', {}, h))) : null,
