@@ -565,4 +565,34 @@ class Fleet extends EventEmitter {
   }
 }
 
-module.exports = { Fleet, loadRegistry, saveRegistry, entryOf, LEGACY, FINISHES, NAME_LENGTH };
+/**
+ * Cubes gone out of reach: the sessions on one come off it (main.js), as a session goes only on a
+ * connected cube. A short gap doesn't count (unplugged, then reached over Bluetooth; a restart), nor
+ * a firmware being written.
+ */
+class Absence {
+  constructor(grace = 20000) {
+    this.grace = grace;
+    this.since = new Map();   // id → when it went out of reach, or null once reported
+  }
+
+  /** The status' cubes, now: the ids out of reach for `grace` ms, each reported once until it is back. */
+  check(cubes, now = Date.now()) {
+    const gone = [];
+    const known = new Set();
+    for (const c of cubes) {
+      known.add(c.id);
+      const there = (c.link && c.link.state === 'ready' && (c.board || c.via === 'bluetooth')) || (c.flash && c.flash.state === 'flashing');
+      if (there) this.since.delete(c.id);
+      else if (!this.since.has(c.id)) this.since.set(c.id, now);
+      else if (this.since.get(c.id) !== null && now - this.since.get(c.id) >= this.grace) {
+        gone.push(c.id);
+        this.since.set(c.id, null);
+      }
+    }
+    for (const id of this.since.keys()) if (!known.has(id)) this.since.delete(id);
+    return gone;
+  }
+}
+
+module.exports = { Fleet, Absence, loadRegistry, saveRegistry, entryOf, LEGACY, FINISHES, NAME_LENGTH };

@@ -29,7 +29,7 @@ const firmware = require('./lib/firmware');
 const view = require('./lib/view');
 const debug = require('./lib/debug');
 const { focus, locate } = require('./lib/focus');
-const { Fleet, FINISHES } = require('./lib/cubes');
+const { Fleet, Absence, FINISHES } = require('./lib/cubes');
 
 const installer = core.load('hooks/installer');
 const { STATES, PRIORITY, LABELS, SOUNDS, AGENTS, ERRORS } = core.load('src/states');
@@ -324,7 +324,10 @@ function assign(key, cube) {
   return hub.apply('assign', { key, cube: cube || null });
 }
 
-/** The cube a session is on, as radio items: No cube, then each cube with how many sessions it has. */
+/**
+ * The cube a session is on, as radio items: No cube, then each cube with how many sessions it has.
+ * A cube out of reach is greyed: a session goes only on a connected cube.
+ */
 function cubeItems(s) {
   const all = (current().display || { sessions: [] }).sessions;
   const count = (id) => all.filter((x) => x.cube === id).length;
@@ -332,7 +335,7 @@ function cubeItems(s) {
     { label: 'No cube', type: 'radio', checked: !s.cube, click: () => assign(s.key, null) },
     ...current().cubes.map((c) => ({
       label: c.name, sublabel: count(c.id) ? `${count(c.id)} session${count(c.id) > 1 ? 's' : ''}` : undefined,
-      type: 'radio', checked: s.cube === c.id, click: () => assign(s.key, c.id),
+      type: 'radio', checked: s.cube === c.id, enabled: Boolean(view.via(c)), click: () => assign(s.key, c.id),
     })),
   ];
 }
@@ -574,6 +577,20 @@ async function updateCube(target) {
 }
 
 /** The cubes the hub lights: the registry's, in its order. */
+/** A cube out of reach for a while: the sessions on it go back to Untracked Sessions. */
+const absence = new Absence();
+function dropAbsent() {
+  if (!hub || !fleet) return;
+  const gone = absence.check(fleet.status.cubes || []);
+  if (!gone.length) return;
+  for (const x of hub.display().sessions) {
+    if (gone.includes(x.cube)) {
+      log(`${x.key} off ${x.cube}: out of reach`);
+      hub.apply('assign', { key: x.key, cube: null });
+    }
+  }
+}
+
 function tellHub() {
   if (hub) hub.apply('cubes', { ids: fleet.ids });
 }
@@ -596,6 +613,8 @@ function startCubes(bundled) {
     bundled, confirm: confirmInstall, log: (line) => log(line),
   });
   fleet.on('change', publish);
+  fleet.on('change', dropAbsent);
+  setInterval(dropAbsent, 5000).unref();
   fleet.on('registry', tellHub);
   fleet.on('renamed', followRenamed);
   // A cube answering for the first time opens the window on the setup, even at login.

@@ -20,7 +20,7 @@ const journal = require('../desktop/lib/log');
 const core = require('../desktop/lib/core');
 const view = require('../desktop/lib/view');
 const { focus, plan, locate } = require('../desktop/lib/focus');
-const { Fleet, loadRegistry } = require('../desktop/lib/cubes');
+const { Fleet, Absence, loadRegistry } = require('../desktop/lib/cubes');
 const { EventEmitter } = require('node:events');
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'tm-one-desktop-'));
@@ -1372,4 +1372,19 @@ test('debug: the cube\'s three groups are one choice, and sessions look like the
   assert.ok(debug.apply(real, { cubes: 'three', sessions: 'untracked' }).display.sessions.every((x) => x.cube === ''));
   const mixed = debug.apply({ ...real, display: { mode: 'priority', cubes: [], sessions: [{ key: 'claude:x', state: 'thinking', tracked: true, cube: 'a1a1a1a1a1a1' }] } }, { cubes: 'one' });
   assert.equal(mixed.display.sessions[0].cube, '', 'a real session, next to simulated cubes: on none of them');
+});
+
+test('absence: a cube out of reach for a while lets its sessions go, a short gap or an update doesn\'t', () => {
+  const a = new Absence(20000);
+  const ready = { link: { state: 'ready' }, board: { path: '/dev/x' } };
+  const away = { link: { state: 'off' } };
+  assert.deepEqual(a.check([{ id: 'desk', ...ready }], 0), []);
+  assert.deepEqual(a.check([{ id: 'desk', ...away }], 1000), [], 'just gone');
+  assert.deepEqual(a.check([{ id: 'desk', link: { state: 'ready' }, via: 'bluetooth' }], 15000), [], 'back over Bluetooth in time');
+  assert.deepEqual(a.check([{ id: 'desk', ...away }], 16000), []);
+  assert.deepEqual(a.check([{ id: 'desk', ...away }], 36000), ['desk'], 'gone for 20 s');
+  assert.deepEqual(a.check([{ id: 'desk', ...away }], 60000), [], 'reported once');
+  assert.deepEqual(a.check([{ id: 'desk', ...ready }], 61000), []);
+  assert.deepEqual(a.check([{ id: 'desk', ...away, flash: { state: 'flashing' } }], 62000), [], 'being updated');
+  assert.deepEqual(a.check([{ id: 'desk', ...away, flash: { state: 'flashing' } }], 99000), []);
 });

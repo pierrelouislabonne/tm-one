@@ -395,8 +395,8 @@ document.addEventListener('dragend', () => {
   if (current) renderCubes(current);
 });
 
-/** Where a session may land: a cube's group, or the tray (no cube). */
-const dropTarget = (e) => (e.target.closest ? e.target.closest('.cube-group[data-cube], #tray') : null);
+/** Where a session may land: a connected cube's group, or the tray (no cube). Not a cube out of reach. */
+const dropTarget = (e) => (e.target.closest ? e.target.closest('.cube-group[data-cube]:not(.away), #tray') : null);
 document.addEventListener('dragover', (e) => {
   const target = dropTarget(e);
   if (!target || !e.dataTransfer.types.includes(DRAG_TYPE)) return;
@@ -641,7 +641,10 @@ function closeDropdown(focus) {
   if (focus && b) b.focus();
 }
 
-/** No cube, then each cube with its finish and how many sessions it has; a tick on the one the session is on. */
+/**
+ * No cube, then each cube with its finish and how many sessions it has; a tick on the one the session
+ * is on. A cube out of reach is shown but greyed: a session goes only on a connected cube.
+ */
 function openDropdown(key, anchor) {
   if (dropdown.key === key) { closeDropdown(true); return; }
   const s = current;
@@ -649,22 +652,23 @@ function openDropdown(key, anchor) {
   if (!x) return;
   dropdown.key = key;
   const all = s.display.sessions;
-  const item = (id, label, finish, count) => el('button', {
+  const item = (id, label, finish, count, away = false) => el('button', {
     type: 'button', className: 'mitem', role: 'menuitemradio', 'aria-checked': String((x.cube || null) === id), dataset: { pick: id || '' },
+    disabled: away, title: away ? 'Not connected' : '',
   }, el('span', { className: 'mcheck', 'aria-hidden': 'true', textContent: (x.cube || null) === id ? '✓' : '' }), swatch(finish), el('span', { className: 'mlabel', textContent: label }),
   count ? el('span', { className: 'mcount', textContent: String(count) }) : null);
   const box = $('cubeDropdown');
   box.replaceChildren(
     item(null, 'No cube', null, 0),
     el('div', { className: 'msep', role: 'separator' }),
-    ...(s.cubes || []).map((c) => item(c.id, c.name, c.finish, all.filter((y) => y.cube === c.id).length)));
+    ...(s.cubes || []).map((c) => item(c.id, c.name, c.finish, all.filter((y) => y.cube === c.id).length, !reached(c))));
   box.hidden = false;
   const r = anchor.getBoundingClientRect();
   box.style.left = `${Math.max(12, Math.min(window.innerWidth - box.offsetWidth - 12, r.left - 16))}px`;
   const below = r.bottom + 5;
   box.style.top = `${below + box.offsetHeight > window.innerHeight - 12 ? Math.max(12, r.top - box.offsetHeight - 5) : below}px`;
   renderSessions(s, s.display);
-  const checked = box.querySelector('[aria-checked="true"]') || box.querySelector('.mitem');
+  const checked = box.querySelector('.mitem[aria-checked="true"]:not(:disabled)') || box.querySelector('.mitem');
   checked.focus();
 }
 
@@ -676,7 +680,7 @@ $('cubeDropdown').addEventListener('click', (e) => {
   act(tm.assign(key, b.dataset.pick || null));
 });
 $('cubeDropdown').addEventListener('keydown', (e) => {
-  const items = [...$('cubeDropdown').querySelectorAll('.mitem')];
+  const items = [...$('cubeDropdown').querySelectorAll('.mitem:not(:disabled)')];
   const i = items.indexOf(document.activeElement);
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
     e.preventDefault();
@@ -685,7 +689,7 @@ $('cubeDropdown').addEventListener('keydown', (e) => {
   if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); closeDropdown(true); }
 });
 // The item under the pointer is the one a key acts on, as in a native menu.
-$('cubeDropdown').addEventListener('mouseover', (e) => { const b = e.target.closest('.mitem'); if (b) b.focus(); });
+$('cubeDropdown').addEventListener('mouseover', (e) => { const b = e.target.closest('.mitem:not(:disabled)'); if (b) b.focus(); });
 
 /** Cubes, Sessions and the sidebar: everything the display drives. */
 function renderHome(s) {

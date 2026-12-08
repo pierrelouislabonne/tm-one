@@ -437,6 +437,7 @@ body.inactive .nav-item[aria-current="page"] .nav-badge { color: var(--ink2); }
 .mini .cube { position: absolute; left: 9px; top: 4px; width: 72px; }
 .mini .seek { display: none; }
 .cube-group.away .mini { opacity: .45; }
+.dragging-session .cube-group.away { opacity: .5; }
 .cube-group.board .mini .cube { background: none; outline: 1.5px dashed #8E8E93; outline-offset: -1.5px; }
 .cube-group.board .mini .face { background: none; outline: 1px dashed rgba(142, 142, 147, .7); outline-offset: -1px; }
 .cube-group.board .mini .bands { display: none; }
@@ -540,6 +541,7 @@ button.add-tile:hover { background: var(--hover); }
 .mitem:focus, .mitem:focus-visible { outline: none; background: var(--accent); color: #FFFFFF; }
 .mitem:focus .mcount { color: rgba(255, 255, 255, .7); }
 .mitem:focus .swatch-sq.none { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .8); }
+.mitem:disabled { opacity: .4; }
 .mcheck { flex: none; width: 10px; font-size: 11px; }
 .mlabel { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .mcount { font-size: 11px; color: var(--ink2); }
