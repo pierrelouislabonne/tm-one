@@ -327,7 +327,7 @@ function cubeGroup(s, c, sessions) {
 function boardTile(b) {
   const v = b.connection;
   const action = v.update ? ['updateCube', v.update] : v.retry ? ['retry', 'Try Again'] : null;
-  return el('section', { className: 'cube-group board', 'aria-label': v.short, title: v.detail || '' },
+  return el('section', { className: 'cube-group board', dataset: { motion: `board:${b.key}` }, 'aria-label': v.short, title: v.detail || '' },
     viaBadge(b),
     el('div', { className: 'mini' }, cubeFace('graphite', ['idle'], v.short)),
     el('div', { className: 'group-label' },
@@ -338,7 +338,7 @@ function boardTile(b) {
 
 /** The tile next to the cubes: Add a cube. */
 function addTile() {
-  return el('button', { type: 'button', className: 'add-tile', dataset: { addCube: '' } },
+  return el('button', { type: 'button', className: 'add-tile', dataset: { addCube: '', motion: 'add' } },
     el('span', { className: 'plus', 'aria-hidden': 'true' }, icon(ICONS.plus)),
     el('span', { className: 'add-label', textContent: 'Add a cube' }),
     el('span', { className: 'add-hint', textContent: 'Plug it in with USB' }));
@@ -346,7 +346,7 @@ function addTile() {
 
 /** No cube yet: what a cube does, and the way to add the first one. */
 function emptyState() {
-  return el('div', { className: 'no-cube' },
+  return el('div', { className: 'no-cube', dataset: { motion: 'empty' } },
     el('div', { className: 'no-cube-text' },
       el('h2', { textContent: 'No cube yet' }),
       el('p', { textContent: 'A cube lights up when your AI agents think, wait for you, or finish. Plug in your first one to get started.' })),
@@ -357,6 +357,66 @@ function emptyState() {
 }
 
 let dragging = null;  // the session being dragged: the cubes aren't drawn again meanwhile
+
+// Cubes and sessions are drawn anew at each change, so what appears, leaves or moves is told apart by key.
+const MOTION = { duration: 220, easing: 'cubic-bezier(.3, .7, .4, 1)' };
+const SMALL = { opacity: 0, transform: 'scale(.9)' };
+const stillness = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+const motionKey = (n) => (n.dataset.session ? `session:${n.dataset.session}`
+  : n.dataset.cube ? `cube:${n.dataset.cube}` : n.dataset.motion);
+
+/** What is on screen in the Cubes pane, by key, and where. Empty while the pane is hidden. */
+function placed() {
+  const map = new Map();
+  for (const node of $('cubesBody').querySelectorAll('[data-session], [data-cube], [data-motion], #tray')) {
+    const box = node.getBoundingClientRect();
+    if (box.width) map.set(node.id === 'tray' ? 'tray' : motionKey(node), { node, box });
+  }
+  return map;
+}
+
+/** From `before` to what is drawn now: new things grow in, gone ones fade out, the others slide over. */
+function settle(before) {
+  if (!before.size || stillness.matches) return;
+  const after = placed();
+  if (!after.size) return;
+  const moved = new Map();  // node → how far it is from where it was
+  for (const [key, { node, box }] of after) {
+    const was = before.get(key);
+    if (!was) {
+      node.animate([SMALL, { opacity: 1, transform: 'none' }], MOTION);
+      continue;
+    }
+    // Document order: what holds this node is already counted, and carries it that far.
+    const x = was.box.left - box.left;
+    const y = was.box.top - box.top;
+    moved.set(node, { x, y });
+    let up = node.parentElement;
+    while (up && !moved.has(up)) up = up.parentElement;
+    const dx = x - (up ? moved.get(up).x : 0);
+    const dy = y - (up ? moved.get(up).y : 0);
+    if (Math.abs(dx) > .5 || Math.abs(dy) > .5) node.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], MOTION);
+  }
+  const gone = [...before].filter(([key]) => !after.has(key)).map(([, was]) => was);
+  for (const { node, box } of gone) {
+    if (gone.some((g) => g.node !== node && g.node.contains(node))) continue;  // leaves with what holds it
+    fadeOut(node, box, after);
+  }
+}
+
+/** A copy of what just left, where it was, fading away. */
+function fadeOut(node, box, after) {
+  const ghost = node.cloneNode(true);
+  for (const n of ghost.querySelectorAll('[data-session]')) if (after.has(motionKey(n))) n.style.visibility = 'hidden';
+  for (const n of [ghost, ...ghost.querySelectorAll('*')]) for (const k of Object.keys(n.dataset)) delete n.dataset[k];
+  ghost.classList.add('leaving');
+  ghost.setAttribute('aria-hidden', 'true');
+  ghost.inert = true;
+  Object.assign(ghost.style, { left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px` });
+  document.body.append(ghost);
+  ghost.animate([{ opacity: 1, transform: 'none' }, SMALL], { ...MOTION, fill: 'forwards' }).onfinish = () => ghost.remove();
+}
 
 function renderCubes(s) {
   const cubes = s.cubes || [];
@@ -369,6 +429,7 @@ function renderCubes(s) {
     : `No cube yet${sessions.length ? ` · ${plural(sessions.length, 'session')}` : ''}`;
   $('cubesBody').classList.toggle('no-cubes', none);
   if (dragging) return;
+  const before = placed();
   const groups = $('cubeGroups');
   const lights = cubes.map((c) => lightOf(s, c.id));
   if (changed(groups, [cubes, boards, lights, sessions.map((x) => [x.key, x.state, x.cube, x.project, x.tracked]), popover.id])) {
@@ -389,6 +450,7 @@ function renderCubes(s) {
     restoreFocus(tray, keep);
   }
   if (popover.id) renderPopover(s);
+  settle(before);  // last: the popover is placed from where things end up, not where they start
 }
 
 /** The button or card that had the focus, to give it back once its box is drawn again. */

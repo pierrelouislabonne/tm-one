@@ -467,6 +467,8 @@ body.inactive .nav-item[aria-current="page"] .nav-badge { color: var(--ink2); }
 .card-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .card.ignored .card-name { color: var(--ink2); }
 .card.dragging { opacity: .4; }
+/* The copy of a cube or a session that just left, fading where it was. */
+.leaving { position: fixed !important; z-index: 30; box-sizing: border-box; min-width: 0 !important; min-height: 0 !important; margin: 0 !important; pointer-events: none; }
 /* The picture of a card being dragged, drawn off screen. */
 .drag-ghost { position: fixed; top: -1000px; left: -1000px; pointer-events: none; }
 .drag-ghost .card { transform: rotate(4deg); }
