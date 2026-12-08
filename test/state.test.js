@@ -209,3 +209,105 @@ test('project: the folder\'s name, none in a folder an app made for itself', () 
   assert.equal(scratch.cwd, '/Users/me/Documents/Codex/2026-12-02/te', 'the folder is still known');
   assert.equal(real.project, 'tm-one');
 });
+
+test('cubes: a session lights a cube only once put on it, each cube in its own mode', () => {
+  const t = new TmOne();
+  t.setCubes(['desk', 'studio']);
+  t.hook(ev('PermissionRequest', 'a'));
+  t.hook(ev('UserPromptSubmit', 'b'));
+  t.hook(ev('Stop', 'c'));
+  let d = t.display();
+  assert.equal(d.global, 'waiting', 'global stays every followed session, cube or not');
+  assert.deepEqual(d.cubes, [
+    { id: 'desk', mode: 'priority', global: 'idle', bands: ['idle'] },
+    { id: 'studio', mode: 'priority', global: 'idle', bands: ['idle'] },
+  ], 'nothing on a cube until put there');
+  assert.ok(d.sessions.every((s) => s.cube === ''));
+
+  t.assign('claude:a', 'desk');
+  t.assign('claude:b', 'desk');
+  t.assign('claude:c', 'studio');
+  d = t.display();
+  assert.deepEqual(d.cubes.map((c) => c.global), ['waiting', 'done']);
+  assert.equal(d.sessions.find((s) => s.key === 'claude:b').cube, 'desk');
+
+  t.setCubeMode('desk', 'bands');
+  assert.deepEqual(t.display().cubes[0], { id: 'desk', mode: 'bands', global: 'waiting', bands: ['waiting', 'thinking'] });
+  assert.equal(t.display().mode, 'priority', 'the global mode is left alone');
+
+  assert.equal(t.assign('claude:a', 'kitchen'), null, 'a cube the app doesn\'t know');
+  assert.equal(t.assign('claude:nope', 'desk'), null, 'a session that isn\'t there');
+  assert.equal(t.setCubeMode('desk', 'nope'), null);
+  t.assign('claude:a', null);
+  assert.deepEqual(t.display().cubes[0].bands, ['thinking'], 'taken off its cube');
+});
+
+test('cubes: a session that ends, an ignored project or a forgotten cube leaves its cube', () => {
+  const t = new TmOne();
+  t.setCubes(['desk', 'studio']);
+  t.hook(ev('UserPromptSubmit', 'a'));
+  t.hook(ev('UserPromptSubmit', 'b', { cwd: '/Users/me/Projects/personal' }));
+  t.hook(ev('UserPromptSubmit', 'c'));
+  t.assign('claude:a', 'desk');
+  t.assign('claude:b', 'desk');
+  t.assign('claude:c', 'studio');
+  t.setProjectRule('/Users/me/Projects/personal', true);
+  assert.equal(t.display().sessions.find((s) => s.key === 'claude:b').cube, '');
+  t.hook(ev('SessionEnd', 'a'));
+  assert.equal(t.display().cubes[0].global, 'idle');
+  t.hook(ev('UserPromptSubmit', 'a'));
+  assert.equal(t.display().sessions.find((s) => s.key === 'claude:a').cube, '', 'a new session with the same id starts on no cube');
+
+  t.setCubes(['desk']);
+  assert.deepEqual(t.display().cubes.map((c) => c.id), ['desk']);
+  assert.equal(t.display().sessions.find((s) => s.key === 'claude:c').cube, '', 'its cube forgotten');
+  assert.equal(t.setCubes('desk'), null);
+  t.setCubes(['desk', 'Not An Id', 'desk']);
+  assert.deepEqual(t.display().cubes.map((c) => c.id), ['desk'], 'odd or repeated ids are left out');
+});
+
+test('cubes: a session from an ignored project, put on a cube, is followed again', () => {
+  const t = new TmOne({ rules: { ignore: ['/Users/me/Projects'] } });
+  t.setCubes(['desk']);
+  t.hook(ev('PermissionRequest', 'a'));
+  assert.equal(t.display().sessions[0].tracked, false);
+  t.assign('claude:a', 'desk');
+  assert.equal(t.display().sessions[0].tracked, true);
+  assert.equal(t.display().cubes[0].global, 'waiting');
+});
+
+test('cubes: each cube rings for the sessions on it', () => {
+  const t = new TmOne();
+  const heard = [];
+  t.onChange((_, sound, sounds) => heard.push([sound, sounds]));
+  t.setCubes(['desk', 'studio']);
+  t.hook(ev('UserPromptSubmit', 'a'));
+  t.hook(ev('UserPromptSubmit', 'b'));
+  t.assign('claude:a', 'desk');
+  t.assign('claude:b', 'studio');
+  heard.length = 0;
+  t.hook(ev('PermissionRequest', 'a'));
+  t.hook(ev('Stop', 'b'));
+  t.hook(ev('UserPromptSubmit', 'c'));
+  t.hook(ev('Stop', 'c'));
+  assert.deepEqual(heard, [
+    ['chime', { desk: 'chime' }],
+    ['ding', { studio: 'ding' }],
+    [null, {}],
+    ['ding', {}],
+  ]);
+  heard.length = 0;
+  t.assign('claude:c', 'desk');
+  assert.deepEqual(heard, [[null, {}]], 'putting a done session on a cube doesn\'t ring');
+});
+
+test('cubes: their modes are saved with the settings, and read back', () => {
+  const t = new TmOne();
+  t.setCubes(['desk', 'studio']);
+  t.setCubeMode('studio', 'bands');
+  const saved = t.exportSettings();
+  assert.deepEqual(saved.cubes, { desk: { mode: 'priority' }, studio: { mode: 'bands' } });
+  const again = new TmOne(JSON.parse(JSON.stringify(saved)));
+  assert.deepEqual(again.display().cubes.map((c) => [c.id, c.mode]), [['desk', 'priority'], ['studio', 'bands']]);
+  assert.deepEqual(new TmOne({ cubes: { 'Bad Id': {}, ok: null } }).display().cubes, [{ id: 'ok', mode: 'priority', global: 'idle', bands: ['idle'] }]);
+});

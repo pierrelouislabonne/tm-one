@@ -86,6 +86,10 @@ function createHub({ dataDir = config.dataDir(), log = null } = {}) {
     mode: (b) => tmOne.setMode(b.mode),
     track: (b) => (typeof b.key === 'string' ? tmOne.setTracking(b.key, b.track) : null),
     rule: (b) => (typeof b.cwd === 'string' ? tmOne.setProjectRule(b.cwd, b.ignore) : null),
+    // Several cubes: the ones the app knows, a session put on one of them (or on none), a cube's mode.
+    cubes: (b) => tmOne.setCubes(b.ids),
+    assign: (b) => (typeof b.key === 'string' ? tmOne.assign(b.key, typeof b.cube === 'string' ? b.cube : null) : null),
+    'cube-mode': (b) => (typeof b.id === 'string' ? tmOne.setCubeMode(b.id, b.mode) : null),
   };
   /** Changes a setting and saves it. Returns the new display, or null for an invalid request. */
   function apply(name, body) {

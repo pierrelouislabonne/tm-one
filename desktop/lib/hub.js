@@ -13,14 +13,15 @@ const { createHub } = core.load('hub/server');
 const { PORT } = core.load('src/config');
 
 /**
- * onState(display) · onSound('chime' | 'ding') · onStatus(up, message)
+ * onState(display) · onSound('chime' | 'ding', { <cube id>: 'chime' | 'ding' }) · onStatus(up, message)
+ * onSound's second argument: the sound for each cube, from the sessions put on it (src/state.js).
  * Returns { display(), apply(name, body), stop(), up }.
  */
 function run({ port = PORT, dataDir, log = null, retry = 5000, onState, onSound, onStatus } = {}) {
   const hub = createHub({ ...(dataDir ? { dataDir } : {}), log });
-  hub.tmOne.onChange((display, sound) => {
+  hub.tmOne.onChange((display, sound, sounds = {}) => {
     if (onState) onState(display);
-    if (sound && onSound) onSound(sound);
+    if ((sound || Object.keys(sounds).length) && onSound) onSound(sound, sounds);
   });
   let up = false;
   let stopped = false;

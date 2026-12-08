@@ -3,8 +3,12 @@
  * TM-ONE — multi-agent state logic.
  *
  * Receives events (Claude Code and Codex hooks, or generic requests), keeps track
- * of the state of each agent session, and computes what the cube should display.
+ * of the state of each agent session, and computes what the cubes should display.
  * No dependencies. The hub (hub/server.js) runs it, inside the desktop app.
+ *
+ * Several cubes: the app names them (setCubes), and each session goes on one of them by hand
+ * (assign), or on none. A cube shows the sessions put on it, in its own mode. `global` and
+ * `bands` stay what they always were: every followed session, cube or not.
  */
 
 const os = require('os');
@@ -77,6 +81,8 @@ function appPlaces({ home = os.homedir(), tmp = os.tmpdir(), env = process.env }
 // Where a session can be found again (the relay sends them at SessionStart): its terminal, and the
 // bundle id of the app it runs in (macOS). See desktop/lib/focus.js.
 const TTY = /^\/dev\/ttys\d{1,4}$/;
+// A cube's id, given by the app: its chip's address in hex (firmware 0.6.0), or a name of its own.
+const CUBE_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const BUNDLE = /^[A-Za-z0-9][A-Za-z0-9.-]{0,99}$/;
 
 const norm = (p) => String(p).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
@@ -109,6 +115,11 @@ class TmOne {
     this.mode = options.mode || 'priority';       // 'priority' | 'bands'
     this.rules = { ignore: [], ...(options.rules || {}) }; // ignored folder prefixes
     this.choices = new Map();       // key → true/false (a session's switch, until it goes)
+    this.assigned = new Map();      // key → cube id: the cube a session was put on, until it goes
+    // The cubes the app knows, in its order, each with its own mode (saved in the settings).
+    this.cubes = new Map(Object.entries(options.cubes || {})
+      .filter(([id]) => CUBE_ID.test(id))
+      .map(([id, c]) => [id, { mode: c && c.mode === 'bands' ? 'bands' : 'priority' }]));
     this.order = 0;
     this.listeners = new Set();
     this.places = options.places || appPlaces(); // folders that are no one's project
@@ -149,6 +160,7 @@ class TmOne {
     const from = this.sessions.has(key) ? this.sessions.get(key).state : null;
     if (state === 'end') {
       this.sessions.delete(key);
+      this.assigned.delete(key);
     } else {
       const s = this._touch(agent, session, cwd, now, about);
       if (s.state !== state) { s.state = state; s.since = now; }
@@ -189,14 +201,54 @@ class TmOne {
     return this._notify(before, now);
   }
 
-  /** Always ignore (or track again) a project folder. */
+  /** Always ignore (or track again) a project folder. Ignored, its sessions leave their cube. */
   setProjectRule(cwd, ignore, now = Date.now()) {
     if (!cwd) return null;
     const before = this.display(now);
     const list = this.rules.ignore.filter((p) => p !== cwd);
     if (ignore) list.push(cwd);
     this.rules.ignore = list;
-    for (const s of this.sessions.values()) if (s.cwd && s.cwd.startsWith(cwd)) this.choices.delete(s.key);
+    for (const s of this.sessions.values()) {
+      if (!s.cwd || !s.cwd.startsWith(cwd)) continue;
+      this.choices.delete(s.key);
+      if (ignore) this.assigned.delete(s.key);
+    }
+    return this._notify(before, now);
+  }
+
+  // ------------------------------------------------------------ cubes
+  /**
+   * The cubes the app knows, by id, in the order it shows them. A cube no longer there takes its
+   * sessions and its mode with it; a new one starts in priority mode.
+   */
+  setCubes(ids, now = Date.now()) {
+    if (!Array.isArray(ids)) return null;
+    const before = this.display(now);
+    const next = new Map();
+    for (const id of ids) if (CUBE_ID.test(id) && !next.has(id)) next.set(id, this.cubes.get(id) || { mode: 'priority' });
+    this.cubes = next;
+    for (const [key, id] of this.assigned) if (!next.has(id)) this.assigned.delete(key);
+    return this._notify(before, now);
+  }
+
+  /** Puts a session on a cube, or on none (cube '' or null). A session put on a cube is followed. */
+  assign(key, cube, now = Date.now()) {
+    if (!this.sessions.has(key) || (cube && !this.cubes.has(cube))) return null;
+    const before = this.display(now);
+    if (cube) {
+      this.assigned.set(key, cube);
+      this.choices.set(key, true);
+    } else {
+      this.assigned.delete(key);
+    }
+    return this._notify(before, now);
+  }
+
+  /** One cube's mode: 'priority' (the most urgent session) or 'bands' (one band each). */
+  setCubeMode(id, mode, now = Date.now()) {
+    if (!this.cubes.has(id) || (mode !== 'priority' && mode !== 'bands')) return null;
+    const before = this.display(now);
+    this.cubes.get(id).mode = mode;
     return this._notify(before, now);
   }
 
@@ -218,30 +270,42 @@ class TmOne {
       else if (s.state === 'done' && now - s.since > o.doneTimeout) { s.state = 'idle'; s.since = now; }
       else if (s.state === 'waiting' && now - s.since > o.waitingTimeout) { s.state = 'idle'; s.since = now; }
       else if (s.state === 'error' && now - s.since > o.errorTimeout) { s.state = 'idle'; s.since = now; }
-      else if (s.state === 'idle' && quiet > o.forgetTimeout) { this.sessions.delete(key); this.choices.delete(key); }
+      else if (s.state === 'idle' && quiet > o.forgetTimeout) { this.sessions.delete(key); this.choices.delete(key); this.assigned.delete(key); }
     }
     return this._notify(before, now);
   }
 
   // ------------------------------------------------------------ output
-  /** What the cube shows, and the sessions, most urgent first (then in order of arrival). */
-  display(now = Date.now()) {
-    const list = [...this.sessions.values()].sort((a, b) => a.rank - b.rank);
-    const tracked = list.filter((s) => this.isTracked(s));
+  /**
+   * What a set of followed sessions (in order of arrival) lights, in `mode`: the most urgent state,
+   * and the bands, one per active session (≠ idle), keeping the most urgent if there are too many.
+   */
+  lights(tracked, mode) {
     let global = 'idle';
     for (const s of tracked) if (PRIORITY[s.state] > PRIORITY[global]) global = s.state;
-    // bands: active tracked sessions (≠ idle), in order of arrival, keeping the most urgent if there are too many
     let active = tracked.filter((s) => s.state !== 'idle');
     if (active.length > this.opts.maxBands) {
       active = [...active].sort(byUrgency).slice(0, this.opts.maxBands).sort((a, b) => a.rank - b.rank);
     }
+    return { global, bands: mode === 'bands' ? (active.length ? active.map((s) => s.state) : ['idle']) : [global] };
+  }
+
+  /**
+   * What the cubes show, and the sessions, most urgent first (then in order of arrival).
+   * global and bands: every followed session. cubes: each cube, with the followed sessions put on it.
+   */
+  display(now = Date.now()) {
+    const list = [...this.sessions.values()].sort((a, b) => a.rank - b.rank);
+    const tracked = list.filter((s) => this.isTracked(s));
     return {
       mode: this.mode,
-      global,
-      bands: this.mode === 'bands' ? (active.length ? active.map((s) => s.state) : ['idle']) : [global],
+      ...this.lights(tracked, this.mode),
+      cubes: [...this.cubes].map(([id, { mode }]) => ({
+        id, mode, ...this.lights(tracked.filter((s) => this.assigned.get(s.key) === id), mode),
+      })),
       sessions: [...list].sort(byUrgency).map((s) => ({
         key: s.key, agent: s.agent, project: s.project, cwd: s.cwd, state: s.state,
-        since: s.since, tracked: this.isTracked(s), source: s.source || '',
+        since: s.since, tracked: this.isTracked(s), cube: this.assigned.get(s.key) || '', source: s.source || '',
         error: s.state === 'error' ? s.error : '', tty: s.tty, app: s.app,
       })),
       timestamp: now,
@@ -250,20 +314,33 @@ class TmOne {
 
   onChange(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
 
+  /**
+   * Tells the listeners when what shows changed: fn(display, sound, sounds). sound: the sound of the
+   * most urgent state a followed session just entered (SOUNDS), or null. sounds: the same for each
+   * cube, from the sessions on it ({ <cube id>: 'chime' }): only the cubes that have one.
+   */
   _notify(before, now) {
     const after = this.display(now);
-    const signature = (d) => JSON.stringify([d.mode, d.global, d.bands, d.sessions.map((s) => [s.key, s.state, s.tracked, s.project])]);
+    const signature = (d) => JSON.stringify([d.mode, d.global, d.bands, d.cubes, d.sessions.map((s) => [s.key, s.state, s.tracked, s.cube, s.project])]);
     if (signature(before) === signature(after)) return after;
-    // The sound of the most urgent state a followed session just entered (SOUNDS), if any.
     const statesBefore = new Map(before.sessions.map((s) => [s.key, s.state]));
-    const entered = (st) => after.sessions.some((s) => s.tracked && s.state === st && statesBefore.get(s.key) !== st);
-    const sound = [...STATES].reverse().filter((st) => SOUNDS[st]).find(entered);
-    for (const fn of this.listeners) fn(after, sound ? SOUNDS[sound] : null);
+    const soundOf = (sessions) => {
+      const entered = (st) => sessions.some((s) => s.tracked && s.state === st && statesBefore.get(s.key) !== st);
+      const st = [...STATES].reverse().filter((x) => SOUNDS[x]).find(entered);
+      return st ? SOUNDS[st] : null;
+    };
+    const sound = soundOf(after.sessions);
+    const sounds = {};
+    for (const c of after.cubes) {
+      const s = soundOf(after.sessions.filter((x) => x.cube === c.id));
+      if (s) sounds[c.id] = s;
+    }
+    for (const fn of this.listeners) fn(after, sound, sounds);
     return after;
   }
 
   exportSettings() {
-    return { mode: this.mode, rules: this.rules };
+    return { mode: this.mode, rules: this.rules, cubes: Object.fromEntries(this.cubes) };
   }
 }
 

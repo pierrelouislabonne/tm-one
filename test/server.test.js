@@ -63,6 +63,14 @@ test('settings: changed by the app, saved, and read back by the next hub', async
   assert.equal(hub.apply('track', {}), null, 'no session key');
   assert.equal(hub.apply('unknown', {}), null);
   assert.equal(createHub({ dataDir }).tmOne.mode, 'bands', 'read back by the next hub');
+  // Several cubes: the app names them, puts a session on one, and sets each one's mode.
+  assert.deepEqual(hub.apply('cubes', { ids: ['desk'] }).cubes.map((c) => c.id), ['desk']);
+  assert.equal(hub.apply('assign', { key: 'claude:srv1', cube: 'desk' }).sessions.find((s) => s.key === 'claude:srv1').cube, 'desk');
+  assert.equal(hub.apply('cube-mode', { id: 'desk', mode: 'bands' }).cubes[0].mode, 'bands');
+  assert.equal(hub.apply('assign', { key: 'claude:srv1', cube: 'kitchen' }), null, 'a cube the app never named');
+  assert.equal(hub.apply('cubes', { ids: 'desk' }), null);
+  assert.deepEqual(createHub({ dataDir }).tmOne.display().cubes.map((c) => [c.id, c.mode]), [['desk', 'bands']], 'the cubes\' modes are kept');
+  assert.equal(hub.apply('assign', { key: 'claude:srv1', cube: null }).sessions.find((s) => s.key === 'claude:srv1').cube, '');
   assert.equal((await fetch(`${BASE}/api/mode`, { method: 'POST', body: '{"mode":"priority"}' })).status, 405, 'not over HTTP: only the app changes them');
 });
 
