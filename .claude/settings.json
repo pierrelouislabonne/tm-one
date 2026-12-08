@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(./desktop/package-lock.json)",
+      "Read(./desktop/node_modules/**)",
+      "Read(./desktop/dist/**)",
+      "Read(./desktop/firmware/**)"
+    ]
+  }
+}

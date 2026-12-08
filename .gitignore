@@ -4,3 +4,5 @@ node_modules/
 desktop/dist/
 desktop/firmware/
 *.figcraft
+.claude/settings.local.json
+CLAUDE.local.md
