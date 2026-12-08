@@ -78,7 +78,18 @@ function link(s) {
   return { tone: 'pulse', short: 'Connecting…', sub: where, title: `Connecting over ${over}…`, aside: bluetooth ? '' : s.board.name };
 }
 
-function connection(s) {
+/** The cube or board whose firmware is being written, if one is: only one at a time (lib/cubes.js). */
+function writing(status) {
+  return [...(status.cubes || []), ...(status.boards || [])].find((c) => c.flash && c.flash.state === 'flashing');
+}
+
+/** `busy`: another one is being written, so the button that would write this one has to `wait`. */
+function connection(s, { busy = false } = {}) {
+  const v = describe(s);
+  return busy && v.update && !(s.flash && s.flash.state === 'flashing') ? { ...v, wait: true } : v;
+}
+
+function describe(s) {
   const f = s.flash;
   if (f && f.state === 'flashing') {
     return { tone: 'pulse', short: 'Updating the cube…', title: `Updating the cube to ${f.to}…`, detail: 'Keep it plugged in: it restarts on its own.', aside: percent(f.progress) };
@@ -108,8 +119,8 @@ function connection(s) {
 function summary(status) {
   const cubes = status.cubes || [];
   const boards = status.boards || [];
-  const writing = [...cubes, ...boards].find((c) => c.flash && c.flash.state === 'flashing');
-  if (writing) return { tone: 'pulse', short: 'Updating a cube…', sub: percent(writing.flash.progress) };
+  const written = writing(status);
+  if (written) return { tone: 'pulse', short: 'Updating a cube…', sub: percent(written.flash.progress) };
   if (!cubes.length) {
     if (boards.length) return link(boards[0]);
     if (status.usbError) return { tone: 'warn', short: 'USB detection unavailable' };
@@ -133,4 +144,4 @@ function via(c) {
   return c.via === 'bluetooth' ? 'Bluetooth' : c.board ? 'USB' : '';
 }
 
-module.exports = { link, connection, summary, via, percent };
+module.exports = { link, connection, writing, summary, via, percent };

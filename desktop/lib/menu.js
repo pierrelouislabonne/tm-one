@@ -9,7 +9,7 @@
  *   ● Studio
  *     Looking for the cube…
  *   ↓ Update Desk to 0.6.0…       a newer firmware in this app, or the update being written,
- *                                 with its progress bar (▰▰▰▱▱▱ 42 %)
+ *                                 with its progress bar (▰▰▰▱▱▱ 42 %); the others wait, greyed
  *   ───────
  *   Sessions
  *   ■ tm-one                      the sessions on a cube, most urgent first: a click brings the
@@ -81,6 +81,7 @@ function cubes(status, item) {
     return [item(status.usbError ? 'USB detection unavailable' : 'No cube yet', status.usbError || 'Plug one in over USB to add it', { icon: status.usbError ? 'dot:warn' : 'dot:off', action: 'open' })];
   }
   const rows = [];
+  const busy = Boolean(view.writing(status));
   for (const c of list) {
     const light = lightOf(status, c);
     const v = view.link(c);
@@ -88,18 +89,21 @@ function cubes(status, item) {
       ? item(c.name, `${LABELS[light]} · ${view.via(c)}`, { icon: `state:${light}`, action: 'open' })
       : item(c.name, v.short, { icon: dotOf(v), action: 'open' }));
     if (v.retry && !light) rows.push(item(`Connect to ${c.name} again`, null, { icon: 'symbol:arrow.clockwise', action: 'retry', target: c.id }));
-    rows.push(...firmwareItems(c, c.name, c.id, item));
+    rows.push(...firmwareItems(c, c.name, c.id, item, busy));
   }
   for (const b of boards) {
     const v = view.connection(b);
     rows.push(item(v.short, b.board ? b.board.name : v.sub, { icon: dotOf(v), action: 'open' }));
-    rows.push(...firmwareItems(b, 'the Board', b.key, item));
+    rows.push(...firmwareItems(b, 'the Board', b.key, item, busy));
   }
   return rows;
 }
 
-/** Writing the firmware, or what there is to write: a newer one, or TM-ONE on a bare board. */
-function firmwareItems(c, name, target, item) {
+/**
+ * Writing the firmware, or what there is to write: a newer one, or TM-ONE on a bare board. `busy`:
+ * another one is being written, and these wait for it.
+ */
+function firmwareItems(c, name, target, item, busy) {
   const icon = 'symbol:arrow.down.circle';
   const f = c.flash;
   if (f && f.state === 'flashing') {
@@ -108,8 +112,9 @@ function firmwareItems(c, name, target, item) {
   const o = c.offer;
   if (!o) return [];
   if (!o.usb) return [item(`Firmware ${o.to} available for ${name}`, 'Plug it in to update it', { icon, action: 'open' })];
-  if (o.action === 'install') return [item('Install TM-ONE on the Board…', `Firmware ${o.to}`, { icon, action: 'flash', target })];
-  return [item(`Update ${name} to ${o.to}…`, `Firmware ${o.from} now`, { icon, action: 'flash', target })];
+  const write = (label, sublabel) => [item(label, busy ? 'After the update in progress' : sublabel, { icon, action: 'flash', target, ...(busy ? { enabled: false } : {}) })];
+  if (o.action === 'install') return write('Install TM-ONE on the Board…', `Firmware ${o.to}`);
+  return write(`Update ${name} to ${o.to}…`, `Firmware ${o.from} now`);
 }
 
 /** A progress bar in text, `▰▰▰▱▱▱…`: a native menu item holds no other kind. */

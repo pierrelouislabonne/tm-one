@@ -361,6 +361,17 @@ test('menu: a newer firmware to write, a bare board to install, and the update b
   assert.equal(labels(menu.template(menuStatus(), MAC)).some((l) => /Update|Install/.test(l)), false, 'up to date: nothing');
 });
 
+test('menu and window: one firmware at a time, the others wait', () => {
+  const offer = { action: 'update', from: '0.4.0', to: '0.5.0', usb: true };
+  const studio = cubeOf({ id: 'studio', name: 'Studio', offer });
+  const status = menuStatus({ cubes: [cubeOf({ link: { state: 'off' }, flash: { state: 'flashing', to: '0.5.0', progress: 0.4 } }), studio] });
+  const waiting = find(menu.template(status, MAC), 'Update Studio to 0.5.0…');
+  assert.deepEqual([waiting.enabled, waiting.sublabel], [false, 'After the update in progress']);
+  assert.equal(view.writing(status), status.cubes[0]);
+  assert.equal(view.connection(studio, { busy: true }).wait, true);
+  assert.equal(view.connection(studio).wait, undefined);
+});
+
 // ------------------------------------------------------------------ link (USB serial)
 test('link: the lines sent to the cube', () => {
   assert.equal(link.showLine({ bands: ['waiting'] }), 'show waiting\n');
@@ -1343,6 +1354,10 @@ test('debug: several cubes, each step of Add a cube, and the first cube\'s own o
   assert.equal(debug.apply(real, { cubes: 'legacy' }).boards[0].needsId, true);
   assert.equal(debug.apply(real, { cubes: 'many' }).cubes.length, 6);
   assert.deepEqual(debug.apply(real, { cubes: 'none' }).cubes, []);
+  const outdated = debug.apply(real, { cubes: 'outdated' });
+  assert.deepEqual(outdated.cubes.map((c) => [c.name, c.offer.usb]), [['Desk', true], ['Studio', true], ['Kitchen', false]]);
+  assert.equal(debug.offersFirmware({ cubes: 'outdated', cube: 'real' }, 'debug-desk'), true);
+  assert.equal(debug.offersFirmware({ cubes: 'outdated', cube: 'real' }, 'debug-studio'), false, 'played on the first cube only');
   assert.equal(debug.apply(real, { cubes: 'three', cube: 'bt-off' }).cubes[0].bluetooth.state, 'powered-off', 'on the first cube');
 
   assert.deepEqual(debug.apply(real, { adding: 'waiting' }).adding, { step: 1, id: null });

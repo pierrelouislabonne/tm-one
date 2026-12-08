@@ -73,10 +73,11 @@ function current() {
     s = { ...debug.apply(s, simulated, { progress: fakeFlash && fakeFlash.progress }), simulated };
     s.cubes = (s.cubes || []).map((c) => (debugEdits[c.id] ? { ...c, ...debugEdits[c.id] } : c));
   }
+  const busy = Boolean(view.writing(s));
   return {
     ...s,
-    cubes: (s.cubes || []).map((c) => ({ ...c, connection: view.connection(c), leaves: absence.countdown(c.id) })),
-    boards: (s.boards || []).map((b) => ({ ...b, connection: view.connection(b) })),
+    cubes: (s.cubes || []).map((c) => ({ ...c, connection: view.connection(c, { busy }), leaves: absence.countdown(c.id) })),
+    boards: (s.boards || []).map((b) => ({ ...b, connection: view.connection(b, { busy }) })),
     summary: view.summary(s),
   };
 }
@@ -570,7 +571,7 @@ async function confirmInstall(board, bundled) {
 
 /** Writes the firmware this app carries onto a cube (its id) or a board (its key); a quit asked meanwhile happens once it is done. */
 async function updateCube(target) {
-  if (DEBUG && debug.offersFirmware(simulated)) { playFlash(); return; }
+  if (DEBUG && debug.offersFirmware(simulated, target)) { playFlash(); return; }
   if (DEBUG && debug.simulatedTarget(target)) { log(`debug: would write the firmware on ${target}`); return; }
   await fleet.update(target);
   if (quitAfterFlash) app.quit();

@@ -277,6 +277,11 @@ function leaveTimer({ at, of }) {
     el('span', { className: 'leave-track', 'aria-hidden': 'true' }, bar));
 }
 
+/** A button that writes a firmware, greyed while another one is being written (connection.wait). */
+function updateButton(v, props) {
+  return el('button', { type: 'button', textContent: v.update, disabled: Boolean(v.wait), title: v.wait ? 'After the update in progress' : '', ...props });
+}
+
 /**
  * Under a cube: the firmware there is to write on it, with the button that writes it, or what is
  * missing to do so (the cable). Nothing when it is up to date.
@@ -287,7 +292,7 @@ function firmwareNotice(c) {
   return el('div', { className: 'cube-update' },
     o ? el('span', { className: 'cube-update-text' }, ...tagged(`Firmware ${o.to} available`)) : null,
     v.update
-      ? el('button', { type: 'button', className: 'button', textContent: v.update, dataset: { updateCube: c.id } })
+      ? updateButton(v, { className: 'button', dataset: { updateCube: c.id } })
       : el('span', { className: 'cube-update-hint', textContent: 'Plug it in to update' }));
 }
 
@@ -333,7 +338,8 @@ function boardTile(b) {
     el('div', { className: 'group-label' },
       el('span', { className: 'name', textContent: b.board ? b.board.name : 'Over Bluetooth' }),
       el('span', { className: `status t-${v.tone}` }, ...tagged(v.short))),
-    action ? el('button', { type: 'button', className: 'button', textContent: action[1], dataset: { [action[0]]: b.key } }) : null);
+    !action ? null : v.update ? updateButton(v, { className: 'button', dataset: { updateCube: b.key } })
+      : el('button', { type: 'button', className: 'button', textContent: action[1], dataset: { [action[0]]: b.key } }));
 }
 
 /** The tile next to the cubes: Add a cube. */
@@ -612,7 +618,7 @@ function renderPopover(s) {
         v.detail ? el('span', { className: 'pop-help' }, ...tagged(v.detail)) : null,
         v.aside && !v.detail ? el('span', { className: 'pop-help' }, ...tagged(v.aside)) : null)),
     ...(v.update || v.retry ? [el('div', { className: 'pop-actions' },
-      v.update ? el('button', { type: 'button', className: 'button primary', textContent: v.update, dataset: { updateCube: c.id } }) : null,
+      v.update ? updateButton(v, { className: 'button primary', dataset: { updateCube: c.id } }) : null,
       v.retry ? el('button', { type: 'button', className: 'button', textContent: 'Try Again', dataset: { retry: c.id } }) : null)] : []),
     el('button', { type: 'button', className: 'link pop-forget', textContent: 'Forget This Cube…', dataset: { forgetCube: c.id } }));
   if (draft) {
@@ -1086,6 +1092,7 @@ function renderPlug(s) {
       type: 'button',
       className: primary ? 'button primary large' : act === 'no' ? 'button large' : 'link',
       textContent: label,
+      disabled: act === 'update-cube' && Boolean(t && t.connection.wait),
       dataset: { act, ...(target ? { target } : {}) },
     }))),
   ].filter(Boolean));
@@ -1289,7 +1296,7 @@ function renderAdding() {
   if (changed($('addExtra1'), [adding.step, v])) {
     $('addExtra1').replaceChildren(...(adding.step === 1 && v && v.tone === 'warn' ? [
       el('span', { className: 'extra-text' }, ...tagged(v.detail || v.title)),
-      v.update ? el('button', { type: 'button', className: 'button primary', textContent: v.update, dataset: { addAct: 'update', target: board.key } })
+      v.update ? updateButton(v, { className: 'button primary', dataset: { addAct: 'update', target: board.key } })
         : v.retry ? el('button', { type: 'button', className: 'button', textContent: 'Try Again', dataset: { addAct: 'retry', target: board.key } }) : null,
     ].filter(Boolean) : []));
   }

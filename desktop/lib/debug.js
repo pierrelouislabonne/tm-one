@@ -42,6 +42,7 @@ const GROUPS = {
       legacy: 'A second cube on an old firmware',
       board: 'A bare board next to a cube',
       many: 'Six cubes',
+      outdated: 'Three cubes, all to update',
     },
   },
   adding: {
@@ -195,6 +196,12 @@ function fleet(option, s) {
       cubes: NAMES.map((_, i) => simCube(i, s, i === 0 ? overUsb(0, to) : i === 1 ? overUsb(1, to) : i < 5 ? overAir(to) : {})),
       boards: [],
     };
+    case 'outdated': {
+      // Two plugged in, one over the air: each its own offer, on the firmware before this app's.
+      const from = earlier(to);
+      const old = (i, how, usb) => simCube(i, s, { ...how, offer: { action: 'update', from, to, usb, required: false } });
+      return { cubes: [old(0, overUsb(0, from), true), old(1, overUsb(1, from), true), old(2, overAir(from), false)], boards: [] };
+    }
     default: return null;
   }
 }
@@ -369,9 +376,14 @@ function apply(s, choices = CHOICES, { progress } = {}) {
   return out;
 }
 
-/** True when the first cube's option shows a firmware the window and the menu offer to write. */
-function offersFirmware(choices) {
-  return ['update', 'required', 'no-firmware', 'failed'].includes(choices && choices.cube);
+/**
+ * True when writing `target` can be played, on the first cube: its own option shows a firmware to
+ * write, or it is the first of the cubes all to update.
+ */
+function offersFirmware(choices, target) {
+  const { cubes, cube } = choices || {};
+  if (cubes === 'outdated' && cube === 'real') return target === 'debug-desk';
+  return ['update', 'required', 'no-firmware', 'failed'].includes(cube);
 }
 
 /** A cube or a board Debug made up (lib/cubes.js never names one so): its buttons only log. */
