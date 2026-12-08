@@ -42,7 +42,6 @@ function icon(d, size = 16) {
   return svg;
 }
 const ICONS = {
-  plus: 'M8 3v10 M3 8h10',
   more: 'M3.5 8h0 M8 8h0 M12.5 8h0',
   go: 'M6 4.5h5.5V10 M11.5 4.5 4.5 11.5',
   terminal: 'M3.5 2.75h9a1.75 1.75 0 0 1 1.75 1.75v7a1.75 1.75 0 0 1-1.75 1.75h-9a1.75 1.75 0 0 1-1.75-1.75v-7A1.75 1.75 0 0 1 3.5 2.75Z M5 6.25 6.75 8 5 9.75 M8.75 10h2.5',
@@ -283,22 +282,23 @@ function updateButton(v, props) {
 }
 
 /**
- * Under a cube: the firmware there is to write on it, with the button that writes it, or what is
- * missing to do so (the cable). Nothing when it is up to date.
+ * Over a whole cube group, when its firmware has to be written before it can serve (required, or
+ * a board without it) and while one is written or failed: what is wrong, and the way out.
  */
-function firmwareNotice(c) {
-  const { offer: o, connection: v } = c;
-  if (!o && !v.update) return null;
-  return el('div', { className: 'cube-update' },
-    o ? el('span', { className: 'cube-update-text' }, ...tagged(`Firmware ${o.to} available`)) : null,
-    v.update
-      ? updateButton(v, { className: 'button', dataset: { updateCube: c.id } })
-      : el('span', { className: 'cube-update-hint', textContent: 'Plug it in to update' }));
+function firmwareOverlay(c, key) {
+  const { offer: o, connection: v, flash: f } = c;
+  if (!(f && ['flashing', 'failed'].includes(f.state)) && !c.needsId && !(o && (o.required || o.action === 'install'))) return null;
+  return el('div', { className: 'cube-overlay' },
+    el('span', { className: 'cube-overlay-title' }, ...tagged(v.title)),
+    v.detail ? el('span', { className: 'cube-overlay-text' }, ...tagged(v.detail)) : null,
+    f && f.state === 'flashing' ? el('span', { className: 'cube-overlay-text', textContent: v.aside }) : null,
+    v.update ? updateButton(v, { className: 'button primary', dataset: { updateCube: key } }) : null);
 }
 
 /**
- * One cube, as the design draws it: a line with how it is reached and its tools (its settings, its chime
- * on this computer), the cube on screen in its finish and light, its name and state, its firmware update, the sessions on it.
+ * One cube, as the design draws it: the cube on screen in its finish and light, how it is reached on
+ * its corner and its state astride its bottom edge, its name, its tools (its settings, with a dot when
+ * there is a firmware to write, and its chime on this computer), the sessions on it.
  */
 function cubeGroup(s, c, sessions) {
   const light = lightOf(s, c.id);
@@ -306,48 +306,41 @@ function cubeGroup(s, c, sessions) {
   const on = reached(c);
   const status = on ? LABELS[light.global] : v.short;
   const mine = sessions.filter((x) => x.cube === c.id);
+  const settings = c.offer ? `${c.name} settings, firmware ${c.offer.to} available` : `${c.name} settings`;
   return el('section', { className: `cube-group${on ? '' : ' away'}`, dataset: { cube: c.id }, 'aria-label': `${c.name}: ${status}` },
-    el('div', { className: 'cube-head' }, viaBadge(c),
+    el('div', { className: 'mini' }, cubeFace(c.finish, light.bands, `${c.name}: ${LOOKS[light.global].toLowerCase()}`),
+      viaBadge(c),
+      el('span', { className: `status${on ? '' : ` t-${v.tone}`}`, title: on ? '' : v.title }, ...tagged(status))),
+    el('div', { className: 'group-label' }, el('span', { className: 'name', textContent: c.name })),
+    el('div', { className: 'cube-tools' },
       el('button', {
-        type: 'button', className: `cube-tool gear${popover.id === c.id ? ' open' : ''}`, title: `${c.name} settings`,
-        'aria-label': `${c.name} settings`, 'aria-haspopup': 'dialog', 'aria-expanded': String(popover.id === c.id), dataset: { cubeSettings: c.id },
+        type: 'button', className: `cube-tool gear${popover.id === c.id ? ' open' : ''}${c.offer ? ' update' : ''}`, title: settings,
+        'aria-label': settings, 'aria-haspopup': 'dialog', 'aria-expanded': String(popover.id === c.id), dataset: { cubeSettings: c.id },
       }, drawing('gear')),
       el('button', {
         type: 'button', className: `cube-tool sound${c.sound ? ' on' : ''}`, 'aria-pressed': String(Boolean(c.sound)),
         title: c.sound ? 'A chime on this computer when this cube needs you' : 'No chime on this computer for this cube',
         'aria-label': `Sound on this computer for ${c.name}`, dataset: { cubeSound: c.id },
       }, drawing(c.sound ? 'soundOn' : 'soundOff'))),
-    el('div', { className: 'mini' }, cubeFace(c.finish, light.bands, `${c.name}: ${LOOKS[light.global].toLowerCase()}`)),
-    el('div', { className: 'group-label' },
-      el('span', { className: 'name', textContent: c.name }),
-      el('span', { className: `status${on ? '' : ` t-${v.tone}`}`, title: on ? '' : v.title }, ...tagged(status))),
-    firmwareNotice(c),
     !on && c.leaves && mine.length ? leaveTimer(c.leaves) : null,
     el('div', { className: 'cards', dataset: { dropCube: c.id } },
       ...mine.map(sessionCard),
-      el('div', { className: 'drop-slot', 'aria-hidden': 'true', textContent: 'Drop a session' })));
+      el('div', { className: 'drop-slot', 'aria-hidden': 'true', textContent: 'Drop a session' })),
+    firmwareOverlay(c, c.id));
 }
 
 /** Something plugged in that isn't a cube TM-ONE can drive yet: what it is, and the one thing to do. */
 function boardTile(b) {
   const v = b.connection;
-  const action = v.update ? ['updateCube', v.update] : v.retry ? ['retry', 'Try Again'] : null;
+  const overlay = firmwareOverlay(b, b.key);
   return el('section', { className: 'cube-group board', dataset: { motion: `board:${b.key}` }, 'aria-label': v.short, title: v.detail || '' },
-    el('div', { className: 'cube-head' }, viaBadge(b)),
-    el('div', { className: 'mini' }, cubeFace('graphite', ['idle'], v.short)),
-    el('div', { className: 'group-label' },
-      el('span', { className: 'name', textContent: b.board ? b.board.name : 'Over Bluetooth' }),
+    el('div', { className: 'mini' }, cubeFace('graphite', ['idle'], v.short),
+      viaBadge(b),
       el('span', { className: `status t-${v.tone}` }, ...tagged(v.short))),
-    !action ? null : v.update ? updateButton(v, { className: 'button', dataset: { updateCube: b.key } })
-      : el('button', { type: 'button', className: 'button', textContent: action[1], dataset: { [action[0]]: b.key } }));
-}
-
-/** The tile next to the cubes: Add a cube. */
-function addTile() {
-  return el('button', { type: 'button', className: 'add-tile', dataset: { addCube: '', motion: 'add' } },
-    el('span', { className: 'plus', 'aria-hidden': 'true' }, icon(ICONS.plus)),
-    el('span', { className: 'add-label', textContent: 'Add a cube' }),
-    el('span', { className: 'add-hint', textContent: 'Plug it in with USB' }));
+    el('div', { className: 'group-label' }, el('span', { className: 'name', textContent: b.board ? b.board.name : 'Over Bluetooth' })),
+    overlay || !v.update ? null : updateButton(v, { className: 'button', dataset: { updateCube: b.key } }),
+    overlay || v.update || !v.retry ? null : el('button', { type: 'button', className: 'button', textContent: 'Try Again', dataset: { retry: b.key } }),
+    overlay);
 }
 
 /** No cube yet: what a cube does, and the way to add the first one. */
@@ -434,6 +427,7 @@ function renderCubes(s) {
     ? `${plural(cubes.length, 'cube')} · ${plural(sessions.length, 'session')}`
     : `No cube yet${sessions.length ? ` · ${plural(sessions.length, 'session')}` : ''}`;
   $('cubesBody').classList.toggle('no-cubes', none);
+  $('addCubeButton').hidden = none;  // with no cube, the empty state has its own
   if (dragging) return;
   const before = placed();
   const groups = $('cubeGroups');
@@ -441,7 +435,7 @@ function renderCubes(s) {
   if (changed(groups, [cubes, boards, lights, sessions.map((x) => [x.key, x.state, x.cube, x.project, x.tracked]), popover.id])) {
     const keep = focusKey(groups);
     groups.replaceChildren(...(none ? [emptyState()]
-      : [...cubes.map((c) => cubeGroup(s, c, sessions)), ...boards.map(boardTile), addTile()]));
+      : [...cubes.map((c) => cubeGroup(s, c, sessions)), ...boards.map(boardTile)]));
     restoreFocus(groups, keep);
   }
   // The sessions on no cube, to drag onto one.
@@ -505,8 +499,7 @@ document.addEventListener('dragstart', (e) => {
   e.dataTransfer.effectAllowed = 'move';
   tiltedGhost(card, e);  // before the card fades: the picture is of it at full strength
   card.classList.add('dragging');
-  // Next frame: the slots it shows move the cards, which cancels a drag that is only starting.
-  requestAnimationFrame(() => { if (dragging) document.body.classList.add('dragging-session'); });
+  document.body.classList.add('dragging-session');
 });
 /** The drag is over: nothing keeps showing it. */
 function endDrag() {

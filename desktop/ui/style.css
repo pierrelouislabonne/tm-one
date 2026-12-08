@@ -399,20 +399,22 @@ body.inactive .nav-item[aria-current="page"] .nav-badge { color: var(--ink2); }
 .stage[data-link="none"] .seek { display: block; }
 
 /* ---------- Cubes ----------
- * As the mockups draw them ("Cubes, groupes"): one group per cube, open, with how it is reached (a
- * badge), its tools (its settings, its chime on this computer), the cube on screen, its name and
- * state, the sessions on it as cards to drag; the add tile; the sessions on no cube, in a tray.
+ * As the mockups draw them ("Cubes, groupes"): one group per cube, open, with the cube on
+ * screen (how it is reached on its corner, its state astride its bottom), its name, its tools (its
+ * settings, its chime on this computer), the sessions on it as cards to drag; the sessions on no cube, in a tray.
  * The whole of it sits in the middle of the section.
  */
 .defs { position: absolute; width: 0; height: 0; }
 /* In the middle of the section while it fits, scrolling from the top when it doesn't; as wide as the design's panel. */
-.cubes-body { gap: 14px; justify-content: safe center; }
+.cubes-body { gap: 28px; justify-content: safe center; }
 .cubes-body.no-cubes { gap: 40px; }
-/* The cubes and the add tile share the whole width, in equal parts. */
+/* The cubes share the whole width, in equal parts. */
 .cube-groups { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-start; }
+/* A dot grid behind the whole zone of the cubes. */
+.cubes-body:not(.no-cubes) .cube-groups { padding: 12px; border-radius: 14px; background: radial-gradient(rgba(142, 142, 147, .22) .6px, transparent 1.1px) center top / 18px 18px; }
 .cube-group {
-  position: relative; flex: 1 1 0; min-width: 166px; display: flex; flex-direction: column; align-items: center; gap: 8px;
-  padding: 12px 10px 10px; border-radius: 14px; transition: background .15s, box-shadow .15s;
+  position: relative; flex: 1 1 0; min-width: 184px; display: flex; flex-direction: column; align-items: center; gap: 10px;
+  padding: 24px 18px 18px; border-radius: 14px; transition: background .15s, box-shadow .15s;
 }
 .cube-group.drop { background: var(--drop); box-shadow: inset 0 0 0 1.5px var(--drop-edge); }
 .badge {
@@ -421,38 +423,57 @@ body.inactive .nav-item[aria-current="page"] .nav-badge { color: var(--ink2); }
 }
 .badge svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.3; }
 .badge.none { visibility: hidden; }
-/* How the cube is reached, its settings and its chime, on one line. */
-.cube-head { display: flex; align-items: center; justify-content: center; gap: 4px; height: 24px; }
-.cube-head .badge.none { display: none; }
+/* How the cube is reached: its icon alone, astride the cube's top right corner. */
+.mini .badge { position: absolute; left: 112px; top: -6px; z-index: 1; width: 22px; height: 22px; padding: 0; gap: 0; justify-content: center; font-size: 0; background: var(--card); color: var(--ink2); box-shadow: 0 0 0 1px var(--card-edge), var(--button-shadow); }
+/* Its settings and its chime, under its name. */
+.cube-tools { display: flex; justify-content: center; gap: 4px; }
 .cube-tool {
   flex: none; width: 24px; height: 24px; display: grid; place-items: center; padding: 0;
   border: 0; border-radius: 6px; background: var(--tool); color: var(--tool-ink);
 }
+/* A firmware to write: an orange dot on the gear. */
+.cube-tool.gear.update { position: relative; }
+.cube-tool.gear.update::after { content: ''; position: absolute; top: -1px; right: -1px; width: 6px; height: 6px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 1.5px var(--window); }
 .cube-tool.sound { color: var(--ink2); }
 .cube-tool.sound.on { background: var(--tool-on); color: var(--ink); }
 .cube-tool.gear.open { background: var(--open); color: var(--open-ink); }
-.cube-tool .drawing { width: 14px; height: 14px; }
-.cube-tool.sound .drawing { width: 15px; height: 15px; }
+.cube-tool .drawing { width: 12px; height: 12px; }
+.cube-tool.sound .drawing { width: 13px; height: 13px; }
 .drawing { fill: currentColor; }
 .drawing .line { fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linejoin: round; }
-/* The cube on screen, the design's Cube / Front at 72 of the 160 the big one is drawn on. */
-.mini { flex: none; position: relative; width: 90px; height: 88px; --u: calc(72px / 160); }
-.mini .cube { position: absolute; left: 9px; top: 4px; width: 72px; }
+/* The cube on screen, the design's Cube / Front at 112 of the 160 the big one is drawn on. */
+.mini { flex: none; position: relative; width: 136px; height: 128px; margin-bottom: -6px; --u: calc(112px / 160); }
+.mini .cube { position: absolute; left: 12px; top: 4px; width: 112px; }
 .mini .seek { display: none; }
-.cube-group.away .mini { opacity: .45; }
+.cube-group.away .mini .cube { opacity: .45; }
 .dragging-session .cube-group.away { opacity: .5; }
 .cube-group.board .mini .cube { background: none; outline: 1.5px dashed #8E8E93; outline-offset: -1.5px; }
 .cube-group.board .mini .face { background: none; outline: 1px dashed rgba(142, 142, 147, .7); outline-offset: -1px; }
 .cube-group.board .mini .bands { display: none; }
 .cube-group.board .mini .seek { display: block; position: absolute; left: 50%; top: 50%; width: 14px; height: 14px; transform: translate(-50%, -50%); }
-/* The name and its state side by side; a state too long to fit goes under. */
-.group-label { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 2px 6px; max-width: 100%; text-align: center; }
+/* Its state, a small pill astride the cube's bottom edge (at 116 px in .mini). */
+.mini .status {
+  position: absolute; left: 50%; top: 107px; transform: translateX(-50%); width: max-content; max-width: 146px;
+  height: 18px; padding: 0 8px; border-radius: 9px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  background: var(--card); box-shadow: 0 0 0 1px var(--card-edge), var(--button-shadow);
+  font-size: 11px; font-weight: 600; line-height: 18px; color: var(--ink2);
+}
+.mini .status.t-warn { color: var(--warn-ink); }
+.group-label { max-width: 100%; display: flex; justify-content: center; }
 .group-label .name { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; font-weight: 600; }
-.group-label .status { font-size: 11px; color: var(--ink2); }
-.group-label .status.t-warn { color: var(--warn-ink); }
-.cube-update { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; }
-.cube-update-text, .cube-update-hint { font-size: 11px; color: var(--ink2); }
-.cube-group .cards { align-self: stretch; display: flex; flex-direction: column; gap: 6px; }
+/* A firmware to write before the cube can serve: over its whole group. */
+.cube-overlay {
+  position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  padding: 10px; border-radius: inherit; background: var(--popover); box-shadow: inset 0 0 0 1px var(--popover-edge); text-align: center;
+}
+.cube-overlay-title { font-size: 13px; font-weight: 600; }
+.cube-overlay-text { font-size: 11px; color: var(--ink2); }
+.cube-group .cards { align-self: center; max-width: 100%; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+/* A thin line between the cube's name and tools and the sessions on it. */
+.cube-group .cards:has(.card) { margin-top: 8px; padding-top: 18px; border-top: 1px solid var(--card-edge); }
+/* On a cube a card is only as wide as what it says, in the middle of the group. */
+.cube-group .card { max-width: 100%; }
+.cube-group .drop-slot { width: 140px; max-width: 100%; }
 /* The time left before an unreached cube lets its sessions go. */
 .leave { align-self: stretch; display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .leave-text { font-size: 11px; color: var(--warn-ink); font-variant-numeric: tabular-nums; }
@@ -462,16 +483,17 @@ body.inactive .nav-item[aria-current="page"] .nav-badge { color: var(--ink2); }
 
 /* A session, as a card: its state's dot, its name, its agent's mark. Dragged onto a cube to light it. */
 .card {
-  display: flex; align-items: center; gap: 7px; min-width: 0; height: 31px; padding: 0 9px; border-radius: 8px;
-  background: var(--card); box-shadow: inset 0 0 0 1px var(--card-edge); font-size: 12px; font-weight: 600; cursor: grab;
+  display: flex; align-items: center; gap: 9px; min-width: 0; height: 44px; padding: 0 14px 0 12px; border-radius: 10px;
+  background: var(--card); box-shadow: inset 0 0 0 1px var(--card-edge); font-size: 13px; font-weight: 600; cursor: grab;
 }
 .card:active { cursor: grabbing; }
 /* Its handle: two columns of three dots. */
 .card::before {
-  content: ''; flex: none; width: 6px; height: 10px; margin-right: -1px; color: var(--ink2);
-  background: radial-gradient(circle, currentColor 1px, transparent 1.4px) 0 0 / 3px calc(10px / 3);
+  content: ''; flex: none; width: 8px; height: 14px; margin-right: 8px; color: var(--ink2);
+  background: radial-gradient(circle, currentColor 1px, transparent 1.4px) 0 0 / 4px calc(14px / 3);
 }
-.card .dot { width: 7px; height: 7px; }
+.card .dot { width: 8px; height: 8px; }
+.card .agent { width: 16px; height: 16px; }
 .card-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .card.ignored .card-name { color: var(--ink2); }
 .card.dragging { opacity: .4; }
@@ -486,21 +508,21 @@ body.inactive .nav-item[aria-current="page"] .nav-badge { color: var(--ink2); }
 .agent.a-other { color: var(--ink2); }
 .agent.a-other .line { stroke-width: 1.3; }
 .drop-slot {
-  display: none; height: 30px; place-items: center; border: 1px dashed var(--dashed-strong); border-radius: 8px;
+  display: grid; visibility: hidden; height: 44px; place-items: center; border: 1px dashed var(--dashed-strong); border-radius: 10px;
   font-size: 11px; font-weight: 400;
 }
-.dragging-session .cube-group:not(.away) .drop-slot { display: grid; }
-.cube-group.drop .drop-slot { display: grid; border-style: solid; }
+/* Its room is always kept, so that nothing moves when a card is picked up. */
+.dragging-session .cube-group:not(.away) .drop-slot, .cube-group.drop .drop-slot { visibility: visible; }
+.cube-group.drop .drop-slot { border-style: solid; }
+/* A card in hand: every cube that can take it is lit up. */
+.dragging-session .cube-group[data-cube]:not(.away, .drop, :has(.card.dragging)) { background: color-mix(in srgb, var(--drop) 40%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dashed) 40%, transparent); }
 
 .add-tile {
   flex: 1 1 0; min-width: 120px; min-height: 176px; align-self: stretch; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
   padding: 0 10px; border: 1px dashed var(--dashed); border-radius: 10px; background: transparent; color: var(--ink); text-align: center;
 }
-button.add-tile:hover { background: var(--hover); }
 .add-tile .plus { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 14px; background: var(--plus); }
 .add-tile .plus svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; }
-.add-label { font-size: 12px; font-weight: 600; }
-.add-hint { font-size: 11px; color: var(--ink2); }
 .no-cube { flex: 1 1 100%; display: flex; flex-direction: column; align-items: center; gap: 24px; padding-bottom: 8px; }
 .no-cube-text { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
 .no-cube h2 { margin: 0; font-size: 20px; font-weight: 600; }
@@ -510,17 +532,18 @@ button.add-tile:hover { background: var(--hover); }
 .add-first { height: 29px; padding: 0 14px 0 12px; border-radius: 7px; font-size: 13px; font-weight: 600; gap: 6px; }
 
 /* The sessions on no cube, waiting to be dragged onto one; dropping a card here takes it off its cube. */
-.tray { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 12px; background: var(--tray); transition: box-shadow .15s; }
-.tray.drop { box-shadow: inset 0 0 0 1.5px var(--drop-edge); }
+.tray { flex: 1 0 auto; display: flex; flex-direction: column; gap: 18px; padding: 12px; border-radius: 12px; background: var(--tray); transition: box-shadow .15s; }
+/* Not for a card that comes from it: nothing would change. */
+.tray.drop:not(:has(.card.dragging)) { box-shadow: inset 0 0 0 1.5px var(--drop-edge); }
 .tray-head { display: flex; align-items: flex-start; gap: 8px; }
 .tray-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .tray-label { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; }
-.tray-icon { flex: none; width: 15px; height: 15px; fill: currentColor; }
 .tray-hint { font-size: 11px; color: var(--ink2); }
 .tray .button { height: 24px; padding: 0 10px; font-size: 12px; gap: 6px; }
-.tray .cards { display: flex; flex-wrap: wrap; gap: 8px; }
-.tray .card { width: 140px; }
-.tray-empty { font-size: 11px; color: var(--ink2); }
+.tray .cards { flex: 1; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 8px; }
+.tray .cards:has(.tray-empty) { align-content: center; justify-content: center; }
+.tray .card { width: 184px; }
+.tray-empty { font-size: 11px; color: var(--ink2); text-align: center; }
 
 /* A cube's settings, hanging from its gear. */
 .popover {

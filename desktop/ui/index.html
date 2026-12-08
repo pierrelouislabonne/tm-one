@@ -67,14 +67,13 @@
 
     <!-- Cubes: each cube with the sessions put on it, and the sessions on none -->
     <section class="pane" data-pane="cubes" aria-labelledby="title-cubes">
-      <header class="pane-header drag"><span class="pane-title"><h1 id="title-cubes" tabindex="-1">Cubes</h1><span class="count" id="cubesCount"></span></span></header>
+      <header class="pane-header drag"><span class="pane-title"><h1 id="title-cubes" tabindex="-1">Cubes</h1><span class="count" id="cubesCount"></span></span><button type="button" class="button" id="addCubeButton" data-add-cube hidden>Add a cube</button></header>
       <div class="pane-body cubes-body" id="cubesBody">
         <div class="cube-groups" id="cubeGroups" aria-live="polite"></div>
         <section class="tray" id="tray" aria-labelledby="h-untracked">
           <div class="tray-head">
             <span class="tray-title">
               <span class="tray-label">
-                <svg class="tray-icon" viewBox="0 0 15 15" aria-hidden="true"><path transform="translate(1 1.5)" d="M12.354 0.854C12.549 0.658 12.549 0.342 12.354 0.146C12.159 -0.049 11.842 -0.049 11.647 0.146L0.647 11.146C0.451 11.342 0.451 11.658 0.647 11.854C0.842 12.049 1.159 12.049 1.354 11.854L12.354 0.854ZM1.038 6.967C1.174 7.626 1.669 8.171 2.339 8.393L1.579 9.154C0.809 8.753 0.238 8.037 0.058 7.17C0 6.887 0 6.56 0 6.063L0 6L0 5.937C0 5.44 0 5.113 0.058 4.83C0.299 3.671 1.238 2.78 2.419 2.555C2.707 2.5 3.042 2.5 3.564 2.5L3.625 2.5L4.5 2.5C4.776 2.5 5 2.724 5 3C5 3.276 4.776 3.5 4.5 3.5L3.625 3.5C3.021 3.5 2.789 3.502 2.606 3.537C1.803 3.691 1.192 4.289 1.038 5.033C1.003 5.202 1 5.418 1 6C1 6.583 1.003 6.798 1.038 6.967ZM11.962 5.033C11.826 4.374 11.331 3.829 10.661 3.607L11.422 2.846C12.192 3.247 12.762 3.963 12.942 4.83C13 5.113 13 5.44 13 5.937L13 6L13 6.063C13 6.56 13 6.887 12.942 7.17C12.701 8.33 11.762 9.22 10.582 9.445C10.293 9.5 9.958 9.5 9.436 9.5L9.375 9.5L8.5 9.5C8.224 9.5 8 9.276 8 9C8 8.724 8.224 8.5 8.5 8.5L9.375 8.5C9.979 8.5 10.211 8.498 10.394 8.463C11.197 8.309 11.808 7.711 11.962 6.967C11.997 6.798 12 6.583 12 6C12 5.418 11.997 5.202 11.962 5.033Z"/></svg>
                 <span id="h-untracked">Untracked Sessions</span>
               </span>
               <span class="tray-hint" id="trayHint">Drag a session into a cube</span>
