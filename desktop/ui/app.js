@@ -514,7 +514,7 @@ function syncSpin() {
     const over = Boolean(dragging) && group.classList.contains('drop');
     if (over) fast = group.dataset.cube;
     for (const a of group.querySelector('.bands').getAnimations({ subtree: true })) {
-      if (a.animationName === 'swirl') a.updatePlaybackRate(over ? 3 : 1);
+      if (a.animationName === 'swirl') a.updatePlaybackRate(over ? 6 : 1);
     }
   }
   const key = JSON.stringify([Boolean(dragging), fast]);

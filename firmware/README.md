@@ -9,7 +9,7 @@ Plugged into the computer, the cube gets the display from the desktop app (`../d
 - **Matrix**: breathing blue, blinking amber, solid green, and from firmware 0.5.0 double-blinking red (`error`; the app sends older firmware `waiting` instead), with the same rhythm as the cube in the desktop app. In bands mode, the 8 columns are shared between the agents (2 columns each with 4 agents). Brightness capped at about 10 % (USB 500 mA).
 - **Board LED** (orange, GPIO21): the most urgent state, as the app picks it (`led` line), even with no matrix wired. The cube applies no priority order of its own.
 - **Buzzer**: chime on `waiting` and `error`, ding on `done`, when the app says so (`sound` line). Off by default (`BUZZER_PIN = -1`).
-- **White dot**: whenever there is nothing to show, a dim white dot (2×2, in the middle) pulses over 3 s, so that the cube always looks alive. While the app shows idle (no active agent), and whenever the app isn't talking to it: from power-up until the app's first line, at once when the app quits (it says `bye`), and after 30 s without any line (app not installed or not open, crashed, computer asleep).
+- **White dot**: whenever there is nothing to show, a dim white dot in the middle breathes over 3 s, growing and shrinking, so that the cube always looks alive. While the app shows idle (no active agent), and whenever the app isn't talking to it: from power-up until the app's first line, at once when the app quits (it says `bye`), and after 30 s without any line (app not installed or not open, crashed, computer asleep).
 - **Safety**: with no message for 30 s, the cube drops what it was showing and goes back to the white dot.
 - **Bluetooth**: see [below](#bluetooth).
 

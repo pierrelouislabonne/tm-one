@@ -52,7 +52,7 @@ const bool STATUS_LED_ACTIVE_LOW = true;
 
 // ------------------------------------------------------------------ protocol
 const int PROTOCOL = 1;
-const char *VERSION = "0.7.0";  // 0.5.0: error (desktop/lib/link.js, ERROR_SINCE). 0.5.1: smooth breathing. 0.6.0: id. 0.7.0: spin
+const char *VERSION = "0.7.1";  // 0.5.0: error (desktop/lib/link.js, ERROR_SINCE). 0.5.1: smooth breathing. 0.6.0: id. 0.7.0: spin. 0.7.1: slower spin, the dot grows and shrinks
 const uint32_t STALE_MS = 30000;
 const uint8_t MAX_BANDS = 4;
 
@@ -164,14 +164,17 @@ bool nothingToShow() {
   return true;
 }
 
-// A dim white dot, 2×2 in the middle, pulsing over 3 s. Unlike any state's light.
+// A dim white dot in the middle, breathing over 3 s: brighter as it grows, dimmer as it shrinks.
+// A pixel on its edge is lit in part, so that it grows smoothly. Unlike any state's light.
 void renderDot(uint32_t now) {
-  float k = 0.1f + 0.9f * (0.5f - 0.5f * cosf(2 * PI * (now % 3000) / 3000.0f));
-  float v = 160 * k;
+  float breath = 0.5f - 0.5f * cosf(2 * PI * (now % 3000) / 3000.0f);  // 0 to 1 and back
+  float v = 160 * (0.1f + 0.9f * breath);
+  float radius = 0.9f + 1.3f * breath;  // in pixels
   for (uint8_t y = 0; y < MATRIX_H; y++)
     for (uint8_t x = 0; x < MATRIX_W; x++) {
-      bool dot = x >= MATRIX_W / 2 - 1 && x <= MATRIX_W / 2 && y >= MATRIX_H / 2 - 1 && y <= MATRIX_H / 2;
-      put(pixel(x, y), dot ? v : 0, dot ? v : 0, dot ? v : 0);
+      float d = hypotf(x - (MATRIX_W - 1) / 2.0f, y - (MATRIX_H - 1) / 2.0f);
+      float lit = v * constrain(radius - d + 0.5f, 0.0f, 1.0f);
+      put(pixel(x, y), lit, lit, lit);
     }
   matrix.show();
   statusLed(lastMessage ? level(led, now) : 0);  // the board LED still follows the app's "led" line
@@ -528,7 +531,7 @@ void handle(char *line, Source from) {
   }
   if (!strcmp(line, "spin slow") || !strcmp(line, "spin fast")) {
     stopTest();
-    spinMs = !strcmp(line, "spin fast") ? 500 : 1500;
+    spinMs = !strcmp(line, "spin fast") ? 500 : 3000;
     lastMessage = millis();
     return;
   }

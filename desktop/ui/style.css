@@ -353,7 +353,7 @@ body.inactive .nav-item[aria-current="page"] .nav-badge { color: var(--ink2); }
   -webkit-mask: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 117 118'><rect x='0.5' width='6' height='118' rx='3'/><rect x='11.5' width='6' height='118' rx='3'/><rect x='22.5' width='6' height='118' rx='3'/><rect x='33.5' width='6' height='118' rx='3'/><rect x='44.5' width='6' height='118' rx='3'/><rect x='55.5' width='6' height='118' rx='3'/><rect x='66.5' width='6' height='118' rx='3'/><rect x='77.5' width='6' height='118' rx='3'/><rect x='88.5' width='6' height='118' rx='3'/><rect x='99.5' width='6' height='118' rx='3'/><rect x='110.5' width='6' height='118' rx='3'/></svg>") center / 100% 100% no-repeat; mask: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 117 118'><rect x='0.5' width='6' height='118' rx='3'/><rect x='11.5' width='6' height='118' rx='3'/><rect x='22.5' width='6' height='118' rx='3'/><rect x='33.5' width='6' height='118' rx='3'/><rect x='44.5' width='6' height='118' rx='3'/><rect x='55.5' width='6' height='118' rx='3'/><rect x='66.5' width='6' height='118' rx='3'/><rect x='77.5' width='6' height='118' rx='3'/><rect x='88.5' width='6' height='118' rx='3'/><rect x='99.5' width='6' height='118' rx='3'/><rect x='110.5' width='6' height='118' rx='3'/></svg>") center / 100% 100% no-repeat;
 }
 .band { position: relative; flex: 1; transition: background .4s; }
-/* Nothing to show: the real cube's dim white dot, 2×2 of its 8×8, pulsing over 3 s */
+/* Nothing to show: the real cube's dim white dot, breathing over 3 s: it grows as it brightens. */
 .band.s-idle:only-child::after {
   content: ''; position: absolute; left: 50%; top: 50%; width: 40%; aspect-ratio: 1; transform: translate(-50%, -50%);
   background: radial-gradient(closest-side, #fff 35%, rgba(255, 255, 255, 0)); opacity: .35; animation: dot 3s ease-in-out infinite;
@@ -366,7 +366,7 @@ body.inactive .nav-item[aria-current="page"] .nav-badge { color: var(--ink2); }
 @keyframes blink { 0%, 55% { opacity: 1; } 56%, 100% { opacity: .15; } }
 /* Two short flashes, then a pause: like the cube (firmware, level()), and unlike any other state. */
 @keyframes double-blink { 0%, 11% { opacity: 1; } 11.5%, 19.5% { opacity: .12; } 20%, 31% { opacity: 1; } 31.5%, 100% { opacity: .12; } }
-@keyframes dot { 0%, 100% { opacity: .06; } 50% { opacity: .63; } }
+@keyframes dot { 0%, 100% { opacity: .06; transform: translate(-50%, -50%) scale(.7); } 50% { opacity: .63; transform: translate(-50%, -50%) scale(1.6); } }
 
 /* How the cube is reached: a tag astride its top edge, a coiled cable coming down into it, or waves rising from it. */
 .cable, .signal { position: absolute; top: 0; display: none; overflow: visible; }
@@ -518,7 +518,7 @@ body.inactive .nav-item[aria-current="page"] .nav-badge { color: var(--ink2); }
 @property --swirl { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
 .dragging-session .cube-group[data-cube]:not(.away) .band { visibility: hidden; }
 .dragging-session .cube-group[data-cube]:not(.away) .bands::after {
-  content: ''; position: absolute; inset: 0; animation: swirl 1.5s linear infinite;
+  content: ''; position: absolute; inset: 0; animation: swirl 3s linear infinite;
   background: conic-gradient(from var(--swirl), transparent 40%, rgba(255, 255, 255, .95));
 }
 @keyframes swirl { to { --swirl: 360deg; } }
