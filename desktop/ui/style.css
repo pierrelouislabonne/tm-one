@@ -446,6 +446,8 @@ body.inactive .nav-item[aria-current="page"] .nav-badge { color: var(--ink2); }
 .group-label .name { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; font-weight: 600; }
 .group-label .status { font-size: 11px; color: var(--ink2); }
 .group-label .status.t-warn { color: var(--warn-ink); }
+.cube-update { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; }
+.cube-update-text, .cube-update-hint { font-size: 11px; color: var(--ink2); }
 .cube-group .cards { align-self: stretch; display: flex; flex-direction: column; gap: 6px; }
 /* The time left before an unreached cube lets its sessions go. */
 .leave { align-self: stretch; display: flex; flex-direction: column; align-items: center; gap: 4px; }

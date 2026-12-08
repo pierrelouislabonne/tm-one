@@ -277,8 +277,22 @@ function leaveTimer({ at, of }) {
 }
 
 /**
+ * Under a cube: the firmware there is to write on it, with the button that writes it, or what is
+ * missing to do so (the cable). Nothing when it is up to date.
+ */
+function firmwareNotice(c) {
+  const { offer: o, connection: v } = c;
+  if (!o && !v.update) return null;
+  return el('div', { className: 'cube-update' },
+    o ? el('span', { className: 'cube-update-text' }, ...tagged(`Firmware ${o.to} available`)) : null,
+    v.update
+      ? el('button', { type: 'button', className: 'button', textContent: v.update, dataset: { updateCube: c.id } })
+      : el('span', { className: 'cube-update-hint', textContent: 'Plug it in to update' }));
+}
+
+/**
  * One cube, as the design draws it: how it is reached, its tools (its settings, its chime on this
- * computer), the cube on screen in its finish and light, its name and state, the sessions on it.
+ * computer), the cube on screen in its finish and light, its name and state, its firmware update, the sessions on it.
  */
 function cubeGroup(s, c, sessions) {
   const light = lightOf(s, c.id);
@@ -301,6 +315,7 @@ function cubeGroup(s, c, sessions) {
     el('div', { className: 'group-label' },
       el('span', { className: 'name', textContent: c.name }),
       el('span', { className: `status${on ? '' : ` t-${v.tone}`}`, title: on ? '' : v.title }, ...tagged(status))),
+    firmwareNotice(c),
     !on && c.leaves && mine.length ? leaveTimer(c.leaves) : null,
     el('div', { className: 'cards', dataset: { dropCube: c.id } },
       ...mine.map(sessionCard),
