@@ -134,7 +134,7 @@ test('firmware: in the packaged app\'s resources, otherwise desktop/firmware/', 
 
 test('firmware: what to offer for the cube', () => {
   const fw = { version: '0.5.0' };
-  const usb = { cube: { path: '/dev/cu.usbmodem1' }, via: 'usb' };
+  const usb = { board: { path: '/dev/cu.usbmodem1' }, via: 'usb' };
   const offer = (link, where = usb) => firmware.offer({ ...where, link }, fw);
   assert.deepEqual(offer({ state: 'ready', version: '0.4.0' }), { action: 'update', from: '0.4.0', to: '0.5.0', usb: true, required: false });
   assert.equal(offer({ state: 'ready', version: '0.5.0' }), null, 'up to date');
@@ -145,10 +145,34 @@ test('firmware: what to offer for the cube', () => {
   assert.deepEqual(offer({ state: 'no-firmware' }), { action: 'install', to: '0.5.0', usb: true });
   assert.equal(offer({ state: 'connecting' }), null);
 
-  const air = { cube: null, via: 'bluetooth' };
+  const air = { board: null, via: 'bluetooth' };
   assert.equal(offer({ state: 'ready', version: '0.4.0' }, air).usb, false, 'over Bluetooth: plug it in first');
   assert.equal(offer({ state: 'no-firmware' }, air), null);
   assert.equal(firmware.offer({ ...usb, link: { state: 'ready', version: '0.1.0' } }, null), null, 'the app carries none');
+  assert.equal(firmware.offer({ ...usb, needsId: true, link: { state: 'ready', version: '0.4.0' } }, fw).required, true,
+    'a cube that can\'t tell which one it is, next to another: the update is the way in');
+});
+
+test('firmware: every function taking a Source is declared after it, before Arduino\'s own prototypes would be', () => {
+  // arduino-cli puts the prototypes it writes before the enum Source: one it writes for such a
+  // function doesn't compile ("'Source' was not declared"). A prototype of our own stops it writing one.
+  const source = fs.readFileSync(path.join(ROOT, 'firmware', 'tm-one', 'tm-one.ino'), 'utf8');
+  const names = [...source.matchAll(/^void (\w+)\([^)]*\bSource\b[^)]*\) \{/gm)].map((m) => m[1]);
+  assert.ok(names.includes('sendId') && names.includes('handle'));
+  for (const name of names) assert.match(source, new RegExp(`^void ${name}\\([^)]*\\bSource\\b[^)]*\\);$`, 'm'), `${name} is declared`);
+});
+
+test('firmware: tells which cube it is, from the version the app asks it to', () => {
+  const source = fs.readFileSync(path.join(ROOT, 'firmware', 'tm-one', 'tm-one.ino'), 'utf8');
+  const { version } = script.readSketch(source);
+  const { tellsId, ID_SINCE } = require('../desktop/lib/link');
+  assert.equal(tellsId(version), true, `firmware ${version} is asked its id`);
+  assert.equal(tellsId('0.5.1'), false);
+  assert.equal(ID_SINCE, '0.6.0');
+  // Over Bluetooth, only once the app proved itself: the gate returns before the id.
+  const handle = /\nvoid handle\(char \*line, Source from\) \{([\s\S]*?)\n\}/.exec(source)[1];
+  assert.ok(handle.indexOf('sendId(from)') > handle.indexOf('if (from == FROM_BLE && !peer.authed)'), 'after the proof');
+  assert.match(source, /ESP\.getEfuseMac\(\)/, 'the chip\'s own address');
 });
 
 // ------------------------------------------------------------------ the flasher's serial port

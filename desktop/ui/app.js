@@ -10,6 +10,7 @@ let current = null;  // the last status from the app
 function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) {
+    if (v === undefined) continue;
     if (k === 'dataset') Object.assign(node.dataset, v);
     else if (k in node) node[k] = v;
     else node.setAttribute(k, v);
@@ -29,12 +30,13 @@ function setTagged(node, text) {
   node.replaceChildren(...tagged(text));
 }
 
+const SVG = 'http://www.w3.org/2000/svg';
 /** A stroke icon, 16 × 16 unless said. */
 function icon(d, size = 16) {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const svg = document.createElementNS(SVG, 'svg');
   svg.setAttribute('viewBox', `0 0 ${size} ${size}`);
   svg.setAttribute('aria-hidden', 'true');
-  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  const path = document.createElementNS(SVG, 'path');
   path.setAttribute('d', d);
   svg.append(path);
   return svg;
@@ -43,12 +45,77 @@ const ICONS = {
   more: 'M3.5 8h0 M8 8h0 M12.5 8h0',
   go: 'M6 4.5h5.5V10 M11.5 4.5 4.5 11.5',
   terminal: 'M3.5 2.75h9a1.75 1.75 0 0 1 1.75 1.75v7a1.75 1.75 0 0 1-1.75 1.75h-9a1.75 1.75 0 0 1-1.75-1.75v-7A1.75 1.75 0 0 1 3.5 2.75Z M5 6.25 6.75 8 5 9.75 M8.75 10h2.5',
+  cube: 'M8 1.75 13.75 5v6L8 14.25 2.25 11V5Z M2.25 5 8 8.25 13.75 5 M8 8.25v6',
 };
+
+/**
+ * Drawings from the design (Icon / Gear, Icon / Sound, Icon / Agent), as it exports them: paths,
+ * each with its own place; `line` ones are stroked, the others filled, in the colour of the text.
+ */
+const DRAWINGS = {
+  gear: [14, [
+    { line: true, transform: 'translate(.48 .48)', d: 'M11.34 5.19L13.04 5.53L13.04 7.51L11.34 7.85L10.87 8.98L11.84 10.43L10.43 11.84L8.98 10.87L7.85 11.34L7.51 13.04L5.53 13.04L5.19 11.34L4.06 10.87L2.61 11.84L1.2 10.43L2.17 8.98L1.7 7.85L0 7.51L0 5.53L1.7 5.19L2.17 4.06L1.2 2.61L2.61 1.2L4.06 2.17L5.19 1.7L5.53 0L7.51 0L7.85 1.7L8.98 2.17L10.43 1.2L11.84 2.61L10.87 4.06L11.34 5.19Z' },
+    { line: true, transform: 'translate(4.9 4.9)', d: 'M3.6 2.1C3.6 2.928 2.928 3.6 2.1 3.6C1.272 3.6 0.6 2.928 0.6 2.1C0.6 1.272 1.272 0.6 2.1 0.6C2.928 0.6 3.6 1.272 3.6 2.1' },
+  ]],
+  soundOn: [15, [{ transform: 'translate(0 1)', d: 'M7.47 0.051C7.641 0.135 7.75 0.309 7.75 0.5L7.75 12.5C7.75 12.691 7.641 12.865 7.47 12.949C7.298 13.033 7.094 13.012 6.943 12.895L3.221 10L1.5 10C0.672 10 0 9.328 0 8.5L0 4.5C0 3.672 0.672 3 1.5 3L3.221 3L6.943 0.105C7.094 -0.012 7.298 -0.033 7.47 0.051ZM6.75 1.522L3.7 3.895C3.612 3.963 3.504 4 3.393 4L1.5 4C1.224 4 1 4.224 1 4.5L1 8.5C1 8.776 1.224 9 1.5 9L3.393 9C3.504 9 3.612 9.037 3.7 9.105L6.75 11.478L6.75 1.522ZM10.278 2.848C10.462 2.726 10.711 2.776 10.833 2.959C12.256 5.098 12.256 7.902 10.833 10.04C10.711 10.224 10.462 10.274 10.278 10.152C10.094 10.03 10.045 9.781 10.167 9.597C11.411 7.727 11.411 5.273 10.167 3.403C10.045 3.219 10.094 2.97 10.278 2.848ZM12.679 0.43C12.536 0.262 12.283 0.241 12.115 0.384C11.946 0.527 11.925 0.779 12.068 0.948C14.777 4.145 14.777 8.855 12.068 12.052C11.925 12.221 11.946 12.473 12.115 12.616C12.283 12.759 12.536 12.738 12.679 12.57C15.641 9.074 15.641 3.926 12.679 0.43Z' }]],
+  soundOff: [15, [{ transform: 'translate(0 1)', d: 'M7.724 0.053C7.893 0.137 8 0.311 8 0.5L8 12.5C8 12.689 7.893 12.863 7.724 12.947C7.554 13.032 7.352 13.014 7.2 12.9L3.333 10L1.5 10C0.672 10 0 9.328 0 8.5L0 4.5C0 3.672 0.672 3 1.5 3L3.333 3L7.2 0.1C7.352 -0.014 7.554 -0.032 7.724 0.053ZM7 1.5L3.8 3.9C3.713 3.965 3.608 4 3.5 4L1.5 4C1.224 4 1 4.224 1 4.5L1 8.5C1 8.776 1.224 9 1.5 9L3.5 9C3.608 9 3.713 9.035 3.8 9.1L7 11.5L7 1.5ZM14.854 4.146C15.049 4.342 15.049 4.658 14.854 4.854L13.207 6.5L14.854 8.146C15.049 8.342 15.049 8.658 14.854 8.854C14.658 9.049 14.342 9.049 14.146 8.854L12.5 7.207L10.854 8.854C10.658 9.049 10.342 9.049 10.146 8.854C9.951 8.658 9.951 8.342 10.146 8.146L11.793 6.5L10.146 4.854C9.951 4.658 9.951 4.342 10.146 4.146C10.342 3.951 10.658 3.951 10.854 4.146L12.5 5.793L14.146 4.146C14.342 3.951 14.658 3.951 14.854 4.146Z' }]],
+  // Any other tool: the design's little robot (Agent=Generic).
+  other: [14, [
+    { transform: 'translate(6.4 .5)', d: 'M0.6 0C0.931 0 1.2 0.269 1.2 0.6L1.2 2.4C1.2 2.731 0.931 3 0.6 3C0.269 3 0 2.731 0 2.4L0 0.6C0 0.269 0.269 0 0.6 0Z' },
+    { transform: 'translate(5.75 0)', d: 'M2.5 1.25C2.5 1.94 1.94 2.5 1.25 2.5C0.56 2.5 0 1.94 0 1.25C0 0.56 0.56 0 1.25 0C1.94 0 2.5 0.56 2.5 1.25Z' },
+    { line: true, transform: 'translate(1.5 4)', d: 'M2.8 0L8.2 0C9.746 0 11 1.254 11 2.8L11 5.7C11 7.246 9.746 8.5 8.2 8.5L2.8 8.5C1.254 8.5 0 7.246 0 5.7L0 2.8C0 1.254 1.254 0 2.8 0Z' },
+    { transform: 'translate(4.2 7.2)', d: 'M1.9 0.95C1.9 1.475 1.475 1.9 0.95 1.9C0.425 1.9 0 1.475 0 0.95C0 0.425 0.425 0 0.95 0C1.475 0 1.9 0.425 1.9 0.95Z' },
+    { transform: 'translate(7.9 7.2)', d: 'M1.9 0.95C1.9 1.475 1.475 1.9 0.95 1.9C0.425 1.9 0 1.475 0 0.95C0 0.425 0.425 0 0.95 0C1.475 0 1.9 0.425 1.9 0.95Z' },
+  ]],
+  // Agents the design already draws, for tools that report themselves by these names.
+  gemini: [14, [{ transform: 'translate(.583 .585)', fill: 'url(#geminiGradient)', d: 'M11.443 5.735C10.474 5.323 9.593 4.729 8.847 3.985C7.809 2.944 7.068 1.645 6.701 0.221C6.668 0.091 6.551 0 6.417 0C6.283 0 6.166 0.091 6.133 0.221C5.766 1.645 5.025 2.944 3.987 3.985C3.241 4.729 2.36 5.323 1.391 5.735C1.012 5.899 0.622 6.03 0.223 6.131C0.092 6.163 0 6.28 0 6.415C0 6.55 0.092 6.667 0.223 6.7C0.622 6.8 1.01 6.931 1.391 7.095C2.36 7.507 3.241 8.101 3.987 8.845C5.025 9.886 5.766 11.185 6.133 12.609C6.165 12.74 6.282 12.832 6.417 12.832C6.552 12.832 6.669 12.74 6.701 12.609C6.802 12.21 6.933 11.821 7.096 11.441C7.509 10.472 8.103 9.591 8.847 8.845C9.888 7.807 11.187 7.066 12.611 6.7C12.741 6.667 12.832 6.549 12.832 6.415C12.832 6.281 12.741 6.164 12.611 6.131C12.212 6.03 11.821 5.898 11.443 5.735Z' }]],
+  mistral: [14, [
+    { transform: 'translate(2 1.983)', fill: '#FFD700', d: 'M0 0L2 0L2 2L0 2ZM8 0L10 0L10 2L8 2Z' },
+    { transform: 'translate(2 3.983)', fill: '#FFAF00', d: 'M0 0L4 0L4 2L0 2ZM6 0L10 0L10 2L6 2Z' },
+    { transform: 'translate(2 5.984)', fill: '#FF8205', d: 'M0 0L10 0L10 2L0 2Z' },
+    { transform: 'translate(2 7.983)', fill: '#FA500F', d: 'M0 0L2 0L2 2L0 2ZM4 0L6 0L6 2L4 2ZM8 0L10 0L10 2L8 2Z' },
+    { transform: 'translate(0 9.983)', fill: '#E10500', d: 'M0 0L6 0L6 2L0 2ZM8 0L14 0L14 2L8 2Z' },
+  ]],
+};
+function drawing(name, className = '') {
+  const [size, parts] = DRAWINGS[name];
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${size} ${size}`);
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('class', `drawing ${className}`.trim());
+  for (const { line, fill, ...attrs } of parts) {
+    const path = document.createElementNS(SVG, 'path');
+    for (const [k, v] of Object.entries(attrs)) path.setAttribute(k, v);
+    if (fill) path.style.fill = fill;  // a colour of its own, over the text's
+    if (line) path.setAttribute('class', 'line');
+    svg.append(path);
+  }
+  return svg;
+}
 // The tags on the cube on screen: 12 × 12, from the design.
 const LINK_ICONS = {
   usb: 'M6 1.5v9 M4.5 3 6 1.5 7.5 3 M6 7.5 3 5.5V4 M6 6l3-1.5v-1',
   bluetooth: 'M3.5 3.5 8.5 8 6 10.5v-9L8.5 4l-5 4.5',
 };
+
+/** The agents' marks on a session card, 14 × 14, from the design (Icon / Agent): filled shapes. */
+const AGENT_MARKS = {
+  claude: 'M2.75 9.31L5.5 7.76L5.55 7.63L5.5 7.55L5.37 7.55L4.91 7.53L3.33 7.48L1.97 7.43L0.65 7.36L0.31 7.29L0 6.87L0.03 6.67L0.31 6.48L0.71 6.52L1.6 6.58L2.93 6.67L3.89 6.73L5.32 6.87L5.55 6.87L5.58 6.78L5.5 6.73L5.44 6.67L4.07 5.74L2.58 4.75L1.8 4.19L1.37 3.9L1.16 3.63L1.07 3.04L1.45 2.62L1.97 2.66L2.1 2.69L2.62 3.09L3.73 3.95L5.19 5.02L5.4 5.2L5.48 5.14L5.49 5.1L5.4 4.94L4.61 3.51L3.76 2.06L3.39 1.46L3.29 1.09C3.25 0.96 3.23 0.81 3.23 0.67L3.67 0.08L3.91 0L4.49 0.08L4.73 0.29L5.09 1.12L5.68 2.42L6.59 4.18L6.85 4.71L6.99 5.19L7.05 5.34L7.14 5.34L7.14 5.26L7.21 4.26L7.35 3.04L7.49 1.47L7.53 1.02L7.75 0.49L8.19 0.21L8.53 0.37L8.81 0.77L8.77 1.03L8.6 2.11L8.28 3.8L8.06 4.93L8.19 4.93L8.33 4.79L8.9 4.03L9.87 2.83L10.29 2.35L10.79 1.82L11.11 1.57L11.71 1.57L12.15 2.23L11.96 2.91L11.33 3.69L10.82 4.36L10.08 5.35L9.62 6.14L9.67 6.21L9.77 6.2L11.44 5.84L12.34 5.68L13.41 5.5L13.9 5.72L13.95 5.95L13.76 6.42L12.61 6.71L11.27 6.98L9.26 7.45L9.24 7.47L9.27 7.5L10.17 7.59L10.55 7.61L11.5 7.61L13.26 7.74L13.72 8.05L14 8.42L13.95 8.7L13.25 9.06L12.29 8.84L10.05 8.31L9.29 8.11L9.18 8.11L9.18 8.18L9.82 8.8L10.99 9.86L12.45 11.22L12.53 11.55L12.34 11.82L12.14 11.79L10.86 10.82L10.36 10.39L9.24 9.44L9.16 9.44L9.16 9.54L9.42 9.92L10.79 11.97L10.86 12.6L10.76 12.81L10.41 12.93L10.02 12.86L9.21 11.74L8.39 10.48L7.72 9.34L7.64 9.39L7.25 13.62L7.06 13.84L6.64 14L6.28 13.73L6.1 13.3L6.28 12.43L6.51 11.31L6.69 10.42L6.86 9.31L6.96 8.94L6.95 8.92L6.87 8.93L6.04 10.08L4.76 11.79L3.76 12.87L3.52 12.97L3.1 12.75L3.14 12.36L3.37 12.02L4.76 10.25L5.6 9.15L6.15 8.52L6.14 8.43L6.11 8.43L2.41 10.83L1.75 10.91L1.47 10.65L1.5 10.21L1.64 10.07L2.75 9.3L2.75 9.31Z',
+  codex: 'M5.37 5.05L5.37 3.73C5.37 3.62 5.41 3.54 5.51 3.48L8.16 1.96C8.52 1.75 8.95 1.65 9.39 1.65C11.06 1.65 12.11 2.94 12.11 4.31C12.11 4.41 12.11 4.52 12.1 4.63L9.35 3.02C9.2 2.93 9 2.93 8.85 3.02L5.37 5.05ZM11.56 10.18L11.56 7.03C11.56 6.84 11.47 6.7 11.31 6.61L7.83 4.58L8.96 3.93C9.05 3.87 9.16 3.87 9.24 3.93L11.89 5.45C12.65 5.9 13.17 6.84 13.17 7.76C13.17 8.81 12.54 9.78 11.56 10.18L11.56 10.18ZM4.55 7.41L3.41 6.74C3.32 6.69 3.27 6.61 3.27 6.49L3.27 3.44C3.27 1.96 4.41 0.83 5.95 0.83C6.54 0.83 7.08 1.03 7.53 1.37L4.8 2.96C4.63 3.05 4.55 3.19 4.55 3.39L4.55 7.41L4.55 7.41ZM7 8.82L5.37 7.91L5.37 5.97L7 5.05L8.63 5.97L8.63 7.91L7 8.82ZM8.05 13.04C7.46 13.04 6.92 12.85 6.47 12.5L9.2 10.92C9.37 10.82 9.45 10.68 9.45 10.49L9.45 6.47L10.6 7.13C10.7 7.19 10.74 7.27 10.74 7.38L10.74 10.43C10.74 11.92 9.59 13.04 8.05 13.04L8.05 13.04ZM4.76 9.95L2.11 8.42C1.35 7.98 0.83 7.03 0.83 6.12C0.83 5.05 1.47 4.09 2.46 3.69L2.46 6.85C2.46 7.05 2.54 7.19 2.71 7.28L6.17 9.3L5.04 9.95C4.95 10 4.84 10 4.76 9.95ZM4.61 12.22C3.04 12.22 1.89 11.04 1.89 9.59C1.89 9.48 1.9 9.37 1.91 9.26L4.65 10.84C4.81 10.93 4.98 10.93 5.15 10.84L8.63 8.82L8.63 10.14C8.63 10.25 8.59 10.34 8.49 10.39L5.84 11.92C5.48 12.13 5.05 12.22 4.61 12.22ZM8.05 13.87C9.7 13.87 11.12 12.72 11.45 11.1C13 10.7 14 9.24 14 7.76C14 6.78 13.58 5.84 12.83 5.16C12.9 4.87 12.95 4.58 12.95 4.29C12.95 2.3 11.34 0.82 9.48 0.82C9.1 0.82 8.74 0.87 8.38 1C7.73 0.36 6.86 0 5.95 0C4.3 0 2.88 1.16 2.55 2.77C1 3.18 0 4.63 0 6.12C0 7.09 0.42 8.03 1.17 8.71C1.1 9.01 1.05 9.3 1.05 9.59C1.05 11.57 2.66 13.06 4.52 13.06C4.9 13.06 5.26 13 5.62 12.88C6.27 13.51 7.14 13.87 8.05 13.88L8.05 13.87Z',
+};
+function agentMark(agent) {
+  if (agent === 'gemini' || agent === 'mistral') return drawing(agent, `agent a-${agent}`);
+  if (!AGENT_MARKS[agent]) return drawing('other', 'agent a-other');
+  const kind = agent;
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.setAttribute('viewBox', '0 0 14 14');
+  svg.setAttribute('class', `agent a-${kind}`);
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(SVG, 'path');
+  path.setAttribute('d', AGENT_MARKS[kind]);
+  svg.append(path);
+  return svg;
+}
 
 /** Rebuilds `node` only when `key` changed: otherwise a button would lose focus at every status. */
 function changed(node, key) {
@@ -71,8 +138,13 @@ const MEANINGS = {
   done: 'An agent has finished: your turn.',
   error: 'An agent stopped on an error: it needs more than an answer.',
 };
-const agentName = (id) => AGENTS[id] || id;
+const FINISHES = { graphite: 'Graphite', chalk: 'Chalk', signal: 'Signal' };
+const MODES = { priority: ['Most urgent', 'The light shows the most urgent session.'], bands: ['Split', 'Each session at work gets its own band, up to 4.'] };
+// Other tools the design names, for a session that reports itself by one of these (the generic request's agent).
+const MORE_AGENTS = { gemini: 'Gemini', mistral: 'Mistral', perplexity: 'Perplexity', cursor: 'Cursor' };
+const agentName = (id) => AGENTS[id] || MORE_AGENTS[id] || id;
 const connected = (t) => t.hooks;
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 function ago(ms) {
   const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
@@ -93,11 +165,15 @@ setInterval(() => {
 
 // ---------------------------------------------------------------- sidebar
 function show(pane, focus) {
+  closePopover();
+  closeDropdown();
+  if (pane !== 'adding' && adding.open) leaveAdding();
+  const link = pane === 'adding' ? 'cubes' : pane;  // Add a cube belongs to Cubes
   for (const b of document.querySelectorAll('[data-pane-link]')) {
-    if (b.dataset.paneLink === pane) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    if (b.dataset.paneLink === link) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   }
   for (const p of document.querySelectorAll('.pane')) p.hidden = p.dataset.pane !== pane;
-  if (focus) $(`title-${pane}`).focus();
+  if (focus) (pane === 'adding' ? $('addTitle') : $(`title-${pane}`)).focus();
 }
 
 $('nav').addEventListener('click', (e) => {
@@ -119,43 +195,43 @@ $('nav').addEventListener('keydown', (e) => {
 window.addEventListener('blur', () => document.body.classList.add('inactive'));
 window.addEventListener('focus', () => document.body.classList.remove('inactive'));
 
-// ---------------------------------------------------------------- the cube's link
-const overBluetooth = (s) => Boolean(s && s.via === 'bluetooth');
-const cubeReady = (s) => Boolean(s && (s.cube || overBluetooth(s)) && s.link && s.link.state === 'ready');
+// ---------------------------------------------------------------- the cubes
+/** The app talks to this cube now: over USB or Bluetooth (lib/view.js, via). */
+const reached = (c) => Boolean(c && c.link && c.link.state === 'ready' && (c.board || c.via === 'bluetooth'));
+const viaOf = (c) => (reached(c) ? (c.via === 'bluetooth' ? 'bluetooth' : 'usb') : null);
+const cubeById = (s, id) => ((s && s.cubes) || []).find((c) => c.id === id) || null;
 
-/** The dot and few words in the sidebar, the row in Cube › Connection: status.connection (lib/view.js). */
-function renderConnection(s) {
-  const v = s.connection;
-  $('deviceDot').className = `dot ${v.tone}`;
-  $('deviceText').textContent = v.short;
-  const box = $('connection');
-  if (!changed(box, v)) return;
-  box.replaceChildren(el('div', { className: 'row connection', title: v.tip || '' },
-    el('span', { className: `dot ${v.tone}` }),
-    el('span', { className: 'text' },
-      el('span', { className: 'label' }, ...tagged(v.title)),
-      v.detail ? el('span', { className: 'detail' }, ...tagged(v.detail)) : null),
-    v.aside ? el('span', { className: 'aside' }, ...tagged(v.aside)) : null,
-    v.update ? el('button', { type: 'button', className: 'button primary', textContent: v.update, dataset: { updateCube: '' } }) : null,
-    v.retry ? el('button', { type: 'button', className: 'button', textContent: 'Try Again', dataset: { retry: '' } }) : null));
-}
-
-// ---------------------------------------------------------------- the cube on screen
-const flash = { state: null, timer: null };  // a light tried for a few seconds: Try a light, the setup's Show
+const flash = { state: null, cube: null, timer: null };  // a light tried for a few seconds: Try a light, the setup's Show
 const SHOW_FOR = 4000;
 
+/** What a cube shows: the light tried on it, else the sessions on it (the hub's display.cubes). */
+function lightOf(s, id) {
+  if (flash.state && flash.cube === id) return { bands: [flash.state], global: flash.state };
+  const d = s.hub ? s.display : null;
+  const c = d && (d.cubes || []).find((x) => x.id === id);
+  return c ? { bands: c.bands, global: c.global, mode: c.mode } : { bands: ['idle'], global: 'idle', mode: 'priority' };
+}
+
+/** A cube on screen, facing us, in its finish: its body, its face, its slats lit by the bands. */
+function cubeFace(finish, bands, label) {
+  return el('div', { className: `cube f-${finish || 'graphite'}`, role: 'img', 'aria-label': label },
+    el('div', { className: 'face' }, el('div', { className: 'bands' }, ...bands.map((st) => el('div', { className: `band s-${st}` })))),
+    el('span', { className: 'dot search seek', 'aria-hidden': 'true' }));
+}
+
 /** Paints one cube on screen; only when its light changes, so that the blinking keeps its rhythm. */
-function paintCube(ids, bands, global) {
+function paintCube(ids, bands, global, finish) {
   const box = $(ids.bands);
+  if (ids.cube) $(ids.cube).className = `cube f-${finish || 'graphite'}`;
   if (!changed(box, [bands, global])) return;
   box.replaceChildren(...bands.map((st) => el('div', { className: `band s-${st}` })));
   if (ids.cube) $(ids.cube).setAttribute('aria-label', `Cube: ${LOOKS[global].toLowerCase()}`);
 }
 
-/** How the real cube is reached, on the cube on screen: a cable or waves under a tag, or its outline alone. */
-function renderVia(s, ids) {
+/** How the real cube is reached, on a cube on screen: a cable or waves under a tag, or its outline alone. */
+function renderVia(c, ids) {
   const badge = $(ids.via);
-  const via = cubeReady(s) ? (overBluetooth(s) ? 'bluetooth' : 'usb') : null;
+  const via = viaOf(c);
   if (!changed(badge, via)) return;
   $(ids.stage).dataset.link = via || 'none';
   badge.hidden = !via;
@@ -165,59 +241,304 @@ function renderVia(s, ids) {
   badge.replaceChildren(icon(LINK_ICONS[via], 12), name);
 }
 
-/** Shows the link to another section, or nothing. */
-function linkTo(button, target) {
-  button.hidden = !target;
-  if (!target) return;
-  button.dataset.open = target[0];
-  button.textContent = target[1];
+/** A badge with how a cube is reached: USB or Bluetooth; its place kept, empty, when it isn't. */
+function viaBadge(c) {
+  const via = viaOf(c);
+  if (!via) return el('span', { className: 'badge none', 'aria-hidden': 'true' });
+  const name = via === 'bluetooth' ? 'Bluetooth' : 'USB';
+  return el('span', { className: 'badge', title: `Connected over ${name}` }, icon(LINK_ICONS[via], 12), name);
 }
 
-/** Cube: what the cube shows, and why. */
-function renderHero(s, display) {
-  const sub = $('stateSub');
-  delete sub.dataset.since;
-  linkTo($('heroLink'), null);
-  if (flash.state) {
-    $('stateText').textContent = LOOKS[flash.state];
-    $('stateDetail').textContent = `A test light, for ${SHOW_FOR / 1000} seconds.`;
-    sub.textContent = cubeReady(s) ? 'The cube shows it too.' : '';
-    return;
-  }
-  if (!display) {
-    $('stateText').textContent = s.hubError ? 'Not receiving events' : 'Starting…';
-    $('stateDetail').textContent = s.hubError || '';
-    sub.textContent = '';
-    return;
-  }
-  const tracked = display.sessions.filter((x) => x.tracked);  // most urgent first: the hub's order
-  const top = tracked[0];
-  $('stateText').textContent = LABELS[display.global];
-  if (!top || top.state === 'idle') {
-    const any = (s.tools || []).some(connected);
-    $('stateDetail').textContent = 'No agent is working right now.';
-    sub.textContent = tracked.length > 1 ? `${tracked.length} sessions on the cube, all idle.`
-      : tracked.length ? 'One session on the cube, idle.'
-        : any ? 'Sessions show up here as soon as an agent works.' : 'Connect Claude Code or Codex to follow them.';
-    linkTo($('heroLink'), tracked.length ? ['sessions', 'Show all sessions'] : any ? null : ['agents', 'Connect an agent']);
-    return;
-  }
-  const who = agentName(top.agent);
-  const where = top.project ? ` in ${top.project}` : '';
-  $('stateDetail').textContent = {
-    thinking: `${who} is working${where}.`,
-    waiting: `${who} needs you${where}.`,
-    done: `${who} has finished${where}: your turn.`,
-    error: `${who} stopped on an error${where}${ERRORS[top.error] ? `: ${ERRORS[top.error].toLowerCase()}` : ''}.`,
-  }[top.state];
-  const active = tracked.filter((x) => x.state !== 'idle').length;
-  const others = tracked.length - 1;
-  const rest = display.mode === 'bands' && active > 1 ? ` ${active} agents on the cube, one band each, in order of arrival.`
-    : others > 1 ? ` ${others} other sessions on the cube.`
-      : others ? ' One other session on the cube.' : '';
-  since(sub, top.since, { thinking: 'Working for {t}.', waiting: 'Waiting for {t}.', done: 'Finished {t} ago.', error: 'Stopped {t} ago.' }[top.state] + rest);
-  linkTo($('heroLink'), ['sessions', 'Show all sessions']);
+/** A session, as a card to drag onto a cube: its state's dot, its name, its agent. */
+function sessionCard(x) {
+  const name = x.project || agentName(x.agent);
+  const state = LABELS[x.state] || x.state;
+  return el('div', {
+    className: `card${x.tracked ? '' : ' ignored'}`, draggable: true, tabIndex: 0, role: 'button',
+    title: x.cwd || '', dataset: { session: x.key },
+    'aria-label': `${name}, ${state}, ${agentName(x.agent)}${x.tracked ? '' : ', ignored'}. Press Enter to pick its cube.`,
+  },
+  el('span', { className: `dot d-${x.state}`, 'aria-hidden': 'true' }),
+  el('span', { className: 'card-name', textContent: x.tracked ? name : `${name} · ignored` }),
+  agentMark(x.agent));
 }
+
+/**
+ * One cube, as the design draws it: how it is reached, its tools (its settings, its chime on this
+ * computer), the cube on screen in its finish and light, its name and state, the sessions on it.
+ */
+function cubeGroup(s, c, sessions) {
+  const light = lightOf(s, c.id);
+  const v = c.connection;
+  const on = reached(c);
+  const status = on ? LABELS[light.global] : v.short;
+  const mine = sessions.filter((x) => x.cube === c.id);
+  return el('section', { className: `cube-group${on ? '' : ' away'}`, dataset: { cube: c.id }, 'aria-label': `${c.name}: ${status}` },
+    viaBadge(c),
+    el('button', {
+      type: 'button', className: `cube-tool gear${popover.id === c.id ? ' open' : ''}`, title: `${c.name} settings`,
+      'aria-label': `${c.name} settings`, 'aria-haspopup': 'dialog', 'aria-expanded': String(popover.id === c.id), dataset: { cubeSettings: c.id },
+    }, drawing('gear')),
+    el('button', {
+      type: 'button', className: `cube-tool sound${c.sound ? ' on' : ''}`, 'aria-pressed': String(Boolean(c.sound)),
+      title: c.sound ? 'A chime on this computer when this cube needs you' : 'No chime on this computer for this cube',
+      'aria-label': `Sound on this computer for ${c.name}`, dataset: { cubeSound: c.id },
+    }, drawing(c.sound ? 'soundOn' : 'soundOff')),
+    el('div', { className: 'mini' }, cubeFace(c.finish, light.bands, `${c.name}: ${LOOKS[light.global].toLowerCase()}`)),
+    el('div', { className: 'group-label' },
+      el('span', { className: 'name', textContent: c.name }),
+      el('span', { className: `status${on ? '' : ` t-${v.tone}`}`, title: on ? '' : v.title }, ...tagged(status))),
+    el('div', { className: 'cards', dataset: { dropCube: c.id } },
+      ...mine.map(sessionCard),
+      el('div', { className: 'drop-slot', 'aria-hidden': 'true', textContent: 'Drop to add' })));
+}
+
+/** Something plugged in that isn't a cube TM-ONE can drive yet: what it is, and the one thing to do. */
+function boardTile(b) {
+  const v = b.connection;
+  const action = v.update ? ['updateCube', v.update] : v.retry ? ['retry', 'Try Again'] : null;
+  return el('section', { className: 'cube-group board', 'aria-label': v.short, title: v.detail || '' },
+    viaBadge(b),
+    el('div', { className: 'mini' }, cubeFace('graphite', ['idle'], v.short)),
+    el('div', { className: 'group-label' },
+      el('span', { className: 'name', textContent: b.board ? b.board.name : 'Over Bluetooth' }),
+      el('span', { className: `status t-${v.tone}` }, ...tagged(v.short))),
+    action ? el('button', { type: 'button', className: 'button', textContent: action[1], dataset: { [action[0]]: b.key } }) : null);
+}
+
+/** The tile next to the cubes: Add a cube. */
+function addTile() {
+  return el('button', { type: 'button', className: 'add-tile', dataset: { addCube: '' } },
+    el('span', { className: 'plus', 'aria-hidden': 'true', textContent: '+' }),
+    el('span', { className: 'add-label', textContent: 'Add a cube' }),
+    el('span', { className: 'add-hint', textContent: 'Plug it in with USB' }));
+}
+
+/** No cube yet: what a cube does, and the way to add the first one. */
+function emptyState() {
+  return el('div', { className: 'no-cube' },
+    el('div', { className: 'no-cube-text' },
+      el('h2', { textContent: 'No cube yet' }),
+      el('p', { textContent: 'A cube lights up when your AI agents think, wait for you, or finish. Plug in your first one to get started.' })),
+    el('div', { className: 'add-tile first' },
+      el('span', { className: 'plus', 'aria-hidden': 'true' }, icon(ICONS.cube)),
+      el('span', { className: 'add-note', textContent: 'Uses USB for the first connection.' }),
+      el('button', { type: 'button', className: 'button primary add-first', dataset: { addCube: '' } }, el('span', { 'aria-hidden': 'true', textContent: '+' }), 'Add a cube')));
+}
+
+let dragging = null;  // the session being dragged: the cubes aren't drawn again meanwhile
+
+function renderCubes(s) {
+  const cubes = s.cubes || [];
+  const boards = s.boards || [];
+  const display = s.hub ? s.display : null;
+  const sessions = display ? display.sessions : [];
+  const none = !cubes.length && !boards.length;
+  $('cubesCount').textContent = cubes.length
+    ? `${plural(cubes.length, 'cube')} · ${plural(sessions.length, 'session')}`
+    : `No cube yet${sessions.length ? ` · ${plural(sessions.length, 'session')}` : ''}`;
+  $('cubesBody').classList.toggle('no-cubes', none);
+  if (dragging) return;
+  const groups = $('cubeGroups');
+  const lights = cubes.map((c) => lightOf(s, c.id));
+  if (changed(groups, [cubes, boards, lights, sessions.map((x) => [x.key, x.state, x.cube, x.project, x.tracked]), popover.id])) {
+    const keep = focusKey(groups);
+    groups.replaceChildren(...(none ? [emptyState()]
+      : [...cubes.map((c) => cubeGroup(s, c, sessions)), ...boards.map(boardTile), addTile()]));
+    restoreFocus(groups, keep);
+  }
+  // The sessions on no cube, to drag onto one.
+  const loose = sessions.filter((x) => !x.cube);
+  const tray = $('trayCards');
+  $('tray').hidden = !display;
+  $('trayHint').textContent = cubes.length ? 'Drag a session into a cube' : 'Add a cube to light them up';
+  if (changed(tray, [loose.map((x) => [x.key, x.state, x.project, x.tracked]), Boolean(display)])) {
+    const keep = focusKey(tray);
+    tray.replaceChildren(...(loose.length ? loose.map(sessionCard)
+      : [el('span', { className: 'tray-empty', textContent: sessions.length ? 'Every session is on a cube.' : (s.hubError || 'Sessions show up here as soon as an agent works.') })]));
+    restoreFocus(tray, keep);
+  }
+  if (popover.id) renderPopover(s);
+}
+
+/** The button or card that had the focus, to give it back once its box is drawn again. */
+function focusKey(box) {
+  const a = document.activeElement;
+  if (!a || !box.contains(a)) return null;
+  for (const k of ['session', 'cubeSettings', 'cubeSound', 'updateCube', 'retry', 'addCube']) {
+    if (k in a.dataset) return `[data-${k.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}="${CSS.escape(a.dataset[k])}"]`;
+  }
+  return null;
+}
+function restoreFocus(box, selector) {
+  if (!selector) return;
+  const n = box.querySelector(selector);
+  if (n) n.focus();
+}
+
+// ---------------------------------------------------------------- dragging a session onto a cube
+const DRAG_TYPE = 'application/x-tm-one-session';
+
+document.addEventListener('dragstart', (e) => {
+  const card = e.target.closest && e.target.closest('.card[data-session]');
+  if (!card) return;
+  dragging = card.dataset.session;
+  e.dataTransfer.setData(DRAG_TYPE, dragging);
+  e.dataTransfer.effectAllowed = 'move';
+  card.classList.add('dragging');
+  document.body.classList.add('dragging-session');
+});
+document.addEventListener('dragend', () => {
+  dragging = null;
+  document.body.classList.remove('dragging-session');
+  for (const n of document.querySelectorAll('.dragging, .drop')) n.classList.remove('dragging', 'drop');
+  if (current) renderCubes(current);
+});
+
+/** Where a session may land: a cube's group, or the tray (no cube). */
+const dropTarget = (e) => (e.target.closest ? e.target.closest('.cube-group[data-cube], #tray') : null);
+document.addEventListener('dragover', (e) => {
+  const target = dropTarget(e);
+  if (!target || !e.dataTransfer.types.includes(DRAG_TYPE)) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'move';
+  for (const n of document.querySelectorAll('.drop')) if (n !== target) n.classList.remove('drop');
+  target.classList.add('drop');
+});
+document.addEventListener('dragleave', (e) => {
+  const target = dropTarget(e);
+  if (target && !target.contains(e.relatedTarget)) target.classList.remove('drop');
+});
+document.addEventListener('drop', (e) => {
+  const target = dropTarget(e);
+  const key = e.dataTransfer.getData(DRAG_TYPE);
+  if (!target || !key) return;
+  e.preventDefault();
+  target.classList.remove('drop');
+  dragging = null;
+  act(tm.assign(key, target.dataset.cube || null));
+});
+
+// ---------------------------------------------------------------- a cube's settings (its gear)
+const popover = { id: null, anchor: null };
+
+function closePopover() {
+  if (!popover.id) return;
+  const anchor = popover.anchor;
+  popover.id = null;
+  popover.anchor = null;
+  $('cubePopover').hidden = true;
+  if (current) renderCubes(current);
+  const gear = anchor && document.querySelector(`[data-cube-settings="${CSS.escape(anchor.dataset.cubeSettings || '')}"]`);
+  if (gear) gear.focus();
+}
+
+function openPopover(id, anchor) {
+  if (popover.id === id) { closePopover(); return; }
+  popover.id = id;
+  popover.anchor = anchor;
+  $('cubePopover').dataset.key = '';
+  if (current) renderCubes(current);  // its gear, open
+  renderPopover(current);
+  $('cubePopover').hidden = false;
+  placePopover();
+  $('cubePopover').focus();  // Tab reaches its buttons; nothing looks pressed before it is
+}
+
+/** Hanging from its gear, as in the design: its left edge under the gear's, kept inside the window. */
+function placePopover() {
+  const box = $('cubePopover');
+  const gear = document.querySelector(`[data-cube-settings="${CSS.escape(popover.id || '')}"]`);
+  if (!gear) { closePopover(); return; }
+  const r = gear.getBoundingClientRect();
+  const left = Math.max(12, Math.min(window.innerWidth - box.offsetWidth - 12, r.left));
+  const below = r.bottom - 3;
+  const top = below + box.offsetHeight > window.innerHeight - 12 ? Math.max(12, r.top - box.offsetHeight - 4) : below;
+  box.style.left = `${left}px`;
+  box.style.top = `${top}px`;
+}
+window.addEventListener('resize', () => { if (popover.id) placePopover(); });
+
+/**
+ * The design's settings (Try a light, Several sessions at once), then the cube's own: its name
+ * (saved on Enter or on leaving the field), its finish, how it is reached (with its firmware update
+ * or a way to try again, when there is one), and forgetting it.
+ */
+function renderPopover(s) {
+  const c = cubeById(s, popover.id);
+  if (!c) { closePopover(); return; }
+  const box = $('cubePopover');
+  const mode = lightOf(s, c.id).mode || 'priority';
+  const trying = flash.cube === c.id ? flash.state : null;
+  const v = c.connection;
+  if (!changed(box, [c.id, c.name, c.finish, mode, trying, v])) return;
+  // The name being typed survives the redraw, caret and all.
+  const typing = document.activeElement && document.activeElement.id === 'popName' ? document.activeElement : null;
+  const draft = typing && { value: typing.value, start: typing.selectionStart, end: typing.selectionEnd };
+  box.setAttribute('aria-label', `${c.name} settings`);
+  box.replaceChildren(
+    el('span', { className: 'pop-title', textContent: 'Try a light' }),
+    el('span', { className: 'pop-help', textContent: `Preview a state on ${c.name}.` }),
+    el('div', { className: 'pop-try' }, ...['thinking', 'waiting', 'done'].map((st) => el('button', {
+      type: 'button', className: `button${trying === st ? ' testing' : ''}`, dataset: { tryCube: c.id, tryState: st },
+    }, el('span', { className: `dot d-${st}`, 'aria-hidden': 'true' }), LABELS[st]))),
+    el('div', { className: 'pop-sep' }),
+    el('span', { className: 'pop-title', textContent: 'Several sessions at once' }),
+    el('span', { className: 'segment pop-segment', role: 'group', 'aria-label': 'Several sessions at once' },
+      ...Object.entries(MODES).map(([m, [label]]) => el('button', { type: 'button', 'aria-pressed': String(mode === m), textContent: label, dataset: { cubeMode: c.id, mode: m } }))),
+    el('span', { className: 'pop-help', textContent: MODES[mode][1] }),
+    el('div', { className: 'pop-sep' }),
+    el('label', { className: 'pop-title', htmlFor: 'popName', textContent: 'Name' }),
+    el('input', { type: 'text', id: 'popName', className: 'field pop-field', value: c.name, maxLength: 24, spellcheck: false, placeholder: 'Desk, Studio, Kitchen…', dataset: { cubeName: c.id } }),
+    el('div', { className: 'pop-row' }, el('span', { className: 'pop-title', textContent: 'Finish' }), finishPicker(c.finish, c.id)),
+    el('div', { className: 'pop-sep' }),
+    el('div', { className: 'pop-connection' },
+      el('span', { className: `dot ${v.tone}`, 'aria-hidden': 'true' }),
+      el('span', { className: 'pop-connection-text' },
+        el('span', { className: 'pop-connection-title' }, ...tagged(v.title)),
+        v.detail ? el('span', { className: 'pop-help' }, ...tagged(v.detail)) : null,
+        v.aside && !v.detail ? el('span', { className: 'pop-help' }, ...tagged(v.aside)) : null)),
+    ...(v.update || v.retry ? [el('div', { className: 'pop-actions' },
+      v.update ? el('button', { type: 'button', className: 'button primary', textContent: v.update, dataset: { updateCube: c.id } }) : null,
+      v.retry ? el('button', { type: 'button', className: 'button', textContent: 'Try Again', dataset: { retry: c.id } }) : null)] : []),
+    el('button', { type: 'button', className: 'link pop-forget', textContent: 'Forget This Cube…', dataset: { forgetCube: c.id } }));
+  if (draft) {
+    const field = $('popName');
+    field.value = draft.value;
+    field.focus();
+    field.setSelectionRange(draft.start, draft.end);
+  }
+  placePopover();
+}
+
+/** Saves the name typed in the gear, if it changed; an empty one gives the name back. */
+function saveName(input) {
+  const c = cubeById(current, input.dataset.cubeName);
+  const name = input.value.trim();
+  if (!c) return;
+  if (!name) { input.value = c.name; return; }
+  if (name !== c.name) tm.configureCube(c.id, { name });
+}
+
+$('cubePopover').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.tryState) flashLight(b.dataset.tryState, b.dataset.tryCube);
+  if (b.dataset.cubeMode) act(tm.cubeMode(b.dataset.cubeMode, b.dataset.mode));
+  if (b.dataset.cubeFinish) tm.configureCube(b.dataset.cubeFinish, { finish: b.dataset.finish });
+  if (b.dataset.updateCube) tm.updateCube(b.dataset.updateCube);
+  if (b.dataset.retry) tm.retryLink(b.dataset.retry);
+  if (b.dataset.forgetCube) tm.forgetCube(b.dataset.forgetCube).then((gone) => { if (gone) closePopover(); });
+});
+$('cubePopover').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.id === 'popName') { e.preventDefault(); saveName(e.target); e.target.blur(); $('cubePopover').focus(); }
+  if (e.key === 'Escape') { e.stopPropagation(); closePopover(); }
+});
+$('cubePopover').addEventListener('focusout', (e) => { if (e.target.id === 'popName') saveName(e.target); });
+document.addEventListener('mousedown', (e) => {
+  if (popover.id && !e.target.closest('#cubePopover, [data-cube-settings]')) closePopover();
+  if (dropdown.key && !e.target.closest('#cubeDropdown, [data-cube-menu]')) closeDropdown();
+});
 
 // ---------------------------------------------------------------- Sessions
 /** The agent and project shared by more than one session: their rows also show the session's id. */
@@ -227,53 +548,46 @@ function twins(sessions) {
   return new Set([...count].filter(([, n]) => n > 1).map(([k]) => k));
 }
 
-function sessionRow(x, same) {
+/** A cube's finish, in a small square: none (an outline) for no cube. */
+const swatch = (finish) => el('span', { className: `swatch-sq${finish ? ` f-${finish}` : ' none'}`, 'aria-hidden': 'true' });
+
+/** One session, as the design's table draws it: its pills, name and agent, its cube, its state, Go to session. */
+function sessionRow(x, same, cubes) {
+  const c = cubes.get(x.cube);
   const name = x.project || agentName(x.agent);
-  const where = [agentName(x.agent), x.state === 'error' && ERRORS[x.error]].filter(Boolean).join(' · ');
+  const where = [agentName(x.agent), x.state === 'error' && ERRORS[x.error], !x.tracked && 'ignored'].filter(Boolean).join(' · ');
   const id = x.key.split(':').slice(1).join(':').slice(0, 6);
-  const time = el('span', { className: 'sub' });
+  const time = el('span', { className: 'time' });
   since(time, x.since);
-  // A project is the session's folder: its name ends with a slash, as a folder does in a terminal.
-  // A session without one (an app's scratch folder, for instance) shows its agent's name, without a slash.
-  const label = x.project
-    ? el('span', { className: 'label name', title: x.cwd }, x.project, el('span', { className: 'slash', textContent: '/' }))
-    : el('span', { className: 'label name', textContent: name });
-  return el('div', { className: `row session${x.tracked ? '' : ' off'}`, dataset: { key: x.key } },
-    // The app icon's three pills, in the state's colour (as in the menu bar).
-    el('span', { className: `mark m-${x.state}`, 'aria-hidden': 'true' }, el('i'), el('i'), el('i')),
-    el('span', { className: 'text' },
-      label,
-      el('span', { className: 'sub', textContent: same.has(`${x.agent}|${x.project}`) ? `${where} · ${id}` : where })),
-    // Its menu ignores the whole project: a session without one has none.
-    x.project
-      ? el('button', { type: 'button', className: 'icon-button', title: 'More', 'aria-label': `More for ${name}`, dataset: { menu: x.key } }, icon(ICONS.more))
-      : el('span', { className: 'icon-spacer' }),
-    // The columns, under their titles (sessionHead): State, Follow, Go to Session.
-    el('span', { className: 'when' }, el('span', { className: 'label', textContent: LABELS[x.state] }), time),
+  return el('div', { className: `srow${c ? '' : ' off'}`, dataset: { key: x.key } },
+    // The app icon's three pills, in the state's colour (as in the menu bar); grey on no cube.
+    el('span', { className: `mark m-${c ? x.state : 'none'}`, 'aria-hidden': 'true' }, el('i'), el('i'), el('i')),
+    el('span', { className: 'scell text' },
+      el('span', { className: 'sname', title: x.cwd || '', textContent: name }),
+      el('span', { className: 'agent-row' }, agentMark(x.agent), el('span', { textContent: same.has(`${x.agent}|${x.project}`) ? `${where} · ${id}` : where }))),
     el('button', {
-      type: 'button', className: 'switch', role: 'switch',
-      'aria-checked': String(x.tracked), 'aria-label': `Follow ${name} on the cube`, dataset: { track: x.key },
-    }, el('span', { className: 'knob' })),
-    // Its tab or app forward, wherever it runs (lib/focus.js): macOS only.
+      type: 'button', className: `dropdown${c ? '' : ' none'}`, 'aria-haspopup': 'menu', 'aria-expanded': String(dropdown.key === x.key),
+      'aria-label': `${name} is on ${c ? c.name : 'no cube'}. Change`, dataset: { cubeMenu: x.key },
+    }, swatch(c && c.finish), el('span', { className: 'dd-label', textContent: c ? c.name : 'No cube' }), el('span', { className: 'chevron', 'aria-hidden': 'true', textContent: '⌄' })),
+    el('span', { className: 'scell state' }, el('span', { className: 'slabel', textContent: LABELS[x.state] }), time),
+    // Its tab or app forward, wherever it runs (lib/focus.js): macOS only, for a session on a cube.
     tm.platform === 'darwin'
-      ? el('button', { type: 'button', className: 'button small go', title: 'Go to Session', 'aria-label': `Go to ${name}`, dataset: { focus: x.key } }, icon(ICONS.go))
+      ? el('button', { type: 'button', className: 'go', disabled: !c, title: 'Go to Session', 'aria-label': `Go to ${name}`, dataset: { focus: x.key }, textContent: '↗' })
       : null);
 }
 
-/** The titles of a session row's columns, on its group's heading line. Each row names them already, for a screen reader. */
+/** The column titles, inside the table, as in the design. Each row names them already, for a screen reader. */
 function sessionHead() {
-  return el('span', { className: 'cols', 'aria-hidden': 'true' },
-    el('span', { className: 'col c-state', textContent: 'State' }),
-    el('span', { className: 'col c-follow', textContent: 'Follow' }),
-    tm.platform === 'darwin' ? el('span', { className: 'col c-go', textContent: 'Go to Session' }) : null);
+  return el('div', { className: 'shead', 'aria-hidden': 'true' },
+    el('span', { className: 'mark-space' }),
+    el('span', { className: 'scell text', textContent: 'Session' }),
+    el('span', { className: 'scell c-cube', textContent: 'Cube' }),
+    el('span', { className: 'scell state', textContent: 'State' }),
+    tm.platform === 'darwin' ? el('span', { className: 'scell go-col', textContent: 'Go to session' }) : null);
 }
 
-function group(title, rows, head) {
-  const id = `h-${title.toLowerCase().replace(/\W+/g, '-')}`;
-  const h3 = el('h3', { id, textContent: title });
-  return el('section', { className: 'group-section', 'aria-labelledby': id },
-    head ? el('div', { className: 'group-head' }, h3, head) : h3,
-    el('div', { className: 'group' }, ...rows));
+function table(rows, head) {
+  return el('div', { className: `stable${head ? ' headed' : ''}` }, head ? sessionHead() : null, ...rows);
 }
 
 function emptyBox(title, text, target) {
@@ -286,49 +600,99 @@ function emptyBox(title, text, target) {
 function renderSessions(s, display) {
   const body = $('sessionsBody');
   const any = (s.tools || []).some(connected);
-  if (!changed(body, [display && display.sessions, s.hubError, any])) return;
-  // The switch or menu that had the focus keeps it, once its row is drawn again.
+  const cubes = new Map((s.cubes || []).map((c) => [c.id, c]));
+  const sessions = display ? display.sessions : [];
+  const on = sessions.filter((x) => cubes.has(x.cube));
+  $('sessionsCount').textContent = sessions.length ? `${on.length} on a cube · ${sessions.length - on.length} with no cube` : '';
+  if (!changed(body, [sessions, s.hubError, any, [...cubes.values()].map((c) => [c.id, c.name, c.finish]), dropdown.key])) return;
+  // The button that had the focus keeps it, once its row is drawn again.
   const a = document.activeElement;
-  const keep = a && body.contains(a) && (a.dataset.track ? `[data-track="${CSS.escape(a.dataset.track)}"]`
-    : a.dataset.menu ? `[data-menu="${CSS.escape(a.dataset.menu)}"]`
+  const keep = a && body.contains(a) && (a.dataset.cubeMenu ? `[data-cube-menu="${CSS.escape(a.dataset.cubeMenu)}"]`
     : a.dataset.focus ? `[data-focus="${CSS.escape(a.dataset.focus)}"]` : null);
   if (!display) {
     body.replaceChildren(emptyBox(s.hubError ? 'Not receiving events' : 'Starting…', s.hubError || ''));
-  } else if (!display.sessions.length) {
+  } else if (!sessions.length) {
     body.replaceChildren(emptyBox('No sessions yet',
       any ? 'They show up here as soon as an agent works.' : 'Connect Claude Code or Codex, then ask it something.',
       any ? null : ['agents', 'Connect an agent']));
   } else {
-    const same = twins(display.sessions);
-    const followed = display.sessions.filter((x) => x.tracked);
-    const others = display.sessions.filter((x) => !x.tracked);
+    const same = twins(sessions);
+    const others = sessions.filter((x) => !cubes.has(x.cube));
     body.replaceChildren(...[
-      followed.length
-        ? group('On the cube', followed.map((x) => sessionRow(x, same)), sessionHead())
-        : group('On the cube', [el('div', { className: 'row' }, el('span', { className: 'sub', textContent: 'None: every session is switched off.' }))]),
-      others.length ? group('Not followed', others.map((x) => sessionRow(x, same)), sessionHead()) : null,
-      el('p', { className: 'footnote', textContent: 'A session shows up as soon as its agent works, and leaves after an hour of silence. Switch one off to keep it off the cube; its menu ignores its whole project.' }),
+      on.length ? table(on.map((x) => sessionRow(x, same, cubes)), true) : null,
+      others.length ? el('h3', { className: 'stitle', textContent: 'No cube' }) : null,
+      others.length ? table(others.map((x) => sessionRow(x, same, cubes)), !on.length) : null,
+      el('p', { className: 'footnote', textContent: 'A session shows up as soon as its agent works, and leaves after an hour of silence. Pick a cube to follow it; with no cube, it stays off every cube.' }),
     ].filter(Boolean));
   }
   if (keep) { const n = body.querySelector(keep); if (n) n.focus(); }
 }
 
-/** Cube, Sessions and the sidebar: everything the display drives. */
+// ---------------------------------------------------------------- the Cube column's menu
+const dropdown = { key: null, anchor: null };
+
+function closeDropdown(focus) {
+  if (!dropdown.key) return;
+  const key = dropdown.key;
+  dropdown.key = null;
+  $('cubeDropdown').hidden = true;
+  if (current) renderSessions(current, current.hub ? current.display : null);
+  const b = document.querySelector(`[data-cube-menu="${CSS.escape(key)}"]`);
+  if (focus && b) b.focus();
+}
+
+/** No cube, then each cube with its finish and how many sessions it has; a tick on the one the session is on. */
+function openDropdown(key, anchor) {
+  if (dropdown.key === key) { closeDropdown(true); return; }
+  const s = current;
+  const x = s && s.display && s.display.sessions.find((y) => y.key === key);
+  if (!x) return;
+  dropdown.key = key;
+  const all = s.display.sessions;
+  const item = (id, label, finish, count) => el('button', {
+    type: 'button', className: 'mitem', role: 'menuitemradio', 'aria-checked': String((x.cube || null) === id), dataset: { pick: id || '' },
+  }, el('span', { className: 'mcheck', 'aria-hidden': 'true', textContent: (x.cube || null) === id ? '✓' : '' }), swatch(finish), el('span', { className: 'mlabel', textContent: label }),
+  count ? el('span', { className: 'mcount', textContent: String(count) }) : null);
+  const box = $('cubeDropdown');
+  box.replaceChildren(
+    item(null, 'No cube', null, 0),
+    el('div', { className: 'msep', role: 'separator' }),
+    ...(s.cubes || []).map((c) => item(c.id, c.name, c.finish, all.filter((y) => y.cube === c.id).length)));
+  box.hidden = false;
+  const r = anchor.getBoundingClientRect();
+  box.style.left = `${Math.max(12, Math.min(window.innerWidth - box.offsetWidth - 12, r.left - 16))}px`;
+  const below = r.bottom + 5;
+  box.style.top = `${below + box.offsetHeight > window.innerHeight - 12 ? Math.max(12, r.top - box.offsetHeight - 5) : below}px`;
+  renderSessions(s, s.display);
+  const checked = box.querySelector('[aria-checked="true"]') || box.querySelector('.mitem');
+  checked.focus();
+}
+
+$('cubeDropdown').addEventListener('click', (e) => {
+  const b = e.target.closest('.mitem');
+  if (!b) return;
+  const key = dropdown.key;
+  closeDropdown(true);
+  act(tm.assign(key, b.dataset.pick || null));
+});
+$('cubeDropdown').addEventListener('keydown', (e) => {
+  const items = [...$('cubeDropdown').querySelectorAll('.mitem')];
+  const i = items.indexOf(document.activeElement);
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus();
+  }
+  if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); closeDropdown(true); }
+});
+// The item under the pointer is the one a key acts on, as in a native menu.
+$('cubeDropdown').addEventListener('mouseover', (e) => { const b = e.target.closest('.mitem'); if (b) b.focus(); });
+
+/** Cubes, Sessions and the sidebar: everything the display drives. */
 function renderHome(s) {
   const display = s.hub ? s.display : null;
-  const light = flash.state ? { bands: [flash.state], global: flash.state }
-    : display ? { bands: display.bands, global: display.global } : { bands: ['idle'], global: 'idle' };
-  paintCube({ bands: 'bands', cube: 'cube' }, light.bands, light.global);
-  $('hero').classList.toggle('offline', !s.hub);
-  renderVia(s, { stage: 'heroStage', via: 'heroVia' });
-  renderHero(s, display);
-  for (const b of document.querySelectorAll('[data-mode]')) {
-    b.setAttribute('aria-pressed', String(Boolean(display) && b.dataset.mode === display.mode));
-    b.disabled = !display;
-  }
+  renderCubes(s);
   renderSessions(s, display);
-  const tracked = display ? display.sessions.filter((x) => x.tracked).length : 0;
-  $('sessionsBadge').textContent = tracked ? String(tracked) : '';
+  $('sessionsBadge').textContent = display && display.sessions.length ? String(display.sessions.length) : '';
   const none = !(s.tools || []).some(connected);
   $('agentsDot').hidden = !none;
   $('agentsLink').setAttribute('aria-label', none ? 'Agents, none connected' : 'Agents');
@@ -444,12 +808,20 @@ const setup = {
   step: 'plug',
   answer: null,       // 'no' once the user says the cube isn't lit
   seen: new Set(),    // states seen from real agents during "Try it"
-  sent: null,         // the last light asked of the cube
+  sent: null,         // the last light asked of a cube: 'id:state'
 };
+
+/** The setup's cube: the first one TM-ONE talks to, else the first it knows, else a board plugged in. */
+function setupTarget(s) {
+  const cubes = (s && s.cubes) || [];
+  return cubes.find(reached) || cubes[0] || ((s && s.boards) || [])[0] || null;
+}
+const setupCube = (s) => { const t = setupTarget(s); return t && t.id && reached(t) ? t : null; };
 
 function openSetup(kind) {
   setup.open = true;
   setup.only = kind === 'cube';
+  if (adding.open) { leaveAdding(); show('cubes'); }
   $('home').hidden = true;
   $('setup').hidden = false;
   go('plug');
@@ -480,33 +852,39 @@ async function save(patch, next) {
   if (next) go(next); else closeSetup();
 }
 
-/** The light the window puts on the cube, over the agents. null gives it back to them. */
+/** The light the window puts on a cube, over its sessions: { id, state }, or null to give it back. */
 function wantedPreview() {
-  if (flash.state) return flash.state;
-  if (setup.open && setup.step === 'plug' && cubeReady(current)) return 'done';
+  if (flash.state && flash.cube) return { id: flash.cube, state: flash.state };
+  const c = setupCube(current);
+  if (setup.open && setup.step === 'plug' && c) return { id: c.id, state: 'done' };
+  if (adding.open && adding.step === 2 && adding.id && reached(cubeById(current, adding.id))) return { id: adding.id, state: 'done' };
   return null;
 }
 
 function syncPreview(sound) {
   const want = wantedPreview();
-  if (want === setup.sent && !sound) return;
-  setup.sent = want;
-  tm.preview(want, Boolean(sound));
+  const key = want ? `${want.id}:${want.state}` : null;
+  if (key === setup.sent && !sound) return;
+  setup.sent = key;
+  tm.preview(want ? want.id : null, want ? want.state : null, Boolean(sound));
 }
 
-/** Shows a light for a few seconds, on screen, on the cube and in the menu bar, with its sound (played by the app). */
-function flashLight(state) {
+/** Shows a light on one cube for a few seconds, on screen, on the cube and in the menu bar, with its sound (played by the app). */
+function flashLight(state, id) {
+  if (!id) return;
   clearTimeout(flash.timer);
   flash.state = state;
+  flash.cube = id;
   syncPreview(true);
   showProgress(state);
-  flash.timer = setTimeout(() => { flash.state = null; showProgress(null); syncPreview(); repaint(); }, SHOW_FOR);
+  flash.timer = setTimeout(() => { flash.state = null; flash.cube = null; showProgress(null); syncPreview(); repaint(); }, SHOW_FOR);
   repaint();
 }
 
 function clearFlash() {
   clearTimeout(flash.timer);
   flash.state = null;
+  flash.cube = null;
   showProgress(null);
 }
 
@@ -515,8 +893,8 @@ let progress = [];
 function showProgress(state) {
   for (const a of progress) a.cancel();
   progress = [];
-  for (const b of document.querySelectorAll('[data-show], [data-act="show"]')) {
-    b.classList.toggle('testing', Boolean(state) && (b.dataset.show || b.dataset.state) === state);
+  for (const b of document.querySelectorAll('[data-act="show"]')) {
+    b.classList.toggle('testing', Boolean(state) && b.dataset.state === state);
   }
   for (const bar of document.querySelectorAll('.light-progress')) {
     bar.classList.toggle('running', Boolean(state));
@@ -531,15 +909,18 @@ function repaint() {
   if (!current) return;
   renderHome(current);
   if (setup.open) renderSetup();
+  if (adding.open) renderAdding();
 }
 
 const QUIT_FIRST = 'Quit TM-ONE from the menu bar first: it holds the cube\'s port. Open it again afterwards: the setup picks up here.';
+const NO_CUBE = { tone: '', title: 'No cube plugged in', detail: 'Plug it in with a USB-C cable that carries data: some only charge.' };
 
-/** The plug step: what the app says about the cube (status.connection, lib/view.js), and the setup's own question once it answers. */
+/** The plug step: what the app says about the cube (its connection, lib/view.js), and the setup's own question once it answers. */
 function plugView(s) {
   const without = setup.only ? [] : [['skip-cube', 'Continue without the cube']];
-  if (cubeReady(s)) {
-    const text = `Cube connected${overBluetooth(s) ? ' over Bluetooth' : ''}, firmware ${s.link.version}`;
+  const ready = setupCube(s);
+  if (ready) {
+    const text = `${ready.name} connected${viaOf(ready) === 'bluetooth' ? ' over Bluetooth' : ''}, firmware ${ready.link.version}`;
     if (setup.answer === 'no') {
       return {
         dot: 'ok', text,
@@ -558,34 +939,37 @@ function plugView(s) {
       actions: [['yes', 'Yes, It\'s Green', true], ['no', 'No']],
     };
   }
-  const c = s.connection;
-  const writing = s.flash && s.flash.state === 'flashing';
+  const t = setupTarget(s);
+  const c = t ? t.connection : NO_CUBE;
+  const writing = t && t.flash && t.flash.state === 'flashing';
+  const target = t ? (t.id || t.key) : '';
   const actions = [
-    ...(c.update ? [['update-cube', c.update, true]] : []),
-    ...(c.retry ? [['retry', 'Try Again', !c.update]] : []),
+    ...(c.update ? [['update-cube', c.update, true, target]] : []),
+    ...(c.retry ? [['retry', 'Try Again', !c.update, target]] : []),
     ...(writing ? [] : without),
   ];
   const view = { dot: c.tone, text: writing ? `${c.title} ${c.aside}` : c.title, actions };
   if (c.tone === 'warn') return { ...view, help: [c.detail, c.byHand ? QUIT_FIRST : null] };
-  const later = !s.cube && !s.paired ? 'No cube yet? Carry on: this step comes back when you plug it in.' : null;
+  const later = !t ? 'No cube yet? Carry on: this step comes back when you plug it in.' : null;
   return { ...view, note: [c.detail, later].filter(Boolean).join(' ') };
 }
 
 function renderPlug(s) {
   const body = $('plugBody');
-  if (!changed(body, [cubeReady(s), s.connection, s.link, setup.answer, setup.only])) return null;
+  const t = setupTarget(s);
+  if (!changed(body, [Boolean(setupCube(s)), t && t.connection, t && t.link, t && t.name, setup.answer, setup.only])) return null;
   const v = plugView(s);
-  $('plugTitle').textContent = cubeReady(s) ? 'Your cube is connected' : 'Plug in your cube';
+  $('plugTitle').textContent = setupCube(s) ? 'Your cube is connected' : 'Plug in your cube';
   body.replaceChildren(...[
     el('div', { className: 'status-card' }, el('span', { className: `dot ${v.dot}` }), el('span', {}, ...tagged(v.text))),
     v.question ? el('p', { className: 'question', textContent: v.question }) : null,
     v.note ? el('p', { className: 'note', textContent: v.note }) : null,
     v.help ? el('div', { className: 'help' }, ...v.help.filter(Boolean).map((h) => el('p', {}, h))) : null,
-    el('div', { className: 'actions' }, ...v.actions.map(([act, label, primary]) => el('button', {
+    el('div', { className: 'actions' }, ...v.actions.map(([act, label, primary, target]) => el('button', {
       type: 'button',
       className: primary ? 'button primary large' : act === 'no' ? 'button large' : 'link',
       textContent: label,
-      dataset: { act },
+      dataset: { act, ...(target ? { target } : {}) },
     }))),
   ].filter(Boolean));
   return null;
@@ -598,35 +982,60 @@ function renderAgentsStep(s) {
   return tools.some(connected) ? { label: 'Next', primary: true, go: 'try' } : { label: 'Skip for Now', go: 'try' };
 }
 
+/** "Try it": the sessions that showed up, to put on the setup's cube, so that it lights for them. */
+function renderTryAssign(s) {
+  const box = $('tryAssign');
+  const c = setupCube(s);
+  const loose = c && s.display ? s.display.sessions.filter((x) => !x.cube && x.tracked) : [];
+  box.hidden = !loose.length;
+  if (!changed(box, [c && c.id, c && c.name, loose.map((x) => [x.key, x.state, x.project])])) return;
+  box.replaceChildren(...loose.slice(0, 3).map((x) => el('div', { className: 'row' },
+    el('span', { className: `dot d-${x.state}`, 'aria-hidden': 'true' }),
+    el('span', { className: 'text' }, el('span', { className: 'label strong', textContent: x.project || agentName(x.agent) }), el('span', { className: 'hint', textContent: `${agentName(x.agent)} · ${LABELS[x.state]}` })),
+    el('button', { type: 'button', className: 'button small primary', textContent: `Light It on ${c.name}`, dataset: { act: 'assign', key: x.key, cube: c.id } }))));
+}
+
 function renderTry(s) {
   for (const li of $('tryList').children) {
     const seen = setup.seen.has(li.dataset.state);
     li.classList.toggle('seen', seen);
     li.querySelector('.check').setAttribute('aria-label', seen ? 'Seen' : 'Not seen yet');
   }
+  renderTryAssign(s);
   const works = setup.seen.has('thinking') && setup.seen.has('done');
   const any = (s.tools || []).some(connected);
+  const c = setupCube(s);
+  const onIt = c && s.display && s.display.sessions.some((x) => x.cube === c.id);
   $('tryResult').textContent = works
     ? 'It works: your cube follows your agents.'
-    : any ? 'Waiting for an agent… Show lights each colour on its own.' : 'No agent is connected: go back a step, or press Show to see each light.';
+    : !any ? 'No agent is connected: go back a step, or press Show to see each light.'
+      : c && !onIt ? 'Waiting for an agent… Once one shows up, put it on your cube. Show lights each colour on its own.'
+        : 'Waiting for an agent… Show lights each colour on its own.';
   $('tryResult').classList.toggle('ok', works);
   return works ? { label: 'Next', primary: true, go: 'finish' } : { label: 'Skip', go: 'finish' };
 }
 
 function renderFinish(s) {
   renderLogin(s);
+  const c = setupCube(s);
+  for (const row of document.querySelectorAll('[data-setup-cube]')) row.hidden = !c;
+  if (c) {
+    const mode = lightOf(s, c.id).mode || 'priority';
+    for (const b of document.querySelectorAll('[data-setup-sound]')) { b.setAttribute('aria-checked', String(Boolean(c.sound))); b.setAttribute('aria-label', `Sound for ${c.name}`); }
+    for (const b of document.querySelectorAll('[data-setup-mode]')) b.setAttribute('aria-pressed', String(b.dataset.setupMode === mode));
+  }
   return { label: 'Done', primary: true, act: 'done' };
 }
 
-/** The setup's cube: the light the setup asks for, otherwise the agents, like the home one. */
+/** The setup's cube: the light the setup asks for, otherwise the sessions on it. */
 function renderSetupCube(s) {
-  const preview = wantedPreview();
-  const d = s.hub ? s.display : null;
-  const global = preview || (d ? d.global : 'idle');
-  paintCube({ bands: 'setupBands', cube: 'setupCube' }, preview ? [preview] : d ? d.bands : ['idle'], global);
-  renderVia(s, { stage: 'setupStage', via: 'setupVia' });
-  $('setupState').textContent = LOOKS[global];
-  $('setupDetail').textContent = preview && !flash.state ? 'A test light, to check your cube.' : MEANINGS[global];
+  const c = setupCube(s) || setupTarget(s);
+  const want = wantedPreview();
+  const light = want ? { bands: [want.state], global: want.state } : c && c.id ? lightOf(s, c.id) : { bands: ['idle'], global: 'idle' };
+  paintCube({ bands: 'setupBands', cube: 'setupCube' }, light.bands, light.global, c && c.finish);
+  renderVia(c, { stage: 'setupStage', via: 'setupVia' });
+  $('setupState').textContent = LOOKS[light.global];
+  $('setupDetail').textContent = want && !flash.state ? 'A test light, to check your cube.' : MEANINGS[light.global];
 }
 
 const RENDER_STEP = { plug: renderPlug, agents: renderAgentsStep, try: renderTry, finish: renderFinish };
@@ -662,11 +1071,191 @@ function trackSeen(s) {
   for (const x of s.display.sessions) if (x.tracked) setup.seen.add(x.state);
 }
 
+// ---------------------------------------------------------------- Add a cube
+// A section of the window, under Cubes in the sidebar: plug it in (step 1), name it and pick its
+// finish (2), go wireless (3). A cube that joins while the window is elsewhere (status.newcomer)
+// opens it on step 2. Debug may show any step (status.adding).
+const adding = {
+  open: false,
+  step: 1,
+  known: new Set(),   // the cubes there before: the new one is the first that isn't
+  id: null,           // the new cube, once it answered
+  name: '',
+  finish: 'graphite',
+  simulated: false,   // opened by Debug
+};
+
+function openAdding(id = null, step = null) {
+  closePopover();
+  adding.open = true;
+  adding.known = new Set(((current && current.cubes) || []).map((c) => c.id).filter((x) => x !== id));
+  adding.id = id;
+  adding.step = step || (id ? 2 : 1);
+  const c = id && cubeById(current, id);
+  adding.name = c ? c.name : '';
+  adding.finish = c ? c.finish : 'graphite';
+  for (const n of ['addExtra1', 'addExtra2', 'addExtra3', 'addActions']) $(n).dataset.key = '';
+  show('adding', true);
+  renderAdding();
+}
+
+/** Leaves the flow (show() calls it on the way to another section): a new cube keeps the name it has. */
+function leaveAdding() {
+  if (!adding.open) return;
+  const c = adding.id && cubeById(current, adding.id);
+  if (c && !c.named && !adding.simulated) tm.configureCube(c.id, { named: true });
+  adding.open = false;
+  adding.simulated = false;
+  clearFlash();
+  syncPreview();
+}
+
+function closeAdding() {
+  if (!adding.open) return;
+  leaveAdding();
+  show('cubes', true);
+  if (current) renderHome(current);
+}
+
+/** The finish, picked as the design picks it (Cube v2): its name, then three round swatches. In a cube's gear, `id` is that cube's. */
+function finishPicker(chosen, id = null) {
+  return el('div', { className: 'finishes', role: 'radiogroup', 'aria-label': 'Finish' },
+    el('span', { className: 'finish-name', textContent: FINISHES[chosen] }),
+    ...['signal', 'chalk', 'graphite'].map((f) => el('button', {
+      type: 'button', role: 'radio', className: `finish f-${f}`, 'aria-checked': String(chosen === f), 'aria-label': FINISHES[f], title: FINISHES[f],
+      dataset: id ? { cubeFinish: id, finish: f } : { addFinish: f },
+    })));
+}
+
+function renderAdding() {
+  const s = current;
+  if (!adding.open || !s) return;
+  // Step 1: the first cube that answers and wasn't there before.
+  if (adding.step === 1) {
+    const found = (s.cubes || []).find((c) => !adding.known.has(c.id) && reached(c));
+    if (found) {
+      adding.id = found.id;
+      adding.name = found.name;
+      adding.finish = found.finish;
+      adding.step = 2;
+    }
+  }
+  const c = adding.id ? cubeById(s, adding.id) : null;
+  const board = adding.step === 1 ? (s.boards || [])[0] : null;
+  const air = Boolean(c) && viaOf(c) === 'bluetooth';
+  for (const li of $('addSteps').children) {
+    const n = Number(li.dataset.addStep);
+    const done = n < adding.step || (n === 3 && air);
+    li.classList.toggle('past', done);
+    li.classList.toggle('active', n === adding.step && !done);
+    if (n === adding.step) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current');
+    li.querySelector('.number').textContent = done ? '✓' : String(n);
+  }
+  $('addTitle').textContent = adding.step === 1 ? 'Plug in your new cube' : adding.step === 2 ? 'Your new cube is here' : `${c ? c.name : 'Your cube'} is ready`;
+  $('addHelp').hidden = adding.step !== 1;
+  // Step 1 says what it waits for, as the design does: three dots, Waiting…
+  $('addStatus1').replaceChildren(...(adding.step === 1
+    ? [el('span', { className: `dot ${board ? board.connection.tone : 'search'}` }), board ? board.connection.short : 'Waiting…']
+    : []));
+
+  // The cube on screen: its finish, picked as it is picked, and its light once it answers.
+  const want = wantedPreview();
+  const light = c ? (want && want.id === c.id ? { bands: [want.state], global: want.state } : lightOf(s, c.id)) : { bands: ['idle'], global: 'idle' };
+  const box = $('addCube');
+  if (changed(box, [adding.finish, light.bands, Boolean(c), viaOf(c)])) {
+    box.replaceChildren(viaBadge(c || {}), cubeFace(adding.finish, c ? light.bands : ['off'], 'Your new cube'));
+    box.classList.toggle('waiting', !c);
+  }
+
+  // Under the step at work: what it needs.
+  const v = board && board.connection;
+  if (changed($('addExtra1'), [adding.step, v])) {
+    $('addExtra1').replaceChildren(...(adding.step === 1 && v && v.tone === 'warn' ? [
+      el('span', { className: 'extra-text' }, ...tagged(v.detail || v.title)),
+      v.update ? el('button', { type: 'button', className: 'button primary', textContent: v.update, dataset: { addAct: 'update', target: board.key } })
+        : v.retry ? el('button', { type: 'button', className: 'button', textContent: 'Try Again', dataset: { addAct: 'retry', target: board.key } }) : null,
+    ].filter(Boolean) : []));
+  }
+  if (changed($('addExtra2'), [adding.step, adding.finish, adding.id])) {
+    $('addExtra2').replaceChildren(...(adding.step === 2 ? [
+      el('input', { type: 'text', id: 'addName', className: 'field', value: adding.name, maxLength: 24, spellcheck: false, placeholder: 'Desk, Studio, Kitchen…', 'aria-label': 'Name' }),
+      finishPicker(adding.finish),
+    ] : []));
+  }
+  const wireless = !c ? '' : air ? 'Connected over Bluetooth: it works without the cable now.'
+    : c.wireless === 'paired' ? 'Paired: turn on Bluetooth, then unplug the cable.'
+      : c.wireless === 'unsupported' ? 'Its firmware has no Bluetooth: it stays on the cable.'
+        : 'Checking whether it can go wireless…';
+  if (changed($('addExtra3'), [adding.step, wireless])) {
+    $('addExtra3').replaceChildren(...(adding.step === 3 ? [el('span', { className: 'extra-text', textContent: wireless })] : []));
+  }
+  if (changed($('addActions'), [adding.step])) {
+    $('addActions').replaceChildren(...(adding.step === 1 ? [el('button', { type: 'button', className: 'button quiet-button', textContent: 'Cancel', dataset: { addAct: 'cancel' } })]
+      : adding.step === 2 ? [
+        el('button', { type: 'button', className: 'button quiet-button', textContent: 'Cancel', dataset: { addAct: 'cancel' } }),
+        el('button', { type: 'button', className: 'button primary', textContent: 'Continue', dataset: { addAct: 'name' } })]
+        : [el('button', { type: 'button', className: 'button primary', textContent: 'Done', dataset: { addAct: 'done' } })]));
+  }
+  syncPreview();
+}
+
+$('home').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-add-act], [data-add-finish]');
+  if (!b || !adding.open) return;
+  if (b.dataset.addFinish) {
+    adding.finish = b.dataset.addFinish;
+    renderAdding();
+    const again = document.querySelector(`[data-add-finish="${adding.finish}"]`);
+    if (again) again.focus();
+    return;
+  }
+  switch (b.dataset.addAct) {
+    case 'back':
+    case 'cancel':
+    case 'done': closeAdding(); break;
+    case 'update': tm.updateCube(b.dataset.target); break;
+    case 'retry': tm.retryLink(b.dataset.target); break;
+    case 'name': {
+      const name = $('addName').value.trim();
+      if (adding.id && !adding.simulated) tm.configureCube(adding.id, { ...(name ? { name } : {}), finish: adding.finish, named: true });
+      adding.step = 3;
+      renderAdding();
+      break;
+    }
+    default: break;
+  }
+});
+$('home').addEventListener('keydown', (e) => {
+  if (!adding.open) return;
+  if (e.key === 'Enter' && e.target.id === 'addName') { e.preventDefault(); document.querySelector('[data-add-act="name"]').click(); }
+  if (e.key === 'Escape' && !e.target.closest('#cubeDropdown')) closeAdding();
+});
+$('home').addEventListener('input', (e) => { if (e.target.id === 'addName') adding.name = e.target.value; });
+
+/** A cube that joins outside the flow (plugged in from anywhere): the flow opens on naming it. Debug may open any step. */
+function syncAdding(s) {
+  if (s.adding) {
+    const step = s.adding.step;
+    if (!adding.open || adding.step !== step || adding.id !== s.adding.id) {
+      openAdding(step === 1 ? null : s.adding.id, step);
+      adding.simulated = true;
+    }
+    // Another option at the same step (a bare board, Bluetooth now): the same flow, drawn again.
+    renderAdding();
+    return;
+  }
+  if (adding.simulated) { adding.simulated = false; closeAdding(); return; }
+  if (!adding.open && !setup.open && s.newcomer && !(s.setup && s.setup.pending)) {
+    const c = cubeById(s, s.newcomer);
+    if (c && !c.named) openAdding(c.id, 2);
+  }
+  if (adding.open) renderAdding();
+}
+
 // ---------------------------------------------------------------- render
 function render(s) {
   if (!s) return;
   current = s;
-  renderConnection(s);
   renderHome(s);
   renderTools($('tools'), s.tools || [], s.running || {});
   $('toolsNote').hidden = (s.tools || []).some((t) => t.installed);
@@ -680,13 +1269,14 @@ function render(s) {
     trackSeen(s);
     renderSetup();
   }
+  syncAdding(s);
   syncPreview();
   renderDebug(s);
 }
 
-// ---------------------------------------------------------------- sound (Web Audio, off by default)
+// ---------------------------------------------------------------- sound (Web Audio)
+// The app sends a sound only for the cubes whose sound is on (their speaker button).
 let audio = null;
-let soundOn = false;
 function note(freq, start, duration, volume) {
   const o = audio.createOscillator();
   const g = audio.createGain();
@@ -700,20 +1290,19 @@ function note(freq, start, duration, volume) {
   o.stop(audio.currentTime + start + duration + 0.05);
 }
 function play(type) {
-  if (!soundOn || !type) return;
+  if (!type) return;
   if (!audio) audio = new AudioContext();
   if (audio.state === 'suspended') audio.resume();
   if (type === 'chime') { note(1046.5, 0, 0.6, 0.25); note(784, 0.18, 0.9, 0.22); } else { note(1318.5, 0, 0.35, 0.12); }
 }
-function setSound(on, preview) {
-  soundOn = on;
-  for (const b of document.querySelectorAll('[data-sound]')) b.setAttribute('aria-checked', String(on));
-  try { localStorage.setItem('tm-one-sound', on ? 'on' : 'off'); } catch { /* not saved */ }
-  if (on && preview) play('ding');
+
+/** A cube's speaker button: its chime on this computer, on or off; a ding when it turns on. */
+function toggleSound(id) {
+  const c = cubeById(current, id);
+  if (!c) return;
+  tm.configureCube(id, { sound: !c.sound });
+  if (!c.sound) play('ding');
 }
-try {
-  setSound(localStorage.getItem('tm-one-sound') === 'on', false);
-} catch { /* defaults */ }
 
 // ---------------------------------------------------------------- actions
 function showMessage(box, text, error) {
@@ -755,8 +1344,8 @@ async function act(promise) {
 async function goTo(b) {
   if (await tm.focusSession(b.dataset.focus)) return;
   b.classList.add('missing');
-  b.replaceChildren('Not Found');
-  setTimeout(() => { b.classList.remove('missing'); b.replaceChildren(icon(ICONS.go)); }, 2000);
+  b.textContent = 'Not Found';
+  setTimeout(() => { b.classList.remove('missing'); b.textContent = '↗'; }, 2000);
 }
 
 /** A switch answers on the click, before the app confirms. */
@@ -769,23 +1358,28 @@ function flip(b) {
 $('home').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
-  if (b.dataset.mode) act(tm.setMode(b.dataset.mode));
-  if ('sound' in b.dataset) setSound(!soundOn, true);
   if ('login' in b.dataset) tm.setLogin(flip(b));
-  if (b.dataset.show) flashLight(b.dataset.show);
   if (b.dataset.open) show(b.dataset.open, true);
-  if ('retry' in b.dataset) tm.retryLink();
-  if ('updateCube' in b.dataset) tm.updateCube();
-  if (b.dataset.track) act(tm.track(b.dataset.track, flip(b)));
-  if (b.dataset.menu) tm.sessionMenu(b.dataset.menu);
-  if (b.dataset.focus) goTo(b);
+  if ('addCube' in b.dataset) openAdding();
+  if (b.dataset.cubeSettings) openPopover(b.dataset.cubeSettings, b);
+  if (b.dataset.cubeSound) toggleSound(b.dataset.cubeSound);
+  if (b.dataset.retry) tm.retryLink(b.dataset.retry);
+  if (b.dataset.updateCube) tm.updateCube(b.dataset.updateCube);
+  if (b.dataset.cubeMenu) openDropdown(b.dataset.cubeMenu, b);
+  if (b.dataset.focus && !b.disabled) goTo(b);
 });
-// A right click on a session opens its menu too.
-$('sessionsBody').addEventListener('contextmenu', (e) => {
-  const row = e.target.closest('.session');
+// A session: a right click opens its menu (its cube, going to it, ignoring its project); so do Enter and Space on a card.
+$('home').addEventListener('contextmenu', (e) => {
+  const row = e.target.closest('.srow[data-key], .card[data-session]');
   if (!row) return;
   e.preventDefault();
-  tm.sessionMenu(row.dataset.key);
+  tm.sessionMenu(row.dataset.key || row.dataset.session);
+});
+$('home').addEventListener('keydown', (e) => {
+  const card = e.target.closest && e.target.closest('.card[data-session]');
+  if (!card || (e.key !== 'Enter' && e.key !== ' ')) return;
+  e.preventDefault();
+  tm.sessionMenu(card.dataset.session);
 });
 
 $('copyCurl').addEventListener('click', async () => {
@@ -810,21 +1404,23 @@ $('setup').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
   if (b.dataset.go) go(b.dataset.go);
-  if (b.dataset.mode) act(tm.setMode(b.dataset.mode));
-  if ('sound' in b.dataset) setSound(!soundOn, true);
   if ('login' in b.dataset) tm.setLogin(flip(b));
+  const c = setupCube(current);
+  if ('setupSound' in b.dataset && c) { flip(b); toggleSound(c.id); }
+  if (b.dataset.setupMode && c) act(tm.cubeMode(c.id, b.dataset.setupMode));
   switch (b.dataset.act) {
     case 'yes':
     case 'cube-anyway': save({ cube: true }, setup.only ? null : 'agents'); break;
     case 'no': setup.answer = 'no'; renderSetup(); break;
     case 'check': setup.answer = null; renderSetup(); break;
     case 'skip-cube': go('agents'); break;
-    case 'retry': tm.retryLink(); break;
-    case 'update-cube': tm.updateCube(); break;
-    case 'show': flashLight(b.dataset.state); break;
+    case 'retry': tm.retryLink(b.dataset.target || null); break;
+    case 'update-cube': tm.updateCube(b.dataset.target); break;
+    case 'show': if (c) flashLight(b.dataset.state, c.id); break;
+    case 'assign': act(tm.assign(b.dataset.key, b.dataset.cube)); break;
     case 'done': save({ done: true }); break;
     // Skipped with a cube plugged in: don't ask about that cube again.
-    case 'skip': save(setup.only || cubeReady(current) ? { done: true, cube: true } : { done: true }); break;
+    case 'skip': save(setup.only || setupCube(current) ? { done: true, cube: true } : { done: true }); break;
     default: break;
   }
 });
@@ -834,9 +1430,12 @@ $('runSetup').addEventListener('click', () => openSetup('all'));
 $('uninstall').addEventListener('click', () => tm.uninstall());
 document.addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key === ',' && !setup.open) { e.preventDefault(); show('general', true); }
+  if (e.key === 'Escape' && popover.id) closePopover();
+  if (e.key === 'Escape' && dropdown.key) closeDropdown(true);
 });
 
 $('h-here').textContent = `On ${HERE}`;
+for (const n of document.querySelectorAll('[data-here-name]')) n.textContent = HERE;
 tm.onSound(play);
 // Menu bar › Settings…: General, unless a setup still has to be done (its last step has the settings).
 tm.onOpenSettings(() => {
@@ -844,6 +1443,12 @@ tm.onOpenSettings(() => {
   if (setup.open) return;
   show('general', true);
 });
+// Menu bar › a session, or "with no cube": the window on that section.
+tm.onOpenPane((pane) => {
+  if (setup.open || !['cubes', 'sessions', 'agents', 'general'].includes(pane)) return;
+  show(pane, true);
+});
+
 
 // ---------------------------------------------------------------- debug (from a clone, lib/debug.js)
 /** One box per state to show instead of the real one: ticking one unticks the rest of its group, unticking goes back to the real status. */

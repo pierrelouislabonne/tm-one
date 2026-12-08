@@ -27,14 +27,13 @@
       </svg>
       <span class="device-text">
         <span class="device-name">TM-ONE</span>
-        <span class="device-status"><span class="dot" id="deviceDot"></span><span id="deviceText">Looking for the cube…</span></span>
       </span>
     </div>
 
     <div class="nav" id="nav">
-      <button type="button" class="nav-item" data-pane-link="cube" aria-current="page">
+      <button type="button" class="nav-item" data-pane-link="cubes" aria-current="page">
         <svg class="nav-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.75 13.75 5v6L8 14.25 2.25 11V5Z M2.25 5 8 8.25 13.75 5 M8 8.25v6"/></svg>
-        <span class="nav-label">Cube</span>
+        <span class="nav-label">Cubes</span>
       </button>
       <button type="button" class="nav-item" data-pane-link="sessions">
         <svg class="nav-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 4h7 M6.5 8h7 M6.5 12h7 M3 4h0 M3 8h0 M3 12h0"/></svg>
@@ -66,72 +65,49 @@
 
   <main class="content">
 
-    <!-- Cube: what it shows, and how it shows it -->
-    <section class="pane" data-pane="cube" aria-labelledby="title-cube">
-      <header class="pane-header drag"><h1 id="title-cube" tabindex="-1">Cube</h1></header>
-      <div class="pane-body">
-        <section class="hero" id="hero" aria-label="What the cube shows">
-          <div class="stage" id="heroStage" data-link="none">
-            <div class="cube" role="img" id="cube" aria-label="Cube: pulsing white dot">
-              <div class="face"><div class="bands" id="bands"><div class="band s-idle"></div></div></div><span class="dot search seek" aria-hidden="true"></span>
-            </div>
-            <svg class="cable" viewBox="0 0 24 47" aria-hidden="true">
-              <rect x="10" y="0" width="4" height="14" rx="2"/><rect x="2" y="12" width="20" height="4" rx="2"/><rect x="2" y="16.5" width="20" height="4" rx="2"/><rect x="2" y="21" width="20" height="4" rx="2"/>
-              <rect x="2" y="25.5" width="20" height="4" rx="2"/><rect x="2" y="30" width="20" height="4" rx="2"/><rect x="10" y="32" width="4" height="5" rx="2"/>
-              <path class="plug" d="M8 35h8a4 4 0 0 1 4 4v8H4v-8a4 4 0 0 1 4-4Z"/><rect class="tip" x="8" y="37" width="8" height="2" rx="1"/>
-            </svg>
-            <svg class="signal" viewBox="0 0 240 60" aria-hidden="true">
-              <path d="M114.34 30.34A8 8 0 0 1 125.66 30.34"/>
-              <path d="M109.39 25.39A15 15 0 0 1 130.61 25.39"/>
-              <path d="M104.44 20.44A22 22 0 0 1 135.56 20.44"/>
-            </svg>
-            <span class="via" id="heroVia" hidden></span>
-          </div>
-          <div class="readout">
-            <div class="readout-live" aria-live="polite">
-              <h2 class="readout-state" id="stateText">Starting…</h2>
-              <p class="readout-detail" id="stateDetail"></p>
-            </div>
-            <p class="readout-sub" id="stateSub"></p>
-            <button type="button" class="link" id="heroLink" hidden></button>
-            <div class="try">
-              <span class="hint">Try a light</span>
-              <button type="button" class="button small" data-show="thinking"><span class="dot d-thinking"></span>Thinking</button>
-              <button type="button" class="button small" data-show="waiting"><span class="dot d-waiting"></span>Waiting</button>
-              <button type="button" class="button small" data-show="done"><span class="dot d-done"></span>Done</button>
-              <button type="button" class="button small" data-show="error"><span class="dot d-error"></span>Error</button>
-              <div class="light-progress" aria-hidden="true"><span></span></div>
-            </div>
-          </div>
-        </section>
-
-        <section class="group-section" aria-labelledby="h-display">
-          <h3 id="h-display">Display</h3>
-          <div class="group">
-            <div class="row">
-              <span class="text"><span class="label">Several agents at once</span><span class="hint">Priority shows the most urgent. Bands give each agent its own band, up to 4.</span></span>
-              <span class="segment" role="group" aria-label="Several agents at once">
-                <button type="button" data-mode="priority" aria-pressed="true">Priority</button>
-                <button type="button" data-mode="bands" aria-pressed="false">Bands</button>
+    <!-- Cubes: each cube with the sessions put on it, and the sessions on none -->
+    <section class="pane" data-pane="cubes" aria-labelledby="title-cubes">
+      <header class="pane-header drag"><span class="pane-title"><h1 id="title-cubes" tabindex="-1">Cubes</h1><span class="count" id="cubesCount"></span></span></header>
+      <div class="pane-body cubes-body" id="cubesBody">
+        <div class="cube-groups" id="cubeGroups" aria-live="polite"></div>
+        <section class="tray" id="tray" aria-labelledby="h-untracked">
+          <div class="tray-head">
+            <span class="tray-title">
+              <span class="tray-label">
+                <svg class="tray-icon" viewBox="0 0 15 15" aria-hidden="true"><path transform="translate(1 1.5)" d="M12.354 0.854C12.549 0.658 12.549 0.342 12.354 0.146C12.159 -0.049 11.842 -0.049 11.647 0.146L0.647 11.146C0.451 11.342 0.451 11.658 0.647 11.854C0.842 12.049 1.159 12.049 1.354 11.854L12.354 0.854ZM1.038 6.967C1.174 7.626 1.669 8.171 2.339 8.393L1.579 9.154C0.809 8.753 0.238 8.037 0.058 7.17C0 6.887 0 6.56 0 6.063L0 6L0 5.937C0 5.44 0 5.113 0.058 4.83C0.299 3.671 1.238 2.78 2.419 2.555C2.707 2.5 3.042 2.5 3.564 2.5L3.625 2.5L4.5 2.5C4.776 2.5 5 2.724 5 3C5 3.276 4.776 3.5 4.5 3.5L3.625 3.5C3.021 3.5 2.789 3.502 2.606 3.537C1.803 3.691 1.192 4.289 1.038 5.033C1.003 5.202 1 5.418 1 6C1 6.583 1.003 6.798 1.038 6.967ZM11.962 5.033C11.826 4.374 11.331 3.829 10.661 3.607L11.422 2.846C12.192 3.247 12.762 3.963 12.942 4.83C13 5.113 13 5.44 13 5.937L13 6L13 6.063C13 6.56 13 6.887 12.942 7.17C12.701 8.33 11.762 9.22 10.582 9.445C10.293 9.5 9.958 9.5 9.436 9.5L9.375 9.5L8.5 9.5C8.224 9.5 8 9.276 8 9C8 8.724 8.224 8.5 8.5 8.5L9.375 8.5C9.979 8.5 10.211 8.498 10.394 8.463C11.197 8.309 11.808 7.711 11.962 6.967C11.997 6.798 12 6.583 12 6C12 5.418 11.997 5.202 11.962 5.033Z"/></svg>
+                <span id="h-untracked">Untracked Sessions</span>
               </span>
-            </div>
-            <div class="row">
-              <span class="text"><span class="label">Sound on this computer</span><span class="hint">A chime when an agent needs you, even with the window closed.</span></span>
-              <button type="button" class="switch" role="switch" aria-checked="false" aria-label="Sound on this computer" data-sound><span class="knob"></span></button>
-            </div>
+              <span class="tray-hint" id="trayHint">Drag a session into a cube</span>
+            </span>
+            <button type="button" class="button" data-open="sessions">All Sessions <span aria-hidden="true">↗</span></button>
           </div>
-        </section>
-
-        <section class="group-section" aria-labelledby="h-connection">
-          <h3 id="h-connection">Connection</h3>
-          <div class="group" id="connection" aria-live="polite"></div>
+          <div class="cards" id="trayCards"></div>
         </section>
       </div>
     </section>
 
-    <!-- Sessions: the ones the cube follows, and the others -->
+    <!-- Add a cube: plug it in, name it and pick its finish, then go wireless -->
+    <section class="pane adding" data-pane="adding" aria-labelledby="addTitle" hidden>
+      <header class="pane-header drag"><button type="button" class="back" data-add-act="back">‹&nbsp; Cubes</button></header>
+      <div class="pane-body adding-body">
+        <div class="add-cube" id="addCube" aria-hidden="true"></div>
+        <div class="add-head">
+          <h1 class="add-title" id="addTitle" tabindex="-1">Plug in your new cube</h1>
+          <p class="add-lead">The first connection is over USB. After that, it can go wireless.</p>
+        </div>
+        <ol class="add-steps" id="addSteps">
+          <li data-add-step="1"><span class="number" aria-hidden="true">1</span><span class="text"><span class="title">Plug it into <span data-here-name>this Mac</span></span><span class="desc">Use the cable that came with the cube.</span></span><span class="add-status" id="addStatus1"></span><span class="extra" id="addExtra1"></span></li>
+          <li data-add-step="2"><span class="number" aria-hidden="true">2</span><span class="text"><span class="title">Name it and pick its finish</span><span class="desc">Desk, Studio… in Graphite, Chalk or Signal.</span></span><span class="extra" id="addExtra2"></span></li>
+          <li data-add-step="3"><span class="number" aria-hidden="true">3</span><span class="text"><span class="title">Go wireless (optional)</span><span class="desc">Turn on Bluetooth, then unplug the cable.</span></span><span class="extra" id="addExtra3"></span></li>
+        </ol>
+        <p class="add-help" id="addHelp">Not showing up? Try another port, or a data cable rather than a charge-only one.</p>
+        <div class="add-actions" id="addActions"></div>
+      </div>
+    </section>
+
+    <!-- Sessions: the ones on a cube, and the others -->
     <section class="pane" data-pane="sessions" aria-labelledby="title-sessions" hidden>
-      <header class="pane-header drag"><h1 id="title-sessions" tabindex="-1">Sessions</h1><span class="hint">Most urgent first</span></header>
+      <header class="pane-header drag"><span class="pane-title"><h1 id="title-sessions" tabindex="-1">Sessions</h1><span class="count" id="sessionsCount"></span></span><span class="count">Most urgent first</span></header>
       <div class="pane-body" id="sessionsBody"></div>
     </section>
 
@@ -258,7 +234,7 @@
 
       <div class="step" data-step="try" hidden>
         <h1 class="step-title" tabindex="-1">Try it</h1>
-        <p class="lead">Open a <strong>new</strong> Claude Code or Codex session and ask it something. A session opened before you connected it isn't followed.</p>
+        <p class="lead">Open a <strong>new</strong> Claude Code or Codex session and ask it something, then put it on your cube. A session opened before you connected it isn't followed.</p>
         <ul class="group checklist" id="tryList">
           <li data-state="thinking">
             <span class="check" role="img" aria-label="Not seen yet"></span>
@@ -279,6 +255,7 @@
             <button type="button" class="button small" data-act="show" data-state="done" aria-label="Show solid green">Show</button>
           </li>
         </ul>
+        <div class="try-assign" id="tryAssign" hidden></div>
         <p class="note" id="tryResult" role="status"></p>
       </div>
 
@@ -286,15 +263,15 @@
         <h1 class="step-title" tabindex="-1">You're set</h1>
         <p class="lead">TM-ONE lives in the menu bar, where its icon takes the cube's colour. Closing this window keeps it running.</p>
         <div class="group">
-          <div class="row">
-            <span class="text"><span class="label">Sound on this computer</span><span class="hint">A chime when an agent needs you, even with the window closed.</span></span>
-            <button type="button" class="switch" role="switch" aria-checked="false" aria-label="Sound on this computer" data-sound><span class="knob"></span></button>
+          <div class="row" data-setup-cube>
+            <span class="text"><span class="label">Sound for this cube</span><span class="hint">A chime on this computer when this cube needs you, even with the window closed.</span></span>
+            <button type="button" class="switch" role="switch" aria-checked="false" aria-label="Sound for this cube" data-setup-sound><span class="knob"></span></button>
           </div>
-          <div class="row">
-            <span class="text"><span class="label">Several agents at once</span><span class="hint">Priority: one colour, the most urgent. Bands: one band per agent, up to 4.</span></span>
-            <span class="segment" role="group" aria-label="Several agents at once">
-              <button type="button" data-mode="priority" aria-pressed="true">Priority</button>
-              <button type="button" data-mode="bands" aria-pressed="false">Bands</button>
+          <div class="row" data-setup-cube>
+            <span class="text"><span class="label">Several sessions at once</span><span class="hint">Most urgent: one colour. Split: one band per session, up to 4.</span></span>
+            <span class="segment" role="group" aria-label="Several sessions at once">
+              <button type="button" data-setup-mode="priority" aria-pressed="true">Most urgent</button>
+              <button type="button" data-setup-mode="bands" aria-pressed="false">Split</button>
             </span>
           </div>
           <div class="row">
@@ -312,6 +289,12 @@
   </footer>
 </div>
 
+<!-- A cube's settings, under its gear: a light to try on it, and how it shows several sessions. -->
+<div class="popover" id="cubePopover" role="dialog" aria-label="Cube settings" tabindex="-1" hidden></div>
+
+<!-- Which cube a session is on: the Cube column's menu, in Sessions. -->
+<div class="menu" id="cubeDropdown" role="menu" hidden></div>
+
 <!-- Debug, from a clone (desktop/lib/debug.js): over everything, in the bottom left corner -->
 <div class="debug" id="debug" hidden>
   <div class="debug-panel" id="debugPanel" role="dialog" aria-labelledby="debugTitle" hidden>
@@ -327,6 +310,9 @@
     <span>Debug</span><span class="debug-count" id="debugCount" hidden></span>
   </button>
 </div>
+
+<!-- Shared by the agents' marks drawn in colour (app.js, DRAWINGS) -->
+<svg class="defs" aria-hidden="true"><defs><linearGradient id="geminiGradient" x1="0" y1="12.832" x2="12.832" y2="0" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#FABC12"/><stop offset="0.35" stop-color="#3186FF"/><stop offset="1" stop-color="#3186FF"/></linearGradient></defs></svg>
 
 <script src="app.js"></script>
 </body>

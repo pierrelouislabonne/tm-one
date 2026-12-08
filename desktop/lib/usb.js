@@ -1,11 +1,11 @@
 'use strict';
 /**
- * Finds the cube on USB.
+ * Finds the cubes on USB.
  *
  * The XIAO ESP32-S3 shows up as a serial port with Espressif's vendor id (0x303A).
- * Any ESP32 board has that id: the link (link.js) then asks the board whether it runs
+ * Any ESP32 board has that id: the link (link.js) then asks each board whether it runs
  * the TM-ONE firmware. A port named "TM-ONE" (a future firmware using its own USB
- * descriptors) wins over any other Espressif board.
+ * descriptors) comes before any other Espressif board.
  *
  * `serialport` is only loaded by the default lister, so this module can be tested without it.
  */
@@ -14,10 +14,15 @@ const ESPRESSIF = '303a';
 const hex = (id) => String(id || '').toLowerCase().replace(/^0x/, '').padStart(4, '0');
 const named = (port) => /tm-?one/i.test([port.manufacturer, port.product, port.friendlyName, port.pnpId].filter(Boolean).join(' '));
 
-/** The cube among the serial ports: a port named TM-ONE first, then any Espressif board. */
-function findCube(ports) {
+/** The cubes among the serial ports: the ports named TM-ONE first, then any Espressif board. */
+function findCubes(ports) {
   const boards = (ports || []).filter((p) => hex(p.vendorId) === ESPRESSIF);
-  return boards.find(named) || boards[0] || null;
+  return [...boards.filter(named), ...boards.filter((p) => !named(p))];
+}
+
+/** The first of them, or null. */
+function findCube(ports) {
+  return findCubes(ports)[0] || null;
 }
 
 /** What the window and the menu show: plain data, safe to send to the page. */
@@ -29,6 +34,7 @@ function describe(port) {
     named: named(port),
     vendorId: hex(port.vendorId),
     productId: hex(port.productId),
+    serial: String(port.serialNumber || ''),
   };
 }
 
@@ -36,31 +42,33 @@ function listPorts() {
   return require('serialport').SerialPort.list();
 }
 
+const paths = (boards) => boards.map((b) => b.path).sort().join('\n');
+
 /**
- * Polls the serial ports. Calls onChange(cube, before, initial) when the cube appears,
- * disappears or moves to another port; `initial` is true for the first check.
- * A failing lister (serialport missing) calls onError once and keeps the last known state.
+ * Polls the serial ports. Calls onChange(boards, before, initial) when a board appears or
+ * disappears: every board plugged in now, and the ones before; `initial` is true for the first
+ * check. A failing lister (serialport missing) calls onError once and keeps the last known boards.
  */
 function watch({ list = listPorts, interval = 2000, onChange, onError } = {}) {
-  let current = null;
+  let current = [];
   let first = true;
   let failed = false;
   let timer = null;
   let stopped = false;
 
   async function tick() {
-    let cube = current;
+    let boards = current;
     try {
-      cube = describe(findCube(await list()));
+      boards = findCubes(await list()).map(describe);
       failed = false;
     } catch (e) {
       if (!failed && onError) onError(e);
       failed = true;
     }
-    if (first || (cube && cube.path) !== (current && current.path)) {
+    if (first || paths(boards) !== paths(current)) {
       const before = current;
-      current = cube;
-      if (onChange) onChange(cube, before, first);
+      current = boards;
+      if (onChange) onChange(boards, before, first);
       first = false;
     }
     if (!stopped) timer = setTimeout(tick, interval);
@@ -73,4 +81,4 @@ function watch({ list = listPorts, interval = 2000, onChange, onError } = {}) {
   };
 }
 
-module.exports = { findCube, describe, watch, ESPRESSIF };
+module.exports = { findCube, findCubes, describe, watch, ESPRESSIF };

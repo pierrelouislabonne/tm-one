@@ -188,13 +188,16 @@ const ADAPTER = { unauthorized: 'unauthorized', poweredOff: 'powered-off', unsup
 const REFUSALS = ['denied', 'unpaired', 'not-a-cube'];
 
 /**
- * Looks for the paired cube while it is wanted (start → stop), and hands over each connection it
- * gets. A cube that refuses this app is left alone for a while: it belongs to someone else nearby.
+ * Looks for this app's cubes while they are wanted (start → stop), and hands over each connection it
+ * gets: several at once, one per cube. A cube that refuses this app is left alone for a while: it
+ * belongs to someone else nearby. Its owner says which cubes it already reaches otherwise (skip):
+ * those are left alone too, so that USB wins.
  *
- * onStatus({ state, refused? }), state: 'off' | 'searching' | 'connecting' | 'connected'
- *   | 'unauthorized' (macOS denied access) | 'powered-off' | 'unavailable' (no Bluetooth, or noble missing)
+ * onStatus({ state, refused? }), state: 'off' | 'searching' | 'connecting' | 'connected' (not
+ *   searching, with connections) | 'unauthorized' (macOS denied access) | 'powered-off'
+ *   | 'unavailable' (no Bluetooth, or noble missing)
  *   refused: 'denied' | 'unpaired', the last cube that turned this app away while searching.
- * onPort(port, peripheral): an authenticated connection; once it closes, the search starts again.
+ * onPort(port, peripheral): an authenticated connection; the search goes on while it is wanted.
  */
 class Radio {
   constructor({
@@ -207,7 +210,8 @@ class Radio {
     this.secret = null;
     this.wanted = false;
     this.busy = false;     // connecting to a cube
-    this.port = null;      // the connection handed over
+    this.ports = new Map();    // peripheral id → the connection handed over
+    this.skipped = new Set();  // peripheral ids of cubes reached otherwise (USB)
     this.timer = null;
     this.refused = new Map();  // peripheral id → until when it is left alone
     this.lastRefusal = null;
@@ -239,13 +243,18 @@ class Radio {
     if (this.prepare()) this.next(0);
   }
 
-  /** Stops looking. A connection already handed over stays with its owner (link.js closes it). */
+  /** Stops looking. The connections already handed over stay with their owner (link.js closes them). */
   stop() {
     if (!this.wanted) return;
     this.wanted = false;
     clearTimeout(this.timer);
     this.stopScanning();
-    if (!this.port && !this.busy && this.searchState()) this.set({ state: 'off' });
+    if (!this.busy && this.searchState()) this.idle();
+  }
+
+  /** The peripherals not to connect to (ids): cubes this app reaches over USB. */
+  skip(ids) {
+    this.skipped = new Set(ids || []);
   }
 
   /**
@@ -286,6 +295,11 @@ class Radio {
     this.set(this.lastRefusal ? { state: 'searching', refused: this.lastRefusal } : { state: 'searching' });
   }
 
+  /** Not searching: connected to some cubes, or off. */
+  idle() {
+    this.set({ state: this.ports.size ? 'connected' : 'off' });
+  }
+
   adapter(state) {
     if (ADAPTER[state]) {
       this.stopScanning();
@@ -293,8 +307,7 @@ class Radio {
       return;
     }
     if (state !== 'poweredOn') return;  // unknown, resetting: wait for the next change
-    if (!this.wanted) { this.set({ state: 'off' }); return; }
-    if (this.port) return;
+    if (!this.wanted) { this.idle(); return; }
     this.next(0);
   }
 
@@ -304,7 +317,7 @@ class Radio {
   }
 
   async scan() {
-    if (!this.wanted || this.busy || this.port || !this.noble || this.noble.state !== 'poweredOn') return;
+    if (!this.wanted || this.busy || !this.noble || this.noble.state !== 'poweredOn') return;
     this.searching();
     try {
       await this.noble.startScanningAsync([SERVICE], false);
@@ -319,7 +332,8 @@ class Radio {
   }
 
   async found(peripheral) {
-    if (!this.wanted || this.busy || this.port || !isCube(peripheral)) return;
+    if (!this.wanted || this.busy || !isCube(peripheral)) return;
+    if (this.ports.has(peripheral.id) || this.skipped.has(peripheral.id)) return;
     if ((this.refused.get(peripheral.id) || 0) > Date.now()) return;
     this.busy = true;
     this.stopScanning();
@@ -334,21 +348,24 @@ class Radio {
         this.refused.set(peripheral.id, Date.now() + this.forget);
         if (e.code !== 'not-a-cube') this.lastRefusal = e.code;
       }
-      if (this.wanted) { this.searching(); this.next(this.retryDelay); } else this.set({ state: 'off' });
+      if (this.wanted) { this.searching(); this.next(this.retryDelay); } else this.idle();
       return;
     }
     this.busy = false;
-    if (!this.wanted) { port.close(); this.set({ state: 'off' }); return; }
-    this.port = port;
+    if (!this.wanted) { port.close(); this.idle(); return; }
+    const id = peripheral.id;
+    this.ports.set(id, port);
     this.lastRefusal = null;
     this.set({ state: 'connected' });
     port.once('close', () => {
-      this.port = null;
-      if (!this.wanted) { this.set({ state: 'off' }); return; }
+      if (this.ports.get(id) === port) this.ports.delete(id);
+      if (!this.wanted) { if (!this.busy) this.idle(); return; }
       this.searching();
       this.next(this.retryDelay);
     });
     this.onPort(port, peripheral);
+    // Other cubes may still be missing: look on, until the owner says stop.
+    if (this.wanted) this.next(this.retryDelay);
   }
 }
 

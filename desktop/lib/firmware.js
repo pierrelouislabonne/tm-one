@@ -51,20 +51,22 @@ function read(firmware) {
 }
 
 /**
- * What to offer for the cube, from the app's status, or null:
+ * What to offer for a cube, from its status (lib/cubes.js), or null:
  *   { action: 'install', to, usb: true }       a board without the TM-ONE firmware, plugged in
  *   { action: 'update', from, to, usb, required }  an older firmware; required when it can't be
- *                                              talked to at all; usb false: plug it in first
+ *                                              talked to at all, or when it can't tell which cube
+ *                                              it is (needsId) next to another one; usb false:
+ *                                              plug it in first
  */
-function offer({ link, via, cube }, firmware) {
+function offer({ link, via, board, needsId = false }, firmware) {
   if (!firmware || !link) return null;
-  const usb = Boolean(cube) && via === 'usb';
+  const usb = Boolean(board) && via === 'usb';
   if (link.state === 'no-firmware') return usb ? { action: 'install', to: firmware.version, usb } : null;
   if (link.state === 'incompatible' && link.update === 'firmware') {
     return { action: 'update', from: link.version, to: firmware.version, usb, required: true };
   }
   if (link.state === 'ready' && newer(firmware.version, link.version)) {
-    return { action: 'update', from: link.version, to: firmware.version, usb, required: false };
+    return { action: 'update', from: link.version, to: firmware.version, usb, required: Boolean(needsId) };
   }
   return null;
 }

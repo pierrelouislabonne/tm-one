@@ -20,14 +20,14 @@ const journal = require('../desktop/lib/log');
 const core = require('../desktop/lib/core');
 const view = require('../desktop/lib/view');
 const { focus, plan, locate } = require('../desktop/lib/focus');
-const { Cube } = require('../desktop/lib/cube');
+const { Fleet, loadRegistry } = require('../desktop/lib/cubes');
 const { EventEmitter } = require('node:events');
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'tm-one-desktop-'));
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ------------------------------------------------------------------ usb
-test('usb: finds an Espressif board, whatever the vendor id spelling', () => {
+test('usb: finds the Espressif boards, whatever the vendor id spelling', () => {
   const ports = [
     { path: '/dev/tty.Bluetooth-Incoming-Port' },
     { path: '/dev/tty.usbserial-1', vendorId: '0403', productId: '6001' },
@@ -38,33 +38,38 @@ test('usb: finds an Espressif board, whatever the vendor id spelling', () => {
   assert.equal(usb.findCube([{ path: '/dev/ttyACM0', vendorId: '0x303a' }]).path, '/dev/ttyACM0');
   assert.equal(usb.findCube(ports.slice(0, 2)), null);
   assert.equal(usb.findCube(undefined), null);
+  assert.deepEqual(usb.findCubes([...ports, { path: '/dev/tty.usbmodem3101', vendorId: '303a' }]).map((p) => p.path),
+    ['/dev/tty.usbmodem2101', '/dev/tty.usbmodem3101'], 'every one of them, for several cubes');
 });
 
-test('usb: a board named TM-ONE wins over any other ESP32', () => {
-  const cube = usb.findCube([
+test('usb: the boards named TM-ONE come before any other ESP32', () => {
+  const boards = usb.findCubes([
     { path: '/dev/tty.usbmodem1', vendorId: '303a', manufacturer: 'Espressif' },
-    { path: '/dev/tty.usbmodem2', vendorId: '303a', manufacturer: 'TM-ONE' },
+    { path: '/dev/tty.usbmodem2', vendorId: '303a', manufacturer: 'TM-ONE', serialNumber: 'F4:12:FA:00:00:01' },
   ]);
-  assert.equal(cube.path, '/dev/tty.usbmodem2');
-  assert.deepEqual(usb.describe(cube), { path: '/dev/tty.usbmodem2', name: 'tty.usbmodem2', named: true, vendorId: '303a', productId: '0000' });
+  assert.deepEqual(boards.map((b) => b.path), ['/dev/tty.usbmodem2', '/dev/tty.usbmodem1']);
+  assert.deepEqual(usb.describe(boards[0]), { path: '/dev/tty.usbmodem2', name: 'tty.usbmodem2', named: true, vendorId: '303a', productId: '0000', serial: 'F4:12:FA:00:00:01' });
 });
 
-test('usb: reports the first check, then each plug and unplug', async () => {
-  const board = { path: '/dev/tty.usbmodem2101', vendorId: '303a' };
-  const sequence = [[], [], [board], [board], []];
+test('usb: reports the first check, then each board plugged in and unplugged', async () => {
+  const one = { path: '/dev/tty.usbmodem2101', vendorId: '303a' };
+  const two = { path: '/dev/tty.usbmodem3101', vendorId: '303a' };
+  const sequence = [[], [], [one], [one], [one, two], [two], []];
   let i = 0;
   const events = [];
   const w = usb.watch({
     interval: 5,
     list: async () => sequence[Math.min(i++, sequence.length - 1)],
-    onChange: (cube, before, initial) => events.push([cube && cube.name, before && before.name, initial]),
+    onChange: (boards, before, initial) => events.push([boards.map((b) => b.name), before.map((b) => b.name), initial]),
   });
-  await wait(100);
+  await wait(120);
   w.stop();
   assert.deepEqual(events, [
-    [null, null, true],
-    ['tty.usbmodem2101', null, false],
-    [null, 'tty.usbmodem2101', false],
+    [[], [], true],
+    [['tty.usbmodem2101'], [], false],
+    [['tty.usbmodem2101', 'tty.usbmodem3101'], ['tty.usbmodem2101'], false],
+    [['tty.usbmodem3101'], ['tty.usbmodem2101', 'tty.usbmodem3101'], false],
+    [[], ['tty.usbmodem3101'], false],
   ]);
 });
 
@@ -76,7 +81,7 @@ test('usb: a failing lister reports once and keeps going', async () => {
   w.stop();
   assert.ok(calls > 2);
   assert.deepEqual(errors, ['no serialport']);
-  assert.equal(w.current, null);
+  assert.deepEqual(w.current, []);
 });
 
 // ------------------------------------------------------------------ agents
@@ -232,12 +237,19 @@ test('icon: a 32 px status dot, round and centred', () => {
 
 // ------------------------------------------------------------------ menu bar menu
 const MAC = { headers: true, sublabels: true, symbols: true };
+const BOARD1 = { path: '/dev/tty.usbmodem1', name: 'usbmodem1' };
+/** A cube as lib/cubes.js describes it: Desk, over USB, unless `patch` says otherwise. */
+const cubeOf = (patch = {}) => ({
+  id: 'desk', name: 'Desk', finish: 'graphite', sound: false, named: true, paired: true,
+  board: BOARD1, via: 'usb', link: { state: 'ready', version: '0.1.0' }, wireless: 'paired',
+  offer: null, flash: null, bluetooth: { state: 'off' }, usbError: null, ...patch,
+});
 const menuStatus = (patch = {}) => ({
-  cube: { path: '/dev/tty.usbmodem1', name: 'usbmodem1' },
-  link: { state: 'ready', version: '0.1.0' },
+  cubes: [cubeOf()],
+  boards: [],
   hub: true,
   hubError: null,
-  display: { global: 'idle', sessions: [] },
+  display: { global: 'idle', cubes: [{ id: 'desk', mode: 'priority', global: 'idle', bands: ['idle'] }], sessions: [] },
   tools: [{ id: 'claude', hooks: true }],
   setup: { done: true, cube: true, pending: null },
   login: { packaged: true, on: true },
@@ -247,11 +259,11 @@ const menuStatus = (patch = {}) => ({
 const labels = (items) => items.map((i) => (i.type === 'separator' ? '—' : i.label));
 const find = (items, label) => items.find((i) => i.label === label);
 
-test('menu: the cube, the sessions, then the window, with Quit on its own; the settings are in the window', () => {
+test('menu: the cubes, the sessions, then the window, with Quit on its own; the settings are in the window', () => {
   const items = menu.template(menuStatus(), MAC);
-  assert.deepEqual(labels(items), ['TM-ONE', 'Cube connected', '—', 'Sessions', 'No sessions yet', '—', 'Open TM-ONE', 'Settings…', '—', 'Quit TM-ONE']);
+  assert.deepEqual(labels(items), ['TM-ONE', 'Desk', '—', 'Sessions', 'No sessions yet', '—', 'Open TM-ONE', 'Settings…', '—', 'Quit TM-ONE']);
   assert.equal(items[0].type, 'header');
-  assert.deepEqual(find(items, 'Cube connected'), { label: 'Cube connected', sublabel: 'USB · Firmware 0.1.0', icon: 'dot:ok', action: 'open' });
+  assert.deepEqual(find(items, 'Desk'), { label: 'Desk', sublabel: 'Idle · USB', icon: 'state:idle', action: 'open' }, 'its light, and how it is reached');
   assert.equal(find(items, 'No sessions yet').enabled, false);
   assert.equal(find(items, 'Quit TM-ONE').role, 'quit');
   assert.ok(items.every((i) => !i.submenu));
@@ -260,40 +272,47 @@ test('menu: the cube, the sessions, then the window, with Quit on its own; the s
   assert.equal(settings.accelerator, 'CommandOrControl+,');
 });
 
-test('menu: the followed sessions, in the hub\'s order (most urgent first)', () => {
+test('menu: each cube with its light, the sessions on a cube in the hub\'s order, and the others counted', () => {
   const sessions = [
-    { key: 'claude:3', agent: 'claude', project: 'secret', state: 'waiting', tracked: false },
-    { key: 'claude:4', agent: 'claude', project: 'tm-one', state: 'waiting', tracked: true, cwd: '/code/tm-one' },
-    { key: 'codex:2', agent: 'codex', project: 'api', state: 'thinking', tracked: true },
-    { key: 'claude:5', agent: 'claude', project: 'site', state: 'thinking', tracked: true },
-    { key: 'claude:1', agent: 'claude', project: 'docs', state: 'idle', tracked: true },
+    { key: 'claude:3', agent: 'claude', project: 'secret', state: 'waiting', tracked: false, cube: '' },
+    { key: 'claude:4', agent: 'claude', project: 'tm-one', state: 'waiting', tracked: true, cube: 'desk', cwd: '/code/tm-one' },
+    { key: 'codex:2', agent: 'codex', project: 'api', state: 'thinking', tracked: true, cube: 'studio' },
+    { key: 'claude:5', agent: 'claude', project: 'site', state: 'thinking', tracked: true, cube: '' },
+    { key: 'claude:1', agent: 'claude', project: 'docs', state: 'idle', tracked: true, cube: 'desk' },
   ];
-  const items = menu.template(menuStatus({ display: { global: 'waiting', sessions } }), MAC);
-  const rows = items.filter((i) => i.icon && i.icon.startsWith('state:'));
-  assert.deepEqual(rows.map((r) => r.label), ['tm-one', 'api', 'site', 'docs'], 'ignored sessions are left out');
-  assert.deepEqual(rows[0], { label: 'tm-one', sublabel: 'Waiting · Claude Code', icon: 'state:waiting', action: 'jump', session: 'claude:4', toolTip: '/code/tm-one' });
-  assert.equal(rows[1].sublabel, 'Thinking · Codex');
-  const failed = menu.template(menuStatus({ display: { global: 'error', sessions: [{ key: 'claude:9', agent: 'claude', project: 'api', state: 'error', error: 'rate_limit', tracked: true }] } }), MAC);
-  assert.equal(find(failed, 'api').sublabel, 'Error · Claude Code · Usage limit reached', 'why, in a few words');
+  const cubes = [cubeOf(), cubeOf({ id: 'studio', name: 'Studio', board: null, via: 'bluetooth' })];
+  const lit = [{ id: 'desk', global: 'waiting', bands: ['waiting'] }, { id: 'studio', global: 'thinking', bands: ['thinking'] }];
+  const items = menu.template(menuStatus({ cubes, display: { global: 'waiting', cubes: lit, sessions } }), MAC);
+  assert.deepEqual(find(items, 'Studio'), { label: 'Studio', sublabel: 'Thinking · Bluetooth', icon: 'state:thinking', action: 'open' });
+  const rows = items.filter((i) => i.action === 'jump');
+  assert.deepEqual(rows.map((r) => r.label), ['tm-one', 'api', 'docs'], 'the sessions on no cube are left out');
+  assert.deepEqual(rows[0], { label: 'tm-one', sublabel: 'Waiting · Claude Code · Desk', icon: 'state:waiting', action: 'jump', target: 'claude:4', toolTip: '/code/tm-one' });
+  assert.equal(rows[1].sublabel, 'Thinking · Codex · Studio');
+  assert.deepEqual(find(items, '2 with no cube…'), { label: '2 with no cube…', action: 'sessions', icon: undefined });
+  const failed = menu.template(menuStatus({ display: { global: 'error', cubes: [], sessions: [{ key: 'claude:9', agent: 'claude', project: 'api', state: 'error', error: 'rate_limit', tracked: true, cube: 'desk' }] } }), MAC);
+  assert.equal(find(failed, 'api').sublabel, 'Error · Claude Code · Usage limit reached · Desk', 'why, in a few words');
   assert.equal(find(failed, 'api').icon, 'state:error');
 
-  const many = Array.from({ length: menu.MAX_SESSIONS + 2 }, (_, n) => ({ key: `claude:${n}`, agent: 'claude', project: `p${n}`, state: 'thinking', tracked: true }));
-  const long = menu.template(menuStatus({ display: { global: 'thinking', sessions: many } }), MAC);
-  assert.equal(long.filter((i) => i.icon === 'state:thinking').length, menu.MAX_SESSIONS);
-  assert.deepEqual(find(long, '2 more in TM-ONE…'), { label: '2 more in TM-ONE…', action: 'open', icon: undefined });
+  const many = Array.from({ length: menu.MAX_SESSIONS + 2 }, (_, n) => ({ key: `claude:${n}`, agent: 'claude', project: `p${n}`, state: 'thinking', tracked: true, cube: 'desk' }));
+  const long = menu.template(menuStatus({ display: { global: 'thinking', cubes: [], sessions: many } }), MAC);
+  assert.equal(long.filter((i) => i.action === 'jump').length, menu.MAX_SESSIONS);
+  assert.deepEqual(find(long, '2 more on the cubes…'), { label: '2 more on the cubes…', action: 'sessions', icon: undefined });
+  const loose = menu.template(menuStatus({ display: { global: 'thinking', cubes: [], sessions: [{ ...many[0], cube: '' }] } }), MAC);
+  assert.deepEqual(labels(loose).slice(4, 6), ['None on a cube', '1 with no cube…'], 'nothing lights a cube until a session is put on it');
 });
 
-test('menu: what to do when the cube, the hub or the agents are not there yet', () => {
-  const none = menu.template(menuStatus({ cube: null, tools: [] }), MAC);
-  assert.equal(find(none, 'No cube plugged in').icon, 'dot:off');
+test('menu: what to do when the cubes, the hub or the agents are not there yet', () => {
+  const none = menu.template(menuStatus({ cubes: [], tools: [] }), MAC);
+  assert.deepEqual(find(none, 'No cube yet'), { label: 'No cube yet', sublabel: 'Plug one in over USB to add it', icon: 'dot:off', action: 'open' });
   assert.equal(find(none, 'Connect Claude Code or Codex…').action, 'open');
 
-  const old = menu.template(menuStatus({ link: { state: 'incompatible', version: '0.0.9', update: 'firmware' } }), MAC);
-  assert.deepEqual(find(old, 'Firmware too old'), { label: 'Firmware too old', sublabel: 'Firmware 0.0.9 · flash it again', icon: 'dot:warn', action: 'open' });
-  assert.equal(find(old, 'Connect to the cube again').action, 'retry');
-  const bare = menu.template(menuStatus({ link: { state: 'no-firmware' } }), MAC);
-  assert.equal(find(bare, 'No TM-ONE firmware').sublabel, 'USB · usbmodem1');
-  assert.equal(find(menu.template(menuStatus({ cube: null, usbError: 'no serialport' }), MAC), 'USB detection unavailable').icon, 'dot:warn');
+  const old = menu.template(menuStatus({ cubes: [cubeOf({ link: { state: 'incompatible', version: '0.0.9', update: 'firmware' } })] }), MAC);
+  assert.deepEqual(find(old, 'Desk'), { label: 'Desk', sublabel: 'Firmware too old', icon: 'dot:warn', action: 'open' });
+  assert.deepEqual(find(old, 'Connect to Desk again'), { label: 'Connect to Desk again', icon: 'symbol:arrow.clockwise', action: 'retry', target: 'desk' });
+  const bare = menu.template(menuStatus({ cubes: [], boards: [{ key: 'usb:/dev/tty.usbmodem1', board: BOARD1, via: 'usb', link: { state: 'no-firmware' }, offer: { action: 'install', to: '0.6.0', usb: true } }] }), MAC);
+  assert.equal(find(bare, 'No TM-ONE firmware').sublabel, 'usbmodem1');
+  assert.deepEqual(find(bare, 'Install TM-ONE on the Board…'), { label: 'Install TM-ONE on the Board…', sublabel: 'Firmware 0.6.0', icon: 'symbol:arrow.down.circle', action: 'flash', target: 'usb:/dev/tty.usbmodem1' });
+  assert.equal(find(menu.template(menuStatus({ cubes: [], usbError: 'no serialport' }), MAC), 'USB detection unavailable').icon, 'dot:warn');
 
   const down = menu.template(menuStatus({ hub: false, hubError: 'port 4747 is taken' }), MAC);
   assert.deepEqual(find(down, 'Not receiving events'), { label: 'Not receiving events', sublabel: 'port 4747 is taken', icon: 'dot:warn', action: 'open' });
@@ -307,41 +326,34 @@ test('menu: a new release, right above the window', () => {
 });
 
 test('menu: one line per item, no headers and no SF Symbols where the menu can\'t show them', () => {
-  const items = menu.template(menuStatus({ display: { global: 'done', sessions: [{ key: 'claude:1', agent: 'claude', project: 'tm-one', state: 'done', tracked: true }] } }), {});
+  const items = menu.template(menuStatus({ display: { global: 'done', cubes: [{ id: 'desk', global: 'done', bands: ['done'] }], sessions: [{ key: 'claude:1', agent: 'claude', project: 'tm-one', state: 'done', tracked: true, cube: 'desk' }] } }), {});
   assert.deepEqual(items[0], { label: 'TM-ONE', enabled: false });
-  assert.equal(find(items, 'Cube connected · USB · Firmware 0.1.0').icon, 'dot:ok');
-  assert.equal(find(items, 'tm-one · Done · Claude Code').icon, 'state:done');
+  assert.equal(find(items, 'Desk · Done · USB').icon, 'state:done');
+  assert.equal(find(items, 'tm-one · Done · Claude Code · Desk').icon, 'state:done');
   assert.equal(find(items, 'Open TM-ONE').icon, undefined);
   assert.ok(items.every((i) => !('sublabel' in i)));
 });
 
-test('menu: the cube over Bluetooth, or looked for once paired', () => {
-  const near = menu.template(menuStatus({ cube: null, via: 'bluetooth', link: { state: 'ready', version: '0.4.0' } }), MAC);
-  assert.deepEqual(find(near, 'Cube connected'), { label: 'Cube connected', sublabel: 'Bluetooth · Firmware 0.4.0', icon: 'dot:ok', action: 'open' });
-  const old = menu.template(menuStatus({ cube: null, via: 'bluetooth', link: { state: 'incompatible', version: '0.0.9', update: 'firmware' } }), MAC);
-  assert.equal(find(old, 'Connect to the cube again').action, 'retry');
-
-  const away = menu.template(menuStatus({ cube: null, paired: true, link: { state: 'off' }, bluetooth: { state: 'searching' } }), MAC);
-  assert.deepEqual(find(away, 'Looking for the cube…'), { label: 'Looking for the cube…', sublabel: 'Over Bluetooth, or plug it in', icon: 'dot:search', action: 'open' });
-  const off = menu.template(menuStatus({ cube: null, paired: true, link: { state: 'off' }, bluetooth: { state: 'powered-off' } }), MAC);
-  assert.deepEqual(find(off, 'Bluetooth is off'), { label: 'Bluetooth is off', sublabel: 'Turn it on, or plug the cube in', icon: 'dot:warn', action: 'open' });
-  const denied = menu.template(menuStatus({ cube: null, paired: true, link: { state: 'off' }, bluetooth: { state: 'unauthorized' } }), MAC);
-  assert.equal(find(denied, 'Bluetooth not allowed').sublabel, 'Allow it for TM-ONE in System Settings');
-  assert.equal(find(denied, 'Connect to the cube again').action, 'retry', 'once allowed');
-  const never = menu.template(menuStatus({ cube: null, paired: false, link: { state: 'off' }, bluetooth: { state: 'off' } }), MAC);
-  assert.ok(find(never, 'No cube plugged in'), 'never paired: only USB');
+test('menu: a cube over Bluetooth, or looked for once paired', () => {
+  const old = menu.template(menuStatus({ cubes: [cubeOf({ board: null, via: 'bluetooth', link: { state: 'incompatible', version: '0.0.9', update: 'firmware' } })] }), MAC);
+  assert.equal(find(old, 'Connect to Desk again').action, 'retry');
+  const away = (bluetooth, more = {}) => menu.template(menuStatus({ cubes: [cubeOf({ board: null, via: null, link: { state: 'off' }, bluetooth, ...more })] }), MAC);
+  assert.deepEqual(find(away({ state: 'searching' }), 'Desk'), { label: 'Desk', sublabel: 'Looking for the cube…', icon: 'dot:search', action: 'open' });
+  assert.deepEqual(find(away({ state: 'powered-off' }), 'Desk'), { label: 'Desk', sublabel: 'Bluetooth is off', icon: 'dot:warn', action: 'open' });
+  const denied = away({ state: 'unauthorized' });
+  assert.equal(find(denied, 'Desk').sublabel, 'Bluetooth not allowed');
+  assert.equal(find(denied, 'Connect to Desk again').action, 'retry', 'once allowed');
+  assert.equal(find(away({ state: 'off' }, { paired: false }), 'Desk').sublabel, 'Not plugged in', 'never paired: only USB');
 });
 
 test('menu: a newer firmware to write, a bare board to install, and the update being written', () => {
-  const update = menu.template(menuStatus({ offer: { action: 'update', from: '0.4.0', to: '0.5.0', usb: true } }), MAC);
-  assert.deepEqual(labels(update).slice(1, 3), ['Cube connected', 'Update the Cube to 0.5.0…']);
-  assert.deepEqual(find(update, 'Update the Cube to 0.5.0…'), { label: 'Update the Cube to 0.5.0…', sublabel: 'Firmware 0.4.0 now', icon: 'symbol:arrow.down.circle', action: 'flash' });
-  const away = menu.template(menuStatus({ cube: null, via: 'bluetooth', offer: { action: 'update', from: '0.4.0', to: '0.5.0', usb: false } }), MAC);
-  assert.equal(find(away, 'Firmware 0.5.0 available').sublabel, 'Plug the cube in to update it');
-  const bare = menu.template(menuStatus({ link: { state: 'no-firmware' }, offer: { action: 'install', to: '0.5.0', usb: true } }), MAC);
-  assert.equal(find(bare, 'Install TM-ONE on the Board…').action, 'flash');
-  const busy = menu.template(menuStatus({ link: { state: 'off' }, offer: null, flash: { state: 'flashing', to: '0.5.0', progress: 0.416 } }), MAC);
-  assert.deepEqual(find(busy, 'Updating the cube to 0.5.0…'), { label: 'Updating the cube to 0.5.0…', sublabel: '▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱  42 % · keep it plugged in', icon: 'symbol:arrow.down.circle', enabled: false });
+  const update = menu.template(menuStatus({ cubes: [cubeOf({ offer: { action: 'update', from: '0.4.0', to: '0.5.0', usb: true } })] }), MAC);
+  assert.deepEqual(labels(update).slice(1, 3), ['Desk', 'Update Desk to 0.5.0…']);
+  assert.deepEqual(find(update, 'Update Desk to 0.5.0…'), { label: 'Update Desk to 0.5.0…', sublabel: 'Firmware 0.4.0 now', icon: 'symbol:arrow.down.circle', action: 'flash', target: 'desk' });
+  const away = menu.template(menuStatus({ cubes: [cubeOf({ board: null, via: 'bluetooth', offer: { action: 'update', from: '0.4.0', to: '0.5.0', usb: false } })] }), MAC);
+  assert.equal(find(away, 'Firmware 0.5.0 available for Desk').sublabel, 'Plug it in to update it');
+  const busy = menu.template(menuStatus({ cubes: [cubeOf({ link: { state: 'off' }, flash: { state: 'flashing', to: '0.5.0', progress: 0.416 } })] }), MAC);
+  assert.deepEqual(find(busy, 'Updating Desk to 0.5.0…'), { label: 'Updating Desk to 0.5.0…', sublabel: '▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱  42 % · keep it plugged in', icon: 'symbol:arrow.down.circle', enabled: false });
   assert.equal(menu.bar(0), '▱'.repeat(16));
   assert.equal(menu.bar(1), '▰'.repeat(16));
   assert.equal(menu.bar(2, 4), '▰▰▰▰', 'never past full');
@@ -370,15 +382,16 @@ test('link: the lines sent to the cube', () => {
 
 /**
  * A serial port that records what it receives. `firmware`: answers hello like the cube, with `hello`.
- * `pairs`: answers pair like a firmware with Bluetooth (0.4.0 and later).
+ * `pairs`: answers pair like a firmware with Bluetooth (0.4.0 and later). `id`: answers id (0.6.0).
  */
-function fakePort({ firmware = true, hello = 'tm-one 1 0.1.0', pairs = true } = {}) {
+function fakePort({ firmware = true, hello = 'tm-one 1 0.1.0', pairs = true, id = null } = {}) {
   const port = new EventEmitter();
   port.written = [];
   port.closed = false;
   port.write = (text, cb) => {
     port.written.push(text);
     if (firmware && text === 'hello\n') setImmediate(() => port.emit('data', Buffer.from(`${hello}\r\n`)));
+    if (firmware && id && text === 'id\n') setImmediate(() => port.emit('data', Buffer.from(`id ${id}\r\n`)));
     if (firmware && pairs && /^pair [0-9a-f]{32}\n$/.test(text)) setImmediate(() => port.emit('data', Buffer.from('paired\r\n')));
     if (cb) setImmediate(cb);
   };
@@ -540,6 +553,38 @@ test('link: pairs the cube over USB, and tells a firmware without Bluetooth', as
   const asked = u.pair(secret);
   u.detach();
   assert.equal(await asked, false, 'unplugged while waiting: answered at once');
+});
+
+test('link: asks firmware 0.6.0 or later which cube it is, before it is ready', async () => {
+  const port = fakePort({ hello: 'tm-one 1 0.6.0', id: 'f412fa001122' });
+  const states = [];
+  const l = new link.Link({ open: async () => port, onStatus: (s) => states.push(s), keepalive: 1000 });
+  await l.attach('/dev/tty.usbmodem1');
+  await wait(20);
+  assert.deepEqual(states.map((x) => x.state), ['connecting', 'ready']);
+  assert.equal(l.status.id, 'f412fa001122');
+  assert.deepEqual(port.written.slice(0, 3), ['hello\n', 'id\n', 'show idle\nled idle\n'], 'the display once it said');
+  await l.close();
+
+  const silent = fakePort({ hello: 'tm-one 1 0.6.0' });
+  const quiet = new link.Link({ open: async () => silent, idTimeout: 20, keepalive: 1000 });
+  await quiet.attach('/dev/tty.usbmodem2');
+  await wait(5);
+  assert.equal(quiet.status.state, 'connecting', 'waits for its id');
+  await wait(40);
+  assert.equal(quiet.status.state, 'ready', 'ready without one, after a while');
+  assert.equal('id' in quiet.status, false);
+  await quiet.close();
+
+  const old = fakePort({ hello: 'tm-one 1 0.5.1', id: 'f412fa001122' });
+  const before = new link.Link({ open: async () => old, keepalive: 1000 });
+  await before.attach('/dev/tty.usbmodem3');
+  await wait(20);
+  assert.equal(old.written.includes('id\n'), false, 'older firmware isn\'t asked');
+  assert.equal(before.status.state, 'ready');
+  await before.close();
+  assert.equal(link.parseId('id f412fa001122\r'), 'f412fa001122');
+  assert.equal(link.parseId('id F412'), null);
 });
 
 test('link: speaks over another connection when given one (Bluetooth)', async () => {
@@ -719,7 +764,8 @@ test('bluetooth: looks for the paired cube, passes over one that isn\'t its own,
   noble.power('poweredOn');
   await wait(80);
   assert.deepEqual(ports.map(([, id]) => id), ['mine']);
-  assert.equal(radio.status.state, 'connected');
+  assert.equal(radio.ports.size, 1);
+  assert.equal(radio.status.state, 'searching', 'looks on for other cubes, until told to stop');
   assert.deepEqual(states.slice(0, 4), ['searching', 'connecting', 'searching (denied)', 'connecting']);
   assert.equal(stranger.lines.filter((l) => l === 'nonce').length, 1, 'the neighbour\'s cube is asked once, then left alone');
 
@@ -735,6 +781,24 @@ test('bluetooth: looks for the paired cube, passes over one that isn\'t its own,
   const scans = noble.scans;
   await wait(30);
   assert.equal(noble.scans, scans, 'no more searching once stopped');
+});
+
+test('bluetooth: holds a connection to each cube, and leaves alone the ones reached otherwise', async () => {
+  const secret = 'ab'.repeat(16);
+  const desk = fakeCube({ id: 'desk', secret });
+  const studio = fakeCube({ id: 'studio', secret });
+  const kitchen = fakeCube({ id: 'kitchen', secret });
+  const noble = fakeNoble([desk, studio, kitchen]);
+  const ports = [];
+  const radio = new bluetooth.Radio({ load: () => noble, onPort: (port, p) => ports.push(p.id), retry: 5, timeout: 200 });
+  radio.skip(['kitchen']);  // on USB
+  radio.start(secret);
+  noble.power('poweredOn');
+  await wait(120);
+  assert.deepEqual(ports.sort(), ['desk', 'studio']);
+  assert.equal(kitchen.lines.length, 0, 'never asked');
+  radio.stop();
+  assert.equal(radio.status.state, 'connected', 'two connections, no search');
 });
 
 test('bluetooth: says why the cube can\'t be reached', async () => {
@@ -783,34 +847,54 @@ test('bluetooth: quitting lets go of noble, so that the app can exit', async () 
 // ------------------------------------------------------------------ what to say about the cube (lib/view.js)
 const BOARD = { path: '/dev/tty.usbmodem1', name: 'usbmodem1', vendorId: '303a', productId: '1001' };
 
-test('view: the cube in a few words for the menu, a sentence and what to do for the window', () => {
-  const ready = { cube: BOARD, via: 'usb', link: { state: 'ready', version: '0.4.0' }, wireless: 'paired' };
+test('view: a cube in a few words for the menu, a sentence and what to do for the window', () => {
+  const ready = { board: BOARD, via: 'usb', link: { state: 'ready', version: '0.4.0' }, wireless: 'paired' };
   assert.deepEqual(view.link(ready), {
     tone: 'ok', short: 'Cube connected', sub: 'USB · Firmware 0.4.0', title: 'Connected over USB',
     detail: 'Paired: unplug it, it carries on over Bluetooth.', aside: 'Firmware 0.4.0', tip: BOARD.path,
   });
-  assert.equal(view.link({ ...ready, cube: null, via: 'bluetooth' }).title, 'Connected over Bluetooth');
+  assert.equal(view.link({ ...ready, board: null, via: 'bluetooth' }).title, 'Connected over Bluetooth');
   const old = { link: { state: 'incompatible', version: '0.0.9', update: 'firmware' } };
-  assert.equal(view.link({ ...old, cube: BOARD, via: 'usb' }).detail, 'Flash it again: sh firmware/flash.sh, from the repository.');
+  assert.equal(view.link({ ...old, board: BOARD, via: 'usb' }).detail, 'Flash it again: sh firmware/flash.sh, from the repository.');
   assert.match(view.link({ ...old, via: 'bluetooth' }).detail, /^Plug it in, then: Flash it again/, 'the same state over Bluetooth, one text');
   assert.equal(view.link({ via: 'bluetooth', link: { state: 'no-firmware' } }).short, 'Cube not answering', 'a cube that answered the proof, not hello');
-  assert.equal(view.link({ cube: BOARD, via: 'usb', link: { state: 'error', message: 'Resource busy' } }).detail, 'Resource busy');
+  assert.equal(view.link({ board: BOARD, via: 'usb', link: { state: 'error', message: 'Resource busy' } }).detail, 'Resource busy');
   assert.equal(view.link({ paired: true, bluetooth: { state: 'searching', refused: 'denied' } }).retry, true);
   assert.equal(view.link({ usbError: 'no serialport' }).detail, 'no serialport');
-  assert.equal(view.link({}).short, 'No cube plugged in');
+  assert.equal(view.link({}).short, 'Not plugged in');
+  assert.equal(view.via(ready), 'USB');
+  assert.equal(view.via({ ...ready, board: null, via: 'bluetooth' }), 'Bluetooth');
+  assert.equal(view.via({ ...ready, link: { state: 'connecting' } }), '', 'not reached yet');
+});
+
+test('view: all the cubes in a few words, for the sidebar', () => {
+  const ready = { board: BOARD, via: 'usb', link: { state: 'ready', version: '0.6.0' }, wireless: 'paired', paired: true };
+  const away = { board: null, via: null, link: { state: 'off' }, paired: true, bluetooth: { state: 'searching' } };
+  assert.deepEqual(view.summary({ cubes: [] }), { tone: '', short: 'No cube yet', sub: 'Plug one in over USB' });
+  assert.equal(view.summary({ cubes: [ready] }).short, 'Cube connected');
+  assert.equal(view.summary({ cubes: [away] }).short, 'Looking for the cube…');
+  assert.equal(view.summary({ cubes: [ready, ready, ready] }).short, '3 cubes connected');
+  assert.equal(view.summary({ cubes: [ready, away] }).short, '1 of 2 cubes connected');
+  assert.equal(view.summary({ cubes: [away, away], bluetooth: { state: 'powered-off' } }).short, 'Bluetooth is off');
+  assert.equal(view.summary({ cubes: [away, away], bluetooth: { state: 'searching' } }).short, 'Looking for the cubes…');
+  assert.equal(view.summary({ cubes: [], boards: [{ board: BOARD, via: 'usb', link: { state: 'no-firmware' } }] }).short, 'No TM-ONE firmware');
+  assert.equal(view.summary({ cubes: [{ ...ready, flash: { state: 'flashing', to: '0.6.0', progress: 0.5 } }, ready] }).short, 'Updating a cube…');
 });
 
 test('view: the connection adds the firmware the app can write', () => {
-  const ready = { cube: BOARD, via: 'usb', link: { state: 'ready', version: '0.4.0' } };
+  const ready = { board: BOARD, via: 'usb', link: { state: 'ready', version: '0.4.0' } };
   const offer = { action: 'update', from: '0.4.0', to: '0.5.0', usb: true, required: false };
   assert.equal(view.connection(ready).update, undefined);
   assert.equal(view.connection({ ...ready, offer }).update, 'Update the Cube');
-  const old = { cube: BOARD, via: 'usb', link: { state: 'incompatible', version: '0.0.9', update: 'firmware' }, offer: { ...offer, from: '0.0.9', required: true } };
+  const old = { board: BOARD, via: 'usb', link: { state: 'incompatible', version: '0.0.9', update: 'firmware' }, offer: { ...offer, from: '0.0.9', required: true } };
   const v = view.connection(old);
   assert.deepEqual([v.update, v.retry, v.byHand], ['Update the Cube', false, false], 'too old to talk to: the update replaces flashing by hand');
-  const bare = view.connection({ cube: BOARD, via: 'usb', link: { state: 'no-firmware' }, offer: { action: 'install', to: '0.5.0', usb: true } });
+  const bare = view.connection({ board: BOARD, via: 'usb', link: { state: 'no-firmware' }, offer: { action: 'install', to: '0.5.0', usb: true } });
   assert.equal(bare.update, 'Install TM-ONE');
-  assert.equal(view.connection({ ...ready, cube: null, via: 'bluetooth', offer: { ...offer, usb: false } }).detail, 'Firmware 0.5.0 is available: plug the cube in to update it.');
+  assert.equal(view.connection({ ...ready, board: null, via: 'bluetooth', offer: { ...offer, usb: false } }).detail, 'Firmware 0.5.0 is available: plug the cube in to update it.');
+  const second = view.connection({ ...ready, needsId: true, offer: { ...offer, required: true } });
+  assert.deepEqual([second.tone, second.short, second.update], ['warn', 'Needs an update', 'Update the Cube'], 'a second cube that can\'t say which one it is');
+  assert.match(second.title, /Firmware 0\.4\.0 can't run next to another cube/);
   assert.equal(view.connection({ ...ready, flash: { state: 'flashing', to: '0.5.0', progress: 0.416 } }).aside, '42 %');
   assert.equal(view.connection({ ...ready, flash: { state: 'failed', to: '0.5.0', message: 'Timed out.' } }).update, 'Try Again');
 });
@@ -867,138 +951,258 @@ test('focus: a session that doesn\'t know where it runs, found among the running
   assert.deepEqual(asked, [], 'no folder: nothing to look for');
 });
 
-// ------------------------------------------------------------------ the cube, over USB or Bluetooth (lib/cube.js)
-/** The radio's part: records what the cube asks of it; port() hands over a connection, as bluetooth.js does once it proved the secret. */
+// ------------------------------------------------------------------ the cubes, over USB or Bluetooth (lib/cubes.js)
+/** The radio's part: records what the fleet asks of it; port() hands over a connection, as bluetooth.js does once it proved the secret. */
 function fakeRadio(options) {
-  const radio = { calls: [] };
+  const radio = { calls: [], skipped: [] };
   for (const m of ['prepare', 'start', 'stop', 'retry', 'shutdown']) radio[m] = () => { radio.calls.push(m); };
-  radio.port = (port) => options.onPort(port, { id: 'mine' });
+  radio.skip = (ids) => { radio.skipped = ids; };
+  radio.port = (port, id = 'peripheral-1') => options.onPort(port, { id });
   return radio;
 }
 
 /**
- * A cube with simulated hardware: the real link (link.js) over fake serial ports (`port`: fakePort's
- * options), a fake radio, USB and flasher. plug() and unplug() stand for usb.js.
+ * Cubes with simulated hardware: the real links (link.js) over fake serial ports, a fake radio,
+ * USB and flasher. `ports`: each path's fakePort options, read when it opens. plug(boards) stands
+ * for usb.js.
  */
 const rigs = [];
-test.after(() => Promise.all(rigs.map((r) => r.cube.close())));  // the links' keepalives would keep the tests running
+test.after(() => Promise.all(rigs.map((r) => r.fleet.close())));  // the links' keepalives would keep the tests running
 
-function cubeRig({ port = {}, bundled = null, confirm, flash = async () => {} } = {}) {
+const A = 'a1a1a1a1a1a1';
+const B = 'b2b2b2b2b2b2';
+const board = (n) => ({ path: `/dev/cu.usbmodem${n}`, name: `cu.usbmodem${n}`, vendorId: '303a', productId: '1001', serial: '' });
+
+function fleetRig({ ports = {}, bundled = null, confirm, flash = async () => {}, registry = null, pairing = null } = {}) {
+  const dir = tmp();
+  if (registry) fs.writeFileSync(path.join(dir, 'cubes.json'), JSON.stringify(registry));
+  if (pairing) fs.writeFileSync(path.join(dir, 'cube.json'), JSON.stringify(pairing));
   let watcher;
   let radio;
-  const ports = [];
+  const opened = {};
   const events = [];
-  const cube = new Cube({
-    pairingFile: path.join(tmp(), 'cube.json'), bundled, confirm, restart: 10, read: () => [], flash,
-    makeLink: (o) => new link.Link({ ...o, helloTimeout: 40, open: async () => { const p = fakePort(port); ports.push(p); return p; } }),
+  const fleet = new Fleet({
+    registryFile: path.join(dir, 'cubes.json'), pairingFile: path.join(dir, 'cube.json'), bundled, confirm, restart: 10, read: () => [], flash,
+    makeLink: (o) => new link.Link({
+      ...o, helloTimeout: 40, idTimeout: 30, keepalive: 1000,
+      open: async (p) => { const port = fakePort(ports[p] || {}); (opened[p] = opened[p] || []).push(port); return port; },
+    }),
     makeRadio: (o) => { radio = fakeRadio(o); return radio; },
     watch: (o) => { watcher = o; return { stop() {} }; },
   });
-  for (const e of ['ready', 'plugged', 'unplugged', 'offer', 'updated']) {
-    cube.on(e, (x) => events.push([e, ...(x === undefined ? [] : [x.name || (x.to && `${x.from}>${x.to}`) || x])].join(' ')));
+  for (const e of ['ready', 'added', 'plugged', 'unplugged', 'offer', 'updated', 'renamed']) {
+    fleet.on(e, (x, y) => events.push([e, typeof x === 'object' && x ? (x.name || x.to || JSON.stringify(x)) : x, y].filter((v) => v !== undefined).join(' ')));
   }
-  cube.start();
+  fleet.start();
   const rig = {
-    cube, radio, ports, events,
-    plug: (initial = false) => watcher.onChange(BOARD, null, initial),
-    unplug: () => watcher.onChange(null, BOARD, false),
+    fleet, radio, opened, events, dir,
+    plug: (boards, initial = false) => watcher.onChange(boards, [], initial),
+    last: (p) => (opened[p] || []).at(-1),
   };
   rigs.push(rig);
   return rig;
 }
 
-test('cube: paired over USB, it carries on over Bluetooth once unplugged, and USB wins again once plugged in', async () => {
-  const r = cubeRig();
-  r.plug(true);  // plugged in before the app started: no notification
-  await wait(20);
-  assert.equal(r.cube.status.via, 'usb');
-  assert.equal(r.cube.status.link.state, 'ready');
-  assert.ok(r.ports[0].written.some((l) => /^pair [0-9a-f]{32}\n$/.test(l)), 'given the secret');
-  assert.equal(r.cube.status.wireless, 'paired');
-  assert.equal(r.cube.status.paired, true);
+const cubeIn = (r, id) => r.fleet.status.cubes.find((c) => c.id === id);
+const lines = (port) => port.written.join('');
+
+test('cubes: two cubes plugged in, each with its name, the display for the sessions on it, and its sound', async () => {
+  const r = fleetRig({ ports: { [board(1).path]: { hello: 'tm-one 1 0.6.0', id: A }, [board(2).path]: { hello: 'tm-one 1 0.6.0', id: B } } });
+  r.plug([board(1), board(2)], true);
+  await wait(30);
+  assert.deepEqual(r.fleet.status.cubes.map((c) => [c.id, c.name, c.via, c.link.state, c.paired]), [[A, 'Cube', 'usb', 'ready', true], [B, 'Cube 2', 'usb', 'ready', true]]);
+  assert.deepEqual(r.fleet.ids, [A, B]);
+  assert.equal(r.fleet.status.newcomer, B, 'the last to join, until it is named');
+  assert.ok(r.last(board(1).path).written.some((l) => /^pair [0-9a-f]{32}\n$/.test(l)), 'given the secret');
+  assert.deepEqual(r.events.filter((e) => e.startsWith('added')), [`added ${A}`, `added ${B}`]);
+
+  r.fleet.show({ cubes: [{ id: A, bands: ['waiting'], global: 'waiting' }, { id: B, bands: ['done', 'thinking'], global: 'thinking' }] });
+  assert.match(lines(r.last(board(1).path)), /show waiting\nled waiting\n$/);
+  assert.match(lines(r.last(board(2).path)), /show done thinking\nled thinking\n$/);
+  r.fleet.sound(A, 'chime');
+  assert.ok(r.last(board(1).path).written.includes('sound chime\n'));
+  assert.equal(r.last(board(2).path).written.includes('sound chime\n'), false, 'only the cube the session is on');
+  r.fleet.preview(B, 'error');
+  assert.match(lines(r.last(board(2).path)), /show error\nled error\n$/, 'a light tried on one cube');
+  r.fleet.preview(null, null);
+  assert.match(lines(r.last(board(2).path)), /show done thinking\nled thinking\n$/, 'given back');
+
+  r.fleet.configure(B, { name: '  Studio  ', finish: 'chalk', sound: true });
+  assert.deepEqual([cubeIn(r, B).name, cubeIn(r, B).finish, cubeIn(r, B).sound, cubeIn(r, B).named], ['Studio', 'chalk', true, true]);
+  assert.equal(r.fleet.status.newcomer, null, 'named');
+  assert.equal(r.fleet.configure(B, { finish: 'gold' }) && cubeIn(r, B).finish, 'chalk', 'an unknown finish is left out');
+  const saved = JSON.parse(fs.readFileSync(path.join(r.dir, 'cubes.json'), 'utf8'));
+  assert.deepEqual(saved.cubes.map((c) => c.name), ['Cube', 'Studio']);
+  assert.match(saved.secret, /^[0-9a-f]{32}$/);
+  if (process.platform !== 'win32') assert.equal(fs.statSync(path.join(r.dir, 'cubes.json')).mode & 0o777, 0o600, 'it holds the secret');
+});
+
+test('cubes: unplugged, a paired cube carries on over Bluetooth; plugged in again, USB wins', async () => {
+  const r = fleetRig({ ports: { [board(1).path]: { hello: 'tm-one 1 0.6.0', id: A } } });
+  r.plug([board(1)], true);
+  await wait(30);
   assert.ok(r.radio.calls.includes('prepare'), 'macOS asks for Bluetooth while the cube is in front of the user');
-  assert.deepEqual(r.events, ['ready']);
-
-  r.unplug();
-  assert.equal(r.cube.status.via, null);
+  assert.equal(r.radio.calls.at(-1), 'stop', 'every paired cube is reached: no search');
+  r.plug([]);
+  assert.deepEqual(r.events.filter((e) => e.startsWith('unplugged')), ['unplugged Cube']);
+  assert.equal(cubeIn(r, A).via, null);
   assert.equal(r.radio.calls.at(-1), 'start', 'looked for over Bluetooth');
-  const air = fakePort();
-  r.radio.port(air);
-  await wait(20);
-  assert.equal(r.cube.status.via, 'bluetooth');
-  assert.equal(r.cube.status.link.state, 'ready');
-  assert.ok(air.written.includes('hello\n'), 'the same lines over Bluetooth');
 
-  r.plug();
+  const air = fakePort({ hello: 'tm-one 1 0.6.0', id: A });
+  r.radio.port(air, 'peripheral-a');
+  await wait(30);
+  assert.deepEqual([cubeIn(r, A).via, cubeIn(r, A).link.state], ['bluetooth', 'ready']);
+  assert.ok(air.written.includes('hello\n') && air.written.includes('id\n'), 'the same lines over Bluetooth');
   assert.equal(r.radio.calls.at(-1), 'stop');
+
+  r.plug([board(1)]);
+  await wait(30);
   assert.equal(air.closed, true, 'the Bluetooth connection let go');
-  assert.equal(r.cube.status.via, 'usb');
-  const late = fakePort();
-  r.radio.port(late);
-  assert.equal(late.closed, true, 'a connection found meanwhile is turned down');
-  await wait(20);
-  assert.equal(r.cube.status.link.state, 'ready');
-  assert.deepEqual(r.events, ['ready', 'unplugged true', 'ready', 'plugged usbmodem1', 'ready']);
-  await r.cube.close();
-  assert.ok(r.ports.at(-1).written.at(-1).endsWith('bye\n'));
+  assert.equal(air.written.some((l) => l.includes('bye')), false, 'without bye: USB drives it now');
+  assert.equal(cubeIn(r, A).via, 'usb');
+  assert.deepEqual(r.radio.skipped, ['peripheral-a'], 'not looked for over Bluetooth while it is on USB');
+  const late = fakePort({ hello: 'tm-one 1 0.6.0', id: A });
+  r.radio.port(late, 'peripheral-a');
+  assert.equal(late.closed, true, 'a connection to it found meanwhile is turned down');
+  assert.equal(r.fleet.status.cubes.length, 1);
 });
 
-test('cube: one found over Bluetooth that it can\'t talk to is left alone until Try Again', async () => {
-  const r = cubeRig();
-  r.plug(true);
+test('cubes: one found over Bluetooth that can\'t be talked to is left alone until Try Again', async () => {
+  const r = fleetRig({ registry: { secret: 'ab'.repeat(16), cubes: [{ id: A, name: 'Desk', paired: true, named: true }] } });
+  r.plug([], true);
+  assert.equal(r.radio.calls.at(-1), 'start');
+  r.radio.port(fakePort({ hello: 'tm-one 2 9.0.0' }), 'peripheral-x');
   await wait(20);
-  r.unplug();
-  r.radio.port(fakePort({ hello: 'tm-one 2 9.0.0' }));
-  await wait(20);
-  assert.equal(r.cube.status.link.state, 'incompatible');
-  assert.equal(r.radio.calls.at(-1), 'stop', 'no search again and again');
-  r.cube.retry();
+  assert.equal(r.fleet.status.boards[0].link.state, 'incompatible', 'shown, as something nearby');
+  assert.deepEqual(r.radio.skipped, ['peripheral-x'], 'no search for it again and again');
+  r.fleet.retry();
   assert.deepEqual(r.radio.calls.slice(-2), ['retry', 'start']);
+  assert.deepEqual(r.radio.skipped, []);
+  assert.deepEqual(r.fleet.status.boards, []);
 });
 
-test('cube: writes the firmware it carries, then talks to the board again once restarted', async () => {
-  const written = [];
-  const r = cubeRig({
-    port: { hello: 'tm-one 1 0.4.0' },
-    bundled: { version: '0.5.0', pin: 'D0' },
-    flash: async ({ path: p, onProgress }) => { written.push(p); onProgress(0.5); onProgress(1); },
+test('cubes: the cube paired before several cubes keeps working, and a second one without an id waits for its update', async () => {
+  const r = fleetRig({
+    pairing: { secret: 'cd'.repeat(16), paired: true },
+    bundled: { version: '0.6.0', pin: 'D0' },
+    ports: { [board(1).path]: { hello: 'tm-one 1 0.5.1' }, [board(2).path]: { hello: 'tm-one 1 0.5.1' } },
   });
-  r.plug(true);
-  await wait(20);
-  assert.deepEqual(r.cube.status.offer, { action: 'update', from: '0.4.0', to: '0.5.0', usb: true, required: false });
-  const progress = [];
-  r.cube.on('change', () => { if (r.cube.status.flash) progress.push(r.cube.status.flash.progress ?? r.cube.status.flash.state); });
-  await r.cube.update();
-  assert.deepEqual(written, [link.devicePath(BOARD.path)]);
-  assert.ok(r.ports[0].written.at(-1).endsWith('bye\n'), 'the port let go first');
-  assert.deepEqual([...new Set(progress.filter((p) => typeof p === 'number'))], [0, 0.5, 1]);
-  assert.equal(r.cube.status.flash.state, 'done');
-  assert.deepEqual(r.events.filter((e) => !e.startsWith('ready')), ['offer 0.4.0>0.5.0', 'updated 0.5.0'], 'offered once');
-  await wait(40);
-  assert.equal(r.ports.length, 2, 'talked to again once restarted');
-  assert.equal(r.cube.status.link.state, 'ready');
-  assert.equal(r.cube.status.flash, null, 'done, once it answers');
+  assert.deepEqual(r.fleet.status.cubes, [], 'not listed before it answers: the window shows no cube');
+  assert.equal(r.fleet.registry.legacy, true, 'looked for, from cube.json');
+  assert.equal(r.radio.calls.at(-1), 'start', 'over Bluetooth, with the old secret');
+  r.plug([board(1)], true);
+  await wait(30);
+  assert.deepEqual(r.fleet.status.cubes.map((c) => [c.id, c.name, c.paired, c.named]), [['legacy', 'Cube', true, true]], 'the cube the user had: nothing to name');
+  assert.equal(r.fleet.status.newcomer, null);
+  assert.equal(r.fleet.registry.legacy, false);
+  assert.equal(cubeIn(r, 'legacy').link.state, 'ready');
+  assert.ok(r.last(board(1).path).written.includes(`pair ${'cd'.repeat(16)}\n`), 'the same secret as before');
+  r.plug([board(1), board(2)]);
+  await wait(30);
+  assert.equal(r.fleet.status.cubes.length, 1);
+  const [second] = r.fleet.status.boards;
+  assert.equal(second.needsId, true);
+  assert.deepEqual(second.offer, { action: 'update', from: '0.5.1', to: '0.6.0', usb: true, required: true });
+  assert.match(view.connection(second).title, /can't run next to another cube/);
 });
 
-test('cube: TM-ONE goes on a board without it only once confirmed', async () => {
+test('cubes: writes the firmware on one cube, then talks to it again; the legacy cube takes its id', async () => {
+  const written = [];
+  const ports = { [board(1).path]: { hello: 'tm-one 1 0.5.1' } };
+  const r = fleetRig({
+    pairing: { secret: 'cd'.repeat(16), paired: true },
+    ports,
+    bundled: { version: '0.6.0', pin: 'D0' },
+    flash: async ({ path: p, onProgress }) => {
+      written.push(p);
+      onProgress(0.5);
+      onProgress(1);
+      ports[board(1).path] = { hello: 'tm-one 1 0.6.0', id: A };  // what the board runs once restarted
+    },
+  });
+  r.plug([board(1)], true);
+  await wait(30);
+  r.fleet.configure('legacy', { name: 'Desk', finish: 'signal' });
+  assert.deepEqual(cubeIn(r, 'legacy').offer, { action: 'update', from: '0.5.1', to: '0.6.0', usb: true, required: false });
+  const progress = [];
+  r.fleet.on('change', () => { const c = r.fleet.status.cubes[0]; if (c && c.flash) progress.push(c.flash.progress ?? c.flash.state); });
+  await r.fleet.update('legacy');
+  assert.deepEqual(written, [board(1).path]);
+  assert.ok(r.opened[board(1).path][0].written.at(-1).endsWith('bye\n'), 'the port let go first');
+  assert.deepEqual([...new Set(progress.filter((p) => typeof p === 'number'))], [0, 0.5, 1]);
+  assert.deepEqual(r.events.filter((e) => /^(offer|updated)/.test(e)), ['offer 0.6.0 Cube', 'updated 0.6.0 Desk']);
+  await wait(60);
+  assert.deepEqual(r.fleet.status.cubes.map((c) => [c.id, c.name, c.finish, c.link.state]), [[A, 'Desk', 'signal', 'ready']], 'the same cube, with its id now');
+  assert.ok(r.events.includes(`renamed ${A}`), 'its sessions follow it (main.js)');
+  assert.equal(cubeIn(r, A).flash, null, 'done, once it answers');
+});
+
+test('cubes: TM-ONE goes on a bare board only once confirmed', async () => {
   const asked = [];
   let answer = false;
   let flashes = 0;
-  const r = cubeRig({
-    port: { firmware: false },
-    bundled: { version: '0.5.0', pin: 'D0' },
-    confirm: async (board, firmware) => { asked.push(`${board.name} ${firmware.pin}`); return answer; },
+  const r = fleetRig({
+    ports: { [board(1).path]: { firmware: false } },
+    bundled: { version: '0.6.0', pin: 'D0' },
+    confirm: async (b, firmware) => { asked.push(`${b.name} ${firmware.pin}`); return answer; },
     flash: async () => { flashes += 1; },
   });
-  r.plug(true);
+  r.plug([board(1)], true);
   await wait(60);
-  assert.equal(r.cube.status.link.state, 'no-firmware');
-  assert.deepEqual(r.cube.status.offer, { action: 'install', to: '0.5.0', usb: true });
-  await r.cube.update();
-  assert.deepEqual([asked, flashes], [['usbmodem1 D0'], 0]);
+  const [bare] = r.fleet.status.boards;
+  assert.equal(bare.link.state, 'no-firmware');
+  assert.deepEqual(bare.offer, { action: 'install', to: '0.6.0', usb: true });
+  assert.deepEqual(r.fleet.status.cubes, [], 'not a cube yet');
+  await r.fleet.update(bare.key);
+  assert.deepEqual([asked, flashes], [['cu.usbmodem1 D0'], 0]);
   answer = true;
-  await r.cube.update();
+  await r.fleet.update(bare.key);
   assert.equal(flashes, 1);
+});
+
+test('cubes: forgotten, a cube leaves the registry and isn\'t looked for again; not while it is plugged in', async () => {
+  const r = fleetRig({ ports: { [board(1).path]: { hello: 'tm-one 1 0.6.0', id: A } } });
+  const ids = [];
+  r.fleet.on('registry', (x) => ids.push(x));
+  r.plug([board(1)], true);
+  await wait(30);
+  assert.equal(await r.fleet.forget(A), false, 'plugged in: it would join again at once');
+  r.plug([]);
+  r.radio.port(fakePort({ hello: 'tm-one 1 0.6.0', id: A }), 'peripheral-a');
+  await wait(30);
+  assert.equal(cubeIn(r, A).via, 'bluetooth');
+  assert.equal(await r.fleet.forget(A), true);
+  assert.deepEqual(r.fleet.status.cubes, []);
+  assert.deepEqual(ids, [[A], []]);
+  assert.equal(r.radio.calls.at(-1), 'stop', 'no cube left to look for');
+  assert.deepEqual(r.radio.skipped, ['peripheral-a']);
+  const back = fakePort({ hello: 'tm-one 1 0.6.0', id: A });
+  r.radio.port(back, 'peripheral-a');
+  assert.equal(back.closed, true, 'not taken back over Bluetooth');
+  r.plug([board(1)]);
+  await wait(30);
+  assert.deepEqual(r.fleet.ids, [A], 'plugged in again: it joins again');
+});
+
+test('cubes: the registry keeps the cubes it can read, and the secret', () => {
+  const dir = tmp();
+  const file = path.join(dir, 'cubes.json');
+  fs.writeFileSync(file, JSON.stringify({ secret: 'ef'.repeat(16), cubes: [
+    { id: A, name: 'Desk', finish: 'chalk', sound: true, named: true, paired: true },
+    { id: 'Not An Id', name: 'x' }, { id: A, name: 'twice' }, { id: B, name: '', finish: 'gold' }, null,
+  ] }));
+  assert.deepEqual(loadRegistry(file), { secret: 'ef'.repeat(16), legacy: false, cubes: [
+    { id: A, name: 'Desk', finish: 'chalk', sound: true, named: true, paired: true, seen: false },
+    { id: B, name: 'Cube', finish: 'graphite', sound: false, named: false, paired: false, seen: false },
+  ] });
+  // The old pairing's cube, listed by an early 0.11 build though it never answered: looked for, not listed.
+  fs.writeFileSync(file, JSON.stringify({ secret: 'ef'.repeat(16), cubes: [{ id: 'legacy', name: 'Cube', paired: true }] }));
+  assert.deepEqual(loadRegistry(file), { secret: 'ef'.repeat(16), legacy: true, cubes: [] });
+  fs.writeFileSync(file, JSON.stringify({ secret: 'ef'.repeat(16), cubes: [{ id: 'legacy', name: 'Desk', paired: true, seen: true }] }));
+  assert.deepEqual(loadRegistry(file).cubes.map((c) => c.name), ['Desk'], 'one that answered stays');
+  fs.writeFileSync(file, '{ damaged');
+  assert.deepEqual(loadRegistry(file), { secret: null, cubes: [], legacy: false });
+  assert.deepEqual(loadRegistry(path.join(dir, 'none.json'), path.join(dir, 'none-either.json')), { secret: null, cubes: [], legacy: false });
 });
 
 // ------------------------------------------------------------------ setup
@@ -1100,31 +1304,56 @@ test('debug: on from a clone, off once packaged, TM_ONE_DEBUG overrides', () => 
 test('debug: every option renders in the window and the menu', () => {
   const real = {
     hub: true, hubError: null, display: null, tools: [], running: {}, version: '0.9.0',
-    cube: null, via: null, link: { state: 'off' }, paired: false, bluetooth: { state: 'off' },
-    firmware: { version: '0.5.1', pin: 'D0' }, offer: null, flash: null, update: null,
+    cubes: [], boards: [], bluetooth: { state: 'off' }, usbError: null, newcomer: null,
+    firmware: { version: '0.6.0', pin: 'D0' }, update: null,
   };
   for (const [group, { options }] of Object.entries(debug.GROUPS)) {
     for (const option of Object.keys(options)) {
       const s = debug.apply(real, debug.choose(debug.CHOICES, `${group}:${option}`));
-      const c = view.connection(s);
-      assert.ok(c.short, `${group}:${option}`);
+      for (const c of [...s.cubes, ...s.boards]) assert.ok(view.connection(c).short, `${group}:${option}`);
+      assert.ok(view.summary(s).short, `${group}:${option}`);
       assert.ok(menu.template(s).length, `${group}:${option}`);
+      assert.ok(s.cubes.every((c) => debug.simulatedTarget(c.id)), `${group}:${option}: its cubes are made up`);
     }
   }
 });
 
 test('debug: a firmware update, a new TM-ONE, and the real status untouched', () => {
-  const real = { version: '0.9.0', firmware: { version: '0.5.1' }, cube: null, link: { state: 'off' } };
+  const real = { version: '0.9.0', firmware: { version: '0.6.0' }, cubes: [], boards: [] };
   const s = debug.apply(real, { app: 'available', cube: 'update' });
-  assert.deepEqual(s.offer, { action: 'update', from: '0.4.0', to: '0.5.1', usb: true, required: false });
+  assert.deepEqual(s.cubes[0].offer, { action: 'update', from: '0.5.0', to: '0.6.0', usb: true, required: false }, 'on a Desk made up for it');
   assert.equal(s.update.version, '0.10.0');
-  assert.equal(view.connection(s).update, 'Update the Cube');
-  assert.equal(real.offer, undefined);
+  assert.equal(view.connection(s.cubes[0]).update, 'Update the Cube');
+  assert.deepEqual(real.cubes, []);
   assert.equal(debug.apply(real).debug, false);
   assert.equal(debug.choose(debug.CHOICES, 'cube:nope'), debug.CHOICES);
+  assert.equal(debug.simulatedTarget('debug-desk'), true);
+  assert.equal(debug.simulatedTarget('usb:debug-board'), true);
+  assert.equal(debug.simulatedTarget('a1a1a1a1a1a1'), false, 'a real cube');
 });
 
-test('debug: the cube\'s three groups are one choice, and sessions look like the hub\'s', () => {
+test('debug: several cubes, each step of Add a cube, and the first cube\'s own options', () => {
+  const real = { version: '0.9.0', firmware: { version: '0.6.0' }, cubes: [], boards: [], display: { mode: 'priority', sessions: [], cubes: [] } };
+  const three = debug.apply(real, { cubes: 'three' });
+  assert.deepEqual(three.cubes.map((c) => [c.name, view.via(c)]), [['Desk', 'USB'], ['Studio', 'Bluetooth'], ['Kitchen', 'Bluetooth']]);
+  assert.deepEqual(three.cubes.map((c) => c.finish), ['graphite', 'chalk', 'signal']);
+  assert.equal(view.summary(three).short, '3 cubes connected');
+  assert.deepEqual(debug.apply(real, { cubes: 'two' }).cubes.map((c) => [c.name, view.via(c)]), [['Desk', 'USB'], ['Studio', 'Bluetooth']]);
+  assert.equal(view.summary(debug.apply(real, { cubes: 'away' })).short, '2 of 3 cubes connected');
+  assert.equal(debug.apply(real, { cubes: 'legacy' }).boards[0].needsId, true);
+  assert.equal(debug.apply(real, { cubes: 'many' }).cubes.length, 6);
+  assert.deepEqual(debug.apply(real, { cubes: 'none' }).cubes, []);
+  assert.equal(debug.apply(real, { cubes: 'three', cube: 'bt-off' }).cubes[0].bluetooth.state, 'powered-off', 'on the first cube');
+
+  assert.deepEqual(debug.apply(real, { adding: 'waiting' }).adding, { step: 1, id: null });
+  assert.equal(debug.apply(real, { adding: 'bare' }).boards[0].offer.action, 'install');
+  const naming = debug.apply(real, { cubes: 'one', adding: 'naming' });
+  assert.deepEqual(naming.adding, { step: 2, id: 'debug-new' });
+  assert.deepEqual(naming.cubes.map((c) => [c.name, c.named]), [['Desk', true], ['Cube 2', false]]);
+  assert.equal(view.via(debug.apply(real, { adding: 'wireless-done' }).cubes.at(-1)), 'Bluetooth');
+});
+
+test('debug: the cube\'s three groups are one choice, and sessions look like the hub\'s, on the cubes shown', () => {
   let c = debug.choose(debug.CHOICES, 'cubeBluetooth:bt-off');
   assert.equal(c.cube, 'bt-off');
   c = debug.choose(c, 'cubeFirmware:update');
@@ -1132,11 +1361,15 @@ test('debug: the cube\'s three groups are one choice, and sessions look like the
   assert.equal(debug.choose(c, 'cube:real').cube, 'real');
   assert.equal(debug.choose(c, 'cube:bt-off').cube, 'bt-off', 'the window sends the key');
   assert.equal(debug.choose(c, 'cube:nope'), c);
-  const real = { version: '0.9.0', display: { mode: 'single', sessions: [] } };
-  const bands = debug.apply(real, { sessions: 'bands' }).display;
-  assert.deepEqual(bands.bands, ['thinking', 'waiting', 'done', 'thinking']);
-  assert.equal(bands.global, 'waiting');
+  const real = { version: '0.9.0', cubes: [], boards: [], display: { mode: 'priority', sessions: [], cubes: [] } };
+  const bands = debug.apply(real, { cubes: 'three', sessions: 'bands' }).display;
+  assert.deepEqual(bands.cubes[0], { id: 'debug-desk', mode: 'bands', global: 'waiting', bands: ['thinking', 'waiting', 'done', 'thinking'] }, 'Split, on the first cube');
   const ignored = debug.apply(real, { sessions: 'ignored' }).display;
-  assert.equal(ignored.global, 'thinking', 'ignored sessions don\'t light the cube');
+  assert.equal(ignored.global, 'thinking', 'ignored sessions don\'t light anything');
   assert.ok(debug.apply(real, { sessions: 'errors' }).display.sessions.every((x) => x.state === 'error'));
+  const spread = debug.apply(real, { cubes: 'three', sessions: 'spread' }).display;
+  assert.deepEqual([...new Set(spread.sessions.map((x) => x.cube))].sort(), ['', 'debug-desk', 'debug-kitchen', 'debug-studio']);
+  assert.ok(debug.apply(real, { cubes: 'three', sessions: 'untracked' }).display.sessions.every((x) => x.cube === ''));
+  const mixed = debug.apply({ ...real, display: { mode: 'priority', cubes: [], sessions: [{ key: 'claude:x', state: 'thinking', tracked: true, cube: 'a1a1a1a1a1a1' }] } }, { cubes: 'one' });
+  assert.equal(mixed.display.sessions[0].cube, '', 'a real session, next to simulated cubes: on none of them');
 });

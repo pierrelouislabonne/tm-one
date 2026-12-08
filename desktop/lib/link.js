@@ -2,9 +2,10 @@
 /**
  * Talks to the cube (PROTOCOL.md, "USB serial"). One text line per message.
  *
- *   app → cube   hello | show <state> [<state>…] | led <state> | sound chime|ding | bye
+ *   app → cube   hello | id | show <state> [<state>…] | led <state> | sound chime|ding | bye
  *                pair <secret>                 (USB only: the cube may then be driven over Bluetooth)
- *   cube → app   tm-one <protocol> <version>   (answer to hello) | paired (answer to pair)
+ *   cube → app   tm-one <protocol> <version>   (answer to hello) | id <12 hex> (answer to id)
+ *                paired (answer to pair)
  *
  * Over USB serial by default. Over Bluetooth, bluetooth.js hands over a connection that behaves
  * like the serial port, already authenticated: the same lines go over it.
@@ -17,16 +18,28 @@
  *
  * A firmware ignores a whole show or led line with a state it doesn't know: `error` only goes to
  * firmware ERROR_SINCE or later, older ones get `waiting` in its place.
+ *
+ * Several cubes: from firmware ID_SINCE, the link asks which cube it reaches (`id`) before it is
+ * ready, so that each display goes to its own cube. Older firmware has no id: the link is ready
+ * without one.
  */
 const { STATES, MAX_BANDS } = require('./core').load('src/states');
 const { newer } = require('./updates');
 
 const PROTOCOL = 1;  // the lines of PROTOCOL.md, "USB serial", that this app speaks
 const ERROR_SINCE = '0.5.0';  // the first firmware that shows `error` (firmware/tm-one/tm-one.ino)
+const ID_SINCE = '0.6.0';     // the first firmware that tells its id
+
+const knownVersion = (v) => /^\d+\.\d+\.\d+$/.test(String(v));
+
+/** Whether the cube running `version` tells which cube it is (`id`). */
+function tellsId(version) {
+  return knownVersion(version) && !newer(ID_SINCE, version);
+}
 
 /** A state as the cube running `version` (from its answer to hello) can show it. */
 function forFirmware(state, version) {
-  const knows = /^\d+\.\d+\.\d+$/.test(String(version)) && !newer(ERROR_SINCE, version);
+  const knows = knownVersion(version) && !newer(ERROR_SINCE, version);
   return state === 'error' && !knows ? 'waiting' : state;
 }
 
@@ -58,6 +71,12 @@ function parseHello(line) {
   return m ? { protocol: Number(m[1]), version: m[2] } : null;
 }
 
+/** The cube's id from its answer to `id`: the 12 hex digits of its chip's address, or null. */
+function parseId(line) {
+  const m = /^id ([0-9a-f]{12})$/.exec(String(line).trim());
+  return m ? m[1] : null;
+}
+
 /** macOS: /dev/tty.* waits for a carrier signal before opening; /dev/cu.* is the one for outgoing use. */
 function devicePath(p, platform = process.platform) {
   return platform === 'darwin' ? String(p).replace(/^\/dev\/tty\./, '/dev/cu.') : p;
@@ -73,21 +92,24 @@ function openPort(path) {
 
 class Link {
   /**
-   * onStatus({ state: 'off' | 'connecting' | 'ready' | 'no-firmware' | 'incompatible' | 'error', version?, protocol?, update?, message? })
+   * onStatus({ state: 'off' | 'connecting' | 'ready' | 'no-firmware' | 'incompatible' | 'error', version?, protocol?, id?, update?, message? })
+   * id: which cube it is, from firmware ID_SINCE (parseId); absent for older firmware.
    * incompatible: the firmware speaks another protocol; update says which side is behind, 'app' or 'firmware'.
    * open(path) → a port: write(text, cb), close(), and 'data', 'error', 'close' events.
    * log(line): what is worth knowing when the cube shows its white dot unasked. A keepalive that
    * comes late (the cube gives up after 30 s), and what the cube says out of turn, such as the
    * ROM's boot lines after it restarted on its own.
    */
-  constructor({ open = openPort, onStatus = () => {}, log = () => {}, keepalive = 5000, helloTimeout = 2500, pairTimeout = 2000 } = {}) {
+  constructor({ open = openPort, onStatus = () => {}, log = () => {}, keepalive = 5000, helloTimeout = 2500, pairTimeout = 2000, idTimeout = 1500 } = {}) {
     this.open = open;
     this.onStatus = onStatus;
     this.log = log;
     this.keepalive = keepalive;
     this.helloTimeout = helloTimeout;
     this.pairTimeout = pairTimeout;
+    this.idTimeout = idTimeout;
     this.pairing = null;  // a pair line waiting for its answer
+    this.identifying = null;  // the answer to hello, while waiting for the one to id
     this.port = null;
     this.path = null;
     this.attempt = null;
@@ -132,14 +154,20 @@ class Link {
 
     this.write('hello\n');
     // The board may still be starting: ask once more before giving up.
-    this.later(() => { if (this.port === port && !this.ready) this.write('hello\n'); }, this.helloTimeout / 2);
+    const answered = () => this.ready || this.identifying;
+    this.later(() => { if (this.port === port && !answered()) this.write('hello\n'); }, this.helloTimeout / 2);
     this.later(() => {
-      if (this.port === port && !this.ready) { this.release(); this.set({ state: 'no-firmware' }); }
+      if (this.port === port && !answered()) { this.release(); this.set({ state: 'no-firmware' }); }
     }, this.helloTimeout);
   }
 
   receive(line) {
     if (String(line).trim() === 'paired' && this.pairing) { this.pairing(true); return; }
+    if (this.identifying) {
+      const id = parseId(line);
+      if (id) this.start(this.identifying, id);
+      return;
+    }
     const hello = parseHello(line);
     if (!hello && this.ready && String(line).trim()) this.log(`cube said: ${String(line).trim().slice(0, 120)}`);
     if (!hello || this.ready || !this.port) return;
@@ -153,7 +181,18 @@ class Link {
       });
       return;
     }
-    this.set({ state: 'ready', version: hello.version, protocol: hello.protocol });
+    if (!tellsId(hello.version)) { this.start(hello, null); return; }
+    // Which cube is it? Ready once it says, or without an id if it doesn't.
+    this.identifying = hello;
+    const port = this.port;
+    this.write('id\n');
+    this.later(() => { if (this.port === port && this.identifying === hello) this.start(hello, null); }, this.idTimeout);
+  }
+
+  /** The cube answered: ready, the display sent at once, then again every few seconds. */
+  start(hello, id) {
+    this.identifying = null;
+    this.set({ state: 'ready', version: hello.version, protocol: hello.protocol, ...(id ? { id } : {}) });
     this.write(this.line());
     let sent = Date.now();
     this.timers.push(setInterval(() => {
@@ -257,6 +296,7 @@ class Link {
   release() {
     for (const t of this.timers) clearTimeout(t);  // clearTimeout clears intervals too
     this.timers = [];
+    this.identifying = null;
     if (this.pairing) this.pairing(false);
     const port = this.port;
     this.port = null;
@@ -264,4 +304,4 @@ class Link {
   }
 }
 
-module.exports = { Link, PROTOCOL, ERROR_SINCE, BYE, showLine, ledLine, displayLines, forFirmware, soundLine, parseHello, devicePath };
+module.exports = { Link, PROTOCOL, ERROR_SINCE, ID_SINCE, BYE, showLine, ledLine, displayLines, forFirmware, tellsId, soundLine, parseHello, parseId, devicePath };

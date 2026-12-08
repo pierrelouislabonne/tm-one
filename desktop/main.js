@@ -3,10 +3,10 @@
  * TM-ONE desktop app.
  *
  * Lives in the menu bar (the system tray on Windows and Linux), and:
- *   - opens its window when the cube is plugged in (USB, Espressif vendor id),
- *   - sends it the display over USB serial, once its firmware has answered,
- *   - pairs with it over USB, then reaches it over Bluetooth while it isn't plugged in,
- *   - updates its firmware over USB (or installs it on a bare board), from the one it carries,
+ *   - opens its window when a cube is plugged in (USB, Espressif vendor id),
+ *   - drives several cubes, each with the sessions put on it, over USB serial once its firmware
+ *     has answered, or over Bluetooth once paired, while it isn't plugged in (lib/cubes.js),
+ *   - updates their firmware over USB (or installs it on a bare board), from the one it carries,
  *   - finds Claude Code and Codex on this computer and connects them in one click,
  *   - runs the local hub, which every hook talks to, and shows the cube: the only place it is shown,
  *   - walks through a first-run setup: plug the cube in, connect the agents, try it,
@@ -29,13 +29,13 @@ const firmware = require('./lib/firmware');
 const view = require('./lib/view');
 const debug = require('./lib/debug');
 const { focus, locate } = require('./lib/focus');
-const { Cube } = require('./lib/cube');
+const { Fleet, FINISHES } = require('./lib/cubes');
 
 const installer = core.load('hooks/installer');
-const { STATES, LABELS, SOUNDS, AGENTS, ERRORS } = core.load('src/states');
+const { STATES, PRIORITY, LABELS, SOUNDS, AGENTS, ERRORS } = core.load('src/states');
 const REFRESH_AGENTS = 5000;
 
-// The app's part of what the window and the menu show; the cube's part is in lib/cube.js (see current()).
+// The app's part of what the window and the menu show; the cubes' part is in lib/cubes.js (see current()).
 const status = {
   hub: false,          // the local hub listens on localhost:4747
   hubError: null,      // why it doesn't, when it doesn't
@@ -53,27 +53,39 @@ let win = null;
 let quitting = false;
 let released = false;
 let hub = null;       // the local hub, run by the app (lib/hub.js)
-let cube = null;      // the cube, over USB or Bluetooth, and its firmware (lib/cube.js)
+let fleet = null;     // the cubes, over USB or Bluetooth, and their firmware (lib/cubes.js)
 let setupFile = null;
 let progress = { done: false, cube: false };
-let previewed = null;  // what the setup lights on the cube, put back when the window shows again
+let previewed = null;  // { id, state }: the light the window puts on a cube, put back when it shows again
 let log = () => {};    // the app's log (lib/log.js), opened at start
 let quitAfterFlash = false;
 
 // The window's Debug panel (lib/debug.js): in the app run from a clone, or with TM_ONE_DEBUG=1.
 const DEBUG = debug.enabled(app.isPackaged);
 let simulated = { ...debug.CHOICES };  // what Debug shows instead of the real status
+let debugEdits = {};                    // names, finishes and sounds given to Debug's own cubes: { id: patch }
 let fakeFlash = null;                   // a firmware update played by Debug: { timer, progress }
 
-/** Everything the window and the menu show: the cube's status, the app's, and what to say about the cube. */
+/** Everything the window and the menu show: the cubes' status, the app's, and what to say about each cube. */
 function current() {
-  let s = { ...cube.status, ...status };
-  if (DEBUG) s = { ...debug.apply(s, simulated, { progress: fakeFlash && fakeFlash.progress }), simulated };
-  return { ...s, connection: view.connection(s) };
+  let s = { ...fleet.status, ...status };
+  if (DEBUG) {
+    s = { ...debug.apply(s, simulated, { progress: fakeFlash && fakeFlash.progress }), simulated };
+    s.cubes = (s.cubes || []).map((c) => (debugEdits[c.id] ? { ...c, ...debugEdits[c.id] } : c));
+  }
+  return {
+    ...s,
+    cubes: (s.cubes || []).map((c) => ({ ...c, connection: view.connection(c) })),
+    boards: (s.boards || []).map((b) => ({ ...b, connection: view.connection(b) })),
+    summary: view.summary(s),
+  };
 }
 
+/** A cube the app talks to now (lib/view.js, via). */
+const anyReached = (s) => (s.cubes || []).some((c) => view.via(c));
+
 function refreshSetup() {
-  status.setup = { ...progress, pending: setup.pending(progress, cube.ready) };
+  status.setup = { ...progress, pending: setup.pending(progress, fleet.ready) };
 }
 
 // ---------------------------------------------------------------- menu bar
@@ -108,7 +120,7 @@ function menuIcon(name) {
 /** A session clicked in the menu: its tab or its app forward (lib/focus.js), else the window's Sessions. */
 async function jump(key) {
   if (await bringForward(key)) return;
-  showWindow();
+  showPane('sessions');
 }
 
 /**
@@ -122,13 +134,16 @@ async function bringForward(key) {
   return focus(s.app ? s : { ...s, ...await locate(s, all) });
 }
 
-const MENU_ACTIONS = { open: showWindow, settings: showSettings, retry: () => cube.retry(), update: openUpdate, flash: updateCube, jump };
+const MENU_ACTIONS = {
+  open: showWindow, sessions: () => showPane('sessions'), settings: showSettings,
+  retry: (target) => fleet.retry(target), update: openUpdate, flash: updateCube, jump,
+};
 
 function electronMenu(items) {
-  return items.map(({ icon: name, action, session, submenu, ...item }) => ({
+  return items.map(({ icon: name, action, target, submenu, ...item }) => ({
     ...item,
     ...(name ? { icon: menuIcon(name) } : {}),
-    ...(action ? { click: () => MENU_ACTIONS[action](session) } : {}),
+    ...(action ? { click: () => MENU_ACTIONS[action](target) } : {}),
     ...(submenu ? { submenu: electronMenu(submenu) } : {}),
   }));
 }
@@ -144,10 +159,10 @@ function menuOptions() {
   };
 }
 
-/** What the cube shows: the window's test light while the window is open, otherwise the agents. */
+/** What the cubes show, the most urgent of them: the window's test light while it is open, otherwise the sessions on them. */
 function shownState(s = current()) {
-  if (previewed && win && !win.isDestroyed() && win.isVisible()) return previewed;
-  return (s.display && s.display.global) || 'idle';
+  if (previewed && win && !win.isDestroyed() && win.isVisible()) return previewed.state;
+  return ((s.display && s.display.cubes) || []).reduce((g, c) => (PRIORITY[c.global] > PRIORITY[g] ? c.global : g), 'idle');
 }
 
 /**
@@ -193,8 +208,8 @@ function reopenTrayMenu() {
 function updateTray(s = current()) {
   if (!tray) return;
   const state = shownState(s);
-  tray.setImage(trayImage(state, !s.cube && s.via !== 'bluetooth'));
-  tray.setToolTip(`TM-ONE · ${LABELS[state]}${s.cube ? '' : ' · no cube plugged in'}${s.debug ? ' · simulated' : ''}`);
+  tray.setImage(trayImage(state, !anyReached(s)));
+  tray.setToolTip(`TM-ONE · ${LABELS[state]} · ${s.summary.short}${s.debug ? ' · simulated' : ''}`);
   const items = menu.template(s, menuOptions());
   const key = JSON.stringify(items);
   if (key === trayMenu.key) return;
@@ -226,8 +241,8 @@ function createWindow() {
   // Closing hides: the app stays in the menu bar.
   win.on('close', (e) => { if (!quitting) { e.preventDefault(); win.hide(); } });
   // The window's test light only lasts while someone looks at it, on the cube and in the menu bar.
-  win.on('hide', () => { cube.preview(null); updateTray(); });
-  win.on('show', () => { cube.preview(previewed); updateTray(); });
+  win.on('hide', () => { fleet.preview(null, null); updateTray(); });
+  win.on('show', () => { if (previewed) fleet.preview(previewed.id, previewed.state); updateTray(); });
   // A menu bar app has no Dock icon, except while its window is open (so Cmd-Tab finds it).
   if (process.platform === 'darwin' && app.dock) {
     win.on('show', () => app.dock.show());
@@ -253,6 +268,12 @@ function showSettings() {
   win.webContents.send('open-settings');
 }
 
+/** The window, on one of its sections. */
+function showPane(pane) {
+  showWindow();
+  win.webContents.send('open-pane', pane);
+}
+
 let lastSent = '';
 function publish() {
   refreshSetup();
@@ -272,10 +293,19 @@ function notify(title, body, onClick) {
   n.show();
 }
 
-/** A sound on the cube and in the window (if sound is on there), even while it is hidden. */
-function playSound(sound) {
-  cube.sound(sound);
-  if (win && !win.isDestroyed()) win.webContents.send('sound', sound);
+/**
+ * The hub's sounds: each cube plays the one for the sessions on it, and this computer chimes for
+ * the cubes whose sound is on (one sound, the most urgent), even while the window is hidden.
+ */
+function playSounds(sounds) {
+  const chimes = [];
+  for (const [id, sound] of Object.entries(sounds || {})) {
+    fleet.sound(id, sound);
+    const c = fleet.entry(id);
+    if (c && c.sound) chimes.push(sound);
+  }
+  if (!chimes.length || !win || win.isDestroyed()) return;
+  win.webContents.send('sound', chimes.includes('chime') ? 'chime' : chimes[0]);
 }
 
 // ---------------------------------------------------------------- agents
@@ -285,29 +315,99 @@ async function refreshAgents() {
   publish();
 }
 
+/** Sessions simulated by Debug (lib/debug.js) aren't the hub's: putting them on a cube changes nothing. */
+const simulatedSession = (key) => String(key).includes(':debug-');
+
+/** Puts a session on a cube, or on none (null). Returns the new display, or null. */
+function assign(key, cube) {
+  if (simulatedSession(key)) { log(`debug: would put ${key} on ${cube || 'no cube'}`); return null; }
+  return hub.apply('assign', { key, cube: cube || null });
+}
+
+/** The cube a session is on, as radio items: No cube, then each cube with how many sessions it has. */
+function cubeItems(s) {
+  const all = (current().display || { sessions: [] }).sessions;
+  const count = (id) => all.filter((x) => x.cube === id).length;
+  return [
+    { label: 'No cube', type: 'radio', checked: !s.cube, click: () => assign(s.key, null) },
+    ...current().cubes.map((c) => ({
+      label: c.name, sublabel: count(c.id) ? `${count(c.id)} session${count(c.id) > 1 ? 's' : ''}` : undefined,
+      type: 'radio', checked: s.cube === c.id, click: () => assign(s.key, c.id),
+    })),
+  ];
+}
+
+const sessionOf = (key) => ((current().display && current().display.sessions) || []).find((x) => x.key === key);
+
 /**
- * A session's menu, from its ⋯ button or a right click in Sessions: always ignore its project,
- * or follow it again. The change reaches the window through the live display.
+ * A session's menu, from its ⋯ button or a right click: its cube, going to it, and always ignoring
+ * its project or following it again. The change reaches the window through the live display.
  */
 function sessionMenu(key) {
-  const s = ((status.display && status.display.sessions) || []).find((x) => x.key === key);
-  if (!s || !s.cwd || !s.project || !win || win.isDestroyed()) return;
+  const s = sessionOf(key);
+  if (!s || !win || win.isDestroyed()) return;
   const name = s.project;
   Menu.buildFromTemplate([
     ...(process.platform === 'darwin' ? [{ label: 'Go to Session', click: () => bringForward(key) }, { type: 'separator' }] : []),
-    s.tracked
-      ? { label: `Always Ignore “${name}”`, click: () => hub.apply('rule', { cwd: s.cwd, ignore: true }) }
-      : { label: `Always Follow “${name}”`, click: () => hub.apply('rule', { cwd: s.cwd, ignore: false }) },
+    ...cubeItems(s),
+    ...(s.cwd && name ? [
+      { type: 'separator' },
+      s.tracked
+        ? { label: `Always Ignore “${name}”`, click: () => hub.apply('rule', { cwd: s.cwd, ignore: true }) }
+        : { label: `Always Follow “${name}”`, click: () => hub.apply('rule', { cwd: s.cwd, ignore: false }) },
+    ] : []),
   ]).popup({ window: win });
+}
+
+/** Try Again, for one cube or board, or every cube nearby. */
+function retryLink(target) {
+  if (DEBUG && debug.simulatedTarget(target)) { log(`debug: would connect to ${target} again`); return; }
+  fleet.retry(target ? String(target) : null);
 }
 
 /** Settings from the window, applied by the hub. Returns the new display, or null. */
 function hubActions() {
   ipcMain.handle('mode', (_e, mode) => hub.apply('mode', { mode }));
-  // Sessions simulated by Debug (lib/debug.js) aren't the hub's: following them changes nothing.
-  ipcMain.handle('track', (_e, key, track) => (String(key).includes(':debug-') ? null : hub.apply('track', { key, track: Boolean(track) })));
+  ipcMain.handle('cube-mode', (_e, id, mode) => (simulatedCube(id) ? null : hub.apply('cube-mode', { id: String(id), mode })));
+  ipcMain.handle('assign', (_e, key, cube) => assign(String(key), cube ? String(cube) : null));
   ipcMain.handle('session-menu', (_e, key) => sessionMenu(String(key)));
   ipcMain.handle('focus-session', (_e, key) => bringForward(String(key)));
+}
+
+/** Cubes simulated by Debug (lib/debug.js) aren't in the registry: their settings change nothing. */
+const simulatedCube = (id) => debug.simulatedTarget(id);
+
+/** A cube's name, finish or sound, from the window. */
+function configureCube(id, patch) {
+  const p = patch && typeof patch === 'object' ? patch : {};
+  const clean = {
+    ...(typeof p.name === 'string' && p.name.trim() ? { name: p.name.trim().slice(0, 24) } : {}),
+    ...(FINISHES.includes(p.finish) ? { finish: p.finish } : {}),
+    ...(typeof p.sound === 'boolean' ? { sound: p.sound } : {}),
+    ...(p.named === true ? { named: true } : {}),
+  };
+  // Debug's own cubes take the change on screen only: the registry never hears of them.
+  if (simulatedCube(id)) { debugEdits[id] = { ...debugEdits[id], ...clean }; log(`debug: ${id} shows ${JSON.stringify(clean)}`); publish(); return true; }
+  return fleet.configure(String(id), clean);
+}
+
+/** Forget a cube, asked first. Not while it is plugged in: it would join again at once. */
+async function forgetCube(id) {
+  const c = current().cubes.find((x) => x.id === id);
+  if (!c) return false;
+  const parent = win && !win.isDestroyed() && win.isVisible() ? [win] : [];
+  if (c.board) {
+    await dialog.showMessageBox(...parent, { type: 'info', buttons: ['OK'], message: `Unplug “${c.name}” first`, detail: 'Plugged in, it would join again at once.' });
+    return false;
+  }
+  const { response } = await dialog.showMessageBox(...parent, {
+    type: 'warning', buttons: ['Forget', 'Cancel'], defaultId: 1, cancelId: 1,
+    message: `Forget “${c.name}”?`,
+    detail: 'TM-ONE stops looking for it, and its sessions go back to no cube. Plug it in again to add it back.',
+  });
+  if (response !== 0) return false;
+  if (simulatedCube(id)) { log(`debug: would forget ${id}`); return true; }
+  return fleet.forget(id);
 }
 
 function loginStatus() {
@@ -351,10 +451,13 @@ function setupActions() {
     publish();
     return status.setup;
   });
-  ipcMain.handle('preview', (_e, state, sound) => {
-    previewed = STATES.includes(state) ? state : null;
-    if (win && win.isVisible()) cube.preview(previewed);
-    if (sound && previewed && SOUNDS[previewed]) playSound(SOUNDS[previewed]);
+  // A light on one cube (Try a light, the setup), its sound with it on request; null gives it back.
+  ipcMain.handle('preview', (_e, id, state, sound) => {
+    const before = previewed;
+    previewed = STATES.includes(state) && typeof id === 'string' && id ? { id, state } : null;
+    if (before && (!previewed || before.id !== previewed.id)) fleet.preview(before.id, null);
+    if (previewed && win && win.isVisible()) fleet.preview(previewed.id, previewed.state);
+    if (sound && previewed && SOUNDS[previewed.state]) playSounds({ [previewed.id]: SOUNDS[previewed.state] });
     updateTray();
   });
   ipcMain.handle('login', (_e, on) => setLogin(on));
@@ -384,7 +487,7 @@ async function uninstall() {
   });
   if (response !== 0) return;
   await hub.stop();  // nothing must save settings once they are deleted
-  await cube.close();  // the cube goes back to its white dot
+  await fleet.close();  // the cubes go back to their white dot
   const out = [];
   let code;
   try {
@@ -446,7 +549,7 @@ async function checkForUpdates() {
 }
 
 // ---------------------------------------------------------------- the cube
-/** Before installing TM-ONE on a board that runs something else (lib/cube.js, update). */
+/** Before installing TM-ONE on a board that runs something else (lib/cubes.js, update). */
 async function confirmInstall(board, bundled) {
   const parent = win && !win.isDestroyed() && win.isVisible() ? [win] : [];
   app.focus({ steal: true });
@@ -462,31 +565,56 @@ async function confirmInstall(board, bundled) {
   return response === 0;
 }
 
-/** Writes the firmware this app carries onto the cube; a quit asked meanwhile happens once it is done. */
-async function updateCube() {
+/** Writes the firmware this app carries onto a cube (its id) or a board (its key); a quit asked meanwhile happens once it is done. */
+async function updateCube(target) {
   if (DEBUG && debug.offersFirmware(simulated)) { playFlash(); return; }
-  await cube.update();
+  if (DEBUG && debug.simulatedTarget(target)) { log(`debug: would write the firmware on ${target}`); return; }
+  await fleet.update(target);
   if (quitAfterFlash) app.quit();
 }
 
-function startCube(bundled) {
-  cube = new Cube({ pairingFile: path.join(app.getPath('userData'), 'cube.json'), bundled, confirm: confirmInstall, log: (line) => log(line) });
-  cube.on('change', publish);
+/** The cubes the hub lights: the registry's, in its order. */
+function tellHub() {
+  if (hub) hub.apply('cubes', { ids: fleet.ids });
+}
+
+/** A legacy cube, updated, told its id: its sessions and its mode follow it. */
+function followRenamed({ from, to }) {
+  if (!hub) return;
+  const d = hub.display();
+  const keys = d.sessions.filter((x) => x.cube === from).map((x) => x.key);
+  const was = (d.cubes || []).find((c) => c.id === from);
+  tellHub();
+  if (was) hub.apply('cube-mode', { id: to, mode: was.mode });
+  for (const key of keys) hub.apply('assign', { key, cube: to });
+}
+
+function startCubes(bundled) {
+  const data = app.getPath('userData');
+  fleet = new Fleet({
+    registryFile: path.join(data, 'cubes.json'), pairingFile: path.join(data, 'cube.json'),
+    bundled, confirm: confirmInstall, log: (line) => log(line),
+  });
+  fleet.on('change', publish);
+  fleet.on('registry', tellHub);
+  fleet.on('renamed', followRenamed);
   // A cube answering for the first time opens the window on the setup, even at login.
-  cube.on('ready', () => { refreshSetup(); if (status.setup.pending) showWindow(); });
-  cube.on('plugged', (board) => { showWindow(); notify('TM-ONE plugged in', `Cube detected on ${board.name}.`); });
-  cube.on('unplugged', (paired) => notify('TM-ONE unplugged', paired ? 'It carries on over Bluetooth.' : 'The app keeps showing the cube.'));
-  cube.on('offer', announceOffer);
-  cube.on('updated', announceUpdated);
-  cube.start();
+  fleet.on('ready', () => { refreshSetup(); if (status.setup.pending) showWindow(); });
+  // A new cube: the window opens on naming it (the window's Add a cube).
+  fleet.on('added', (id) => { if (progress.done && fleet.newcomer === id) showWindow(); });
+  fleet.on('plugged', (board) => { showWindow(); notify('Cube plugged in', `Detected on ${board.name}.`); });
+  fleet.on('unplugged', ({ name, paired }) => notify(`${name} unplugged`, paired ? 'It carries on over Bluetooth.' : 'The app keeps showing it.'));
+  fleet.on('offer', announceOffer);
+  fleet.on('updated', announceUpdated);
+  fleet.start();
 }
 
-function announceOffer(o) {
-  notify('Update your cube', `TM-ONE can update its firmware from ${o.from} to ${o.to}.${o.usb ? '' : ' Plug it in first.'}`, showWindow);
+function announceOffer(o, name = 'your cube') {
+  notify(`Update ${name}`, `TM-ONE can update its firmware from ${o.from} to ${o.to}.${o.usb ? '' : ' Plug it in first.'}`, showWindow);
 }
 
-function announceUpdated(version) {
-  notify('Cube updated', `Firmware ${version}: it restarts, then connects again.`);
+function announceUpdated(version, name = 'The cube') {
+  notify(`${name} updated`, `Firmware ${version}: it restarts, then connects again.`);
 }
 
 // ---------------------------------------------------------------- debug
@@ -496,17 +624,19 @@ function simulate(pick) {
   simulated = debug.choose(simulated, pick);
   if (simulated === before) return;
   stopFlash();
+  if (pick === 'reset') debugEdits = {};
   log(`debug: ${pick === 'reset' ? 'back to the real status' : pick}`);
   // Being written: played from the start, as Update the Cube would.
   if (simulated.cube === 'flashing') { playFlash(); return; }
   publish();
   const s = current();
   if (simulated.app !== before.app && simulated.app === 'available') announceUpdate(s.update);
-  if (simulated.cube !== before.cube && s.offer && s.offer.action === 'update') announceOffer(s.offer);
+  const first = s.cubes && s.cubes[0];
+  if (simulated.cube !== before.cube && first && first.offer && first.offer.action === 'update') announceOffer(first.offer, first.name);
 }
 
 /**
- * Update the Cube while Debug shows a firmware to write, played as lib/cube.js does it: its progress
+ * Update the Cube while Debug shows a firmware to write, played as lib/cubes.js does it: its progress
  * (about 5 s), then the board restarts and the app connects to it again, then it is ready on its new
  * firmware. Nothing is written.
  */
@@ -521,10 +651,11 @@ function playFlash() {
     flash.progress = Math.min(1, flash.progress + 0.04);
     if (flash.progress < 1) { publish(); return; }
     clearInterval(flash.timer);
-    const { to } = current().flash;
+    const first = current().cubes[0];
+    const to = first && first.flash ? first.flash.to : '';
     simulated = { ...simulated, cube: 'connecting' };  // restarting, then connecting again
     publish();
-    announceUpdated(to);
+    announceUpdated(to, first && first.name);
     flash.timer = setTimeout(() => {
       if (fakeFlash !== flash) return;
       fakeFlash = null;
@@ -575,14 +706,16 @@ async function start() {
   }
 
   tray = new Tray(trayImage('idle'));
-  startCube(bundled);
+  startCubes(bundled);
 
   ipcMain.handle('status', () => current());
   ipcMain.handle('words', () => ({ labels: LABELS, agents: AGENTS, errors: ERRORS }));
   ipcMain.handle('connect', toolAction(false));
   ipcMain.handle('disconnect', toolAction(true));
-  ipcMain.handle('retry-link', () => cube.retry());
-  ipcMain.handle('update-cube', () => { updateCube(); });
+  ipcMain.handle('retry-link', (_e, target) => retryLink(target));
+  ipcMain.handle('update-cube', (_e, target) => { updateCube(String(target || '')); });
+  ipcMain.handle('configure-cube', (_e, id, patch) => configureCube(String(id), patch));
+  ipcMain.handle('forget-cube', (_e, id) => forgetCube(String(id)));
   ipcMain.handle('open-update', openUpdate);
   ipcMain.handle('check-updates', checkForUpdates);
   ipcMain.handle('uninstall', () => { uninstall(); });
@@ -593,8 +726,8 @@ async function start() {
 
   hub = localHub.run({
     log: (line) => log(line),
-    onState(display) { status.display = display; cube.show(display); publish(); },
-    onSound: playSound,
+    onState(display) { status.display = display; fleet.show(display); publish(); },
+    onSound: (_sound, sounds) => playSounds(sounds),
     onStatus(up, message) {
       if (up !== status.hub || message !== status.hubError) log(up ? 'hub listening on localhost:4747' : `hub not listening: ${message}`);
       status.hub = up;
@@ -602,8 +735,9 @@ async function start() {
       publish();
     },
   });
+  tellHub();
   status.display = hub.display();
-  cube.show(status.display);
+  fleet.show(status.display);
   publish();
 
   refreshAgents();
@@ -625,7 +759,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on('second-instance', showWindow);
   app.on('before-quit', (e) => {
     // Never in the middle of writing the cube's firmware: quit once it is done.
-    if (cube && cube.flashing) {
+    if (fleet && fleet.flashing) {
       e.preventDefault();
       if (!quitAfterFlash) notify('Updating the cube', 'TM-ONE quits as soon as the update is written.');
       quitAfterFlash = true;
@@ -633,17 +767,17 @@ if (!app.requestSingleInstanceLock()) {
     }
     quitting = true;
     // Say goodbye to the cube before leaving: otherwise it would show the last state for 30 s.
-    if (!released && cube && cube.ready) {
+    if (!released && fleet && fleet.ready) {
       e.preventDefault();
       released = true;
-      cube.close().finally(() => app.quit());
+      fleet.close().finally(() => app.quit());
     }
   });
   // Ctrl-C in `npm start`, `kill`, a closed terminal: Node would exit at once, without
   // before-quit, and the cube would stay lit for 30 s. Quit properly instead.
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => app.quit());
   // After the goodbye (a cube over Bluetooth hears it too): otherwise the app never exits (lib/bluetooth.js, shutdown).
-  app.on('will-quit', () => { if (cube) cube.shutdown(); });
+  app.on('will-quit', () => { if (fleet) fleet.shutdown(); });
   app.on('window-all-closed', () => { /* stay in the menu bar */ });
   app.whenReady().then(start);
 }

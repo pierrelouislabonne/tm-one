@@ -1,10 +1,10 @@
 'use strict';
 /**
- * What to say about the cube, written once for the menu bar and the window (its sidebar,
- * Cube › Connection and the setup's first step). main.js sends connection(status) with the
- * status: the window never works it out itself.
+ * What to say about a cube, written once for the menu bar and the window (its sidebar, a cube's
+ * settings and the setup's first step). main.js sends connection(cube) with each cube and board of
+ * the status (lib/cubes.js), and summary(status) for all of them: the window never works it out.
  *
- * link(status), the cube and how it is reached:
+ * link(cube), a cube (or a board) and how it is reached:
  *   tone     the dot: 'ok' | 'warn' | 'pulse' | 'search' (three dots: looking for the cube) | ''
  *   short    a few words: the menu bar item, the sidebar
  *   sub      the menu bar item's second line
@@ -46,18 +46,18 @@ function searching(b) {
 
 function link(s) {
   const bluetooth = s.via === 'bluetooth';
-  if (!s.cube && !bluetooth) {
+  if (!s.board && !bluetooth) {
     if (s.paired) return searching(s.bluetooth || { state: 'off' });
     if (s.usbError) return { tone: 'warn', short: 'USB detection unavailable', title: 'USB detection unavailable', detail: s.usbError };
-    return { tone: '', short: 'No cube plugged in', sub: 'Plug it in over USB', title: 'No cube plugged in', detail: 'Plug it in with a USB-C cable that carries data: some only charge.' };
+    return { tone: '', short: 'Not plugged in', sub: 'Plug it in over USB', title: 'Not plugged in', detail: 'Plug it in with a USB-C cable that carries data: some only charge.' };
   }
   const l = s.link || { state: 'off' };
   const over = bluetooth ? 'Bluetooth' : 'USB';
-  const where = bluetooth ? over : `${over} · ${s.cube.name}`;
+  const where = bluetooth ? over : `${over} · ${s.board.name}`;
   if (l.state === 'ready') {
     return {
       tone: 'ok', short: 'Cube connected', sub: `${over} · Firmware ${l.version}`, title: `Connected over ${over}`,
-      detail: bluetooth ? '' : wireless(s), aside: `Firmware ${l.version}`, tip: bluetooth ? '' : s.cube.path,
+      detail: bluetooth ? '' : wireless(s), aside: `Firmware ${l.version}`, tip: bluetooth ? '' : s.board.path,
     };
   }
   if (l.state === 'incompatible' && l.update === 'app') {
@@ -75,7 +75,7 @@ function link(s) {
   if (l.state === 'error') {
     return { tone: 'warn', short: 'Port unavailable', sub: where, title: 'The cube\'s port is unavailable', detail: l.message || 'Another program holds it. Close it, then try again.', retry: true };
   }
-  return { tone: 'pulse', short: 'Connecting…', sub: where, title: `Connecting over ${over}…`, aside: bluetooth ? '' : s.cube.name };
+  return { tone: 'pulse', short: 'Connecting…', sub: where, title: `Connecting over ${over}…`, aside: bluetooth ? '' : s.board.name };
 }
 
 function connection(s) {
@@ -88,6 +88,12 @@ function connection(s) {
   }
   const v = link(s);
   const o = s.offer;
+  if (s.needsId) {
+    const version = s.link && s.link.version;
+    const title = version ? `Firmware ${version} can't run next to another cube` : 'This cube can\'t run next to another one';
+    const detail = o && o.usb ? `TM-ONE can update it to ${o.to}: then it joins your other cubes.` : 'Update its firmware to use it next to your other cubes.';
+    return { ...v, tone: 'warn', short: 'Needs an update', title, detail, retry: false, byHand: !o, ...(o && o.usb ? { update: 'Update the Cube' } : {}) };
+  }
   if (!o) return v;
   if (o.action === 'install') return { ...v, detail: 'If this board is your cube\'s, TM-ONE can install its firmware: it replaces what the board runs now.', retry: false, byHand: false, update: 'Install TM-ONE' };
   if (!o.usb) return { ...v, detail: `Firmware ${o.to} is available: plug the cube in to update it.` };
@@ -95,4 +101,36 @@ function connection(s) {
   return { ...v, detail: `Firmware ${o.to} is available.`, update: 'Update the Cube' };
 }
 
-module.exports = { link, connection, percent };
+/**
+ * All the cubes in a few words: the sidebar, the menu bar's tooltip. One cube: what link() says
+ * about it. Several: how many answer. A firmware being written comes first.
+ */
+function summary(status) {
+  const cubes = status.cubes || [];
+  const boards = status.boards || [];
+  const writing = [...cubes, ...boards].find((c) => c.flash && c.flash.state === 'flashing');
+  if (writing) return { tone: 'pulse', short: 'Updating a cube…', sub: percent(writing.flash.progress) };
+  if (!cubes.length) {
+    if (boards.length) return link(boards[0]);
+    if (status.usbError) return { tone: 'warn', short: 'USB detection unavailable' };
+    return { tone: '', short: 'No cube yet', sub: 'Plug one in over USB' };
+  }
+  if (cubes.length === 1) {
+    const v = link(cubes[0]);
+    return v.tone === 'ok' ? { ...v, short: 'Cube connected' } : v;
+  }
+  const reached = cubes.filter((c) => (c.board || c.via === 'bluetooth') && c.link && c.link.state === 'ready').length;
+  if (reached === cubes.length) return { tone: 'ok', short: `${cubes.length} cubes connected` };
+  if (reached) return { tone: 'ok', short: `${reached} of ${cubes.length} cubes connected` };
+  const b = status.bluetooth || { state: 'off' };
+  if (['unauthorized', 'powered-off', 'unavailable'].includes(b.state)) return searching(b);
+  return { tone: 'search', short: 'Looking for the cubes…' };
+}
+
+/** How a cube is reached, in one word for its badge: 'USB', 'Bluetooth', or '' when it isn't. */
+function via(c) {
+  if (!c || !c.link || c.link.state !== 'ready') return '';
+  return c.via === 'bluetooth' ? 'Bluetooth' : c.board ? 'USB' : '';
+}
+
+module.exports = { link, connection, summary, via, percent };

@@ -1,11 +1,12 @@
 /*
- * TM-ONE firmware, USB and Bluetooth (v0.5).
+ * TM-ONE firmware, USB and Bluetooth (v0.6).
  *
  * Board: Seeed XIAO ESP32-S3. Receives the display from the desktop app, over USB serial or over
  * Bluetooth Low Energy (PROTOCOL.md, "USB serial" and "Bluetooth"), and shows it on an 8×8 WS2812
  * matrix, on the board's own LED, and with an optional passive buzzer.
  *
  *   App → cube   hello                      → the cube answers "tm-one 1 <version>"
+ *                id                         → "id <12 hex digits>": this cube, among several
  *                show <state> [<state>…]    1 to 4 bands: idle | done | thinking | waiting | error
  *                led <state>                the board's own LED: the state the app picked
  *                sound chime | sound ding
@@ -50,7 +51,7 @@ const bool STATUS_LED_ACTIVE_LOW = true;
 
 // ------------------------------------------------------------------ protocol
 const int PROTOCOL = 1;
-const char *VERSION = "0.5.1";  // 0.5.0: error (desktop/lib/link.js, ERROR_SINCE). 0.5.1: smooth breathing
+const char *VERSION = "0.6.0";  // 0.5.0: error (desktop/lib/link.js, ERROR_SINCE). 0.5.1: smooth breathing. 0.6.0: id
 const uint32_t STALE_MS = 30000;
 const uint8_t MAX_BANDS = 4;
 
@@ -228,6 +229,7 @@ struct LineReader {
 
 void reply(Source from, const char *text);
 void handle(char *line, Source from);
+void sendId(Source from);
 
 int stateFromName(const char *name) {
   for (uint8_t i = 0; i < STATE_COUNT; i++) if (!strcmp(name, NAMES[i])) return i;
@@ -470,6 +472,16 @@ void reply(Source from, const char *text) {
   else notifyPeer(text);
 }
 
+// "id": the chip's factory MAC address, 12 hex digits. The same over USB and Bluetooth, so that an
+// app driving several cubes knows which one it reaches: macOS never tells it a Bluetooth address.
+void sendId(Source from) {
+  uint64_t mac = ESP.getEfuseMac();
+  char text[20] = "id ";
+  for (uint8_t i = 0; i < 6; i++) sprintf(text + 3 + 2 * i, "%02x", (uint8_t)(mac >> (8 * i)));
+  strcat(text, "\n");
+  reply(from, text);
+}
+
 void handle(char *line, Source from) {
   if (!strcmp(line, "hello")) {
     char text[40];
@@ -486,6 +498,7 @@ void handle(char *line, Source from) {
     else if (!strncmp(line, "auth ", 5)) checkAuth(line + 5);
     return;
   }
+  if (!strcmp(line, "id")) { sendId(from); return; }
   if (!strcmp(line, "test")) {
     testing = true;
     testStep = -1;
