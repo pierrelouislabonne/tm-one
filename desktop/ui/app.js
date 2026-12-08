@@ -393,12 +393,33 @@ function restoreFocus(box, selector) {
 // ---------------------------------------------------------------- dragging a session onto a cube
 const DRAG_TYPE = 'application/x-tm-one-session';
 
+/**
+ * What follows the pointer: the card, tilted around the point it is held by. The browser takes a
+ * picture of it, so it is drawn off screen, with room for its corners, and removed right after.
+ */
+function tiltedGhost(card, e) {
+  const room = 20;
+  const box = card.getBoundingClientRect();
+  const x = e.clientX - box.left;
+  const y = e.clientY - box.top;
+  const copy = card.cloneNode(true);
+  delete copy.dataset.session;
+  copy.style.width = `${box.width}px`;
+  copy.style.transformOrigin = `${x}px ${y}px`;
+  const ghost = el('div', { className: 'drag-ghost', 'aria-hidden': 'true' }, copy);
+  ghost.style.padding = `${room}px`;
+  document.body.append(ghost);
+  e.dataTransfer.setDragImage(ghost, x + room, y + room);
+  setTimeout(() => ghost.remove());
+}
+
 document.addEventListener('dragstart', (e) => {
   const card = e.target.closest && e.target.closest('.card[data-session]');
   if (!card) return;
   dragging = card.dataset.session;
   e.dataTransfer.setData(DRAG_TYPE, dragging);
   e.dataTransfer.effectAllowed = 'move';
+  tiltedGhost(card, e);  // before the card fades: the picture is of it at full strength
   card.classList.add('dragging');
   document.body.classList.add('dragging-session');
 });

@@ -464,6 +464,9 @@ body.inactive .nav-item[aria-current="page"] .nav-badge { color: var(--ink2); }
 .card-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .card.ignored .card-name { color: var(--ink2); }
 .card.dragging { opacity: .4; }
+/* The picture of a card being dragged, drawn off screen. */
+.drag-ghost { position: fixed; top: -1000px; left: -1000px; pointer-events: none; }
+.drag-ghost .card { transform: rotate(4deg); }
 .agent { flex: none; width: 14px; height: 14px; fill: var(--ink2); }
 .agent.a-claude { fill: #D97757; }
 .agent.a-codex { fill: var(--ink); }
