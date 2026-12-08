@@ -482,11 +482,11 @@ body.inactive .nav-item[aria-current="page"] .nav-badge { color: var(--ink2); }
 .cube-group.drop .drop-slot { display: grid; }
 
 .add-tile {
-  flex: 1 1 0; min-width: 120px; height: 176px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  flex: 1 1 0; min-width: 120px; min-height: 176px; align-self: stretch; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
   padding: 0 10px; border: 1px dashed var(--dashed); border-radius: 10px; background: transparent; color: var(--ink); text-align: center;
 }
 button.add-tile:hover { background: var(--hover); }
-.add-tile .plus { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 14px; background: var(--plus); font-size: 17px; line-height: 1; }
+.add-tile .plus { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 14px; background: var(--plus); }
 .add-tile .plus svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; }
 .add-label { font-size: 12px; font-weight: 600; }
 .add-hint { font-size: 11px; color: var(--ink2); }

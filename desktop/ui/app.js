@@ -42,6 +42,7 @@ function icon(d, size = 16) {
   return svg;
 }
 const ICONS = {
+  plus: 'M8 3v10 M3 8h10',
   more: 'M3.5 8h0 M8 8h0 M12.5 8h0',
   go: 'M6 4.5h5.5V10 M11.5 4.5 4.5 11.5',
   terminal: 'M3.5 2.75h9a1.75 1.75 0 0 1 1.75 1.75v7a1.75 1.75 0 0 1-1.75 1.75h-9a1.75 1.75 0 0 1-1.75-1.75v-7A1.75 1.75 0 0 1 3.5 2.75Z M5 6.25 6.75 8 5 9.75 M8.75 10h2.5',
@@ -338,7 +339,7 @@ function boardTile(b) {
 /** The tile next to the cubes: Add a cube. */
 function addTile() {
   return el('button', { type: 'button', className: 'add-tile', dataset: { addCube: '' } },
-    el('span', { className: 'plus', 'aria-hidden': 'true', textContent: '+' }),
+    el('span', { className: 'plus', 'aria-hidden': 'true' }, icon(ICONS.plus)),
     el('span', { className: 'add-label', textContent: 'Add a cube' }),
     el('span', { className: 'add-hint', textContent: 'Plug it in with USB' }));
 }
