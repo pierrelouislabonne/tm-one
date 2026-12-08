@@ -514,6 +514,14 @@ body.inactive .nav-item[aria-current="page"] .nav-badge { color: var(--ink2); }
 /* Its room is always kept, so that nothing moves when a card is picked up. */
 .dragging-session .cube-group:not(.away) .drop-slot, .cube-group.drop .drop-slot { visibility: visible; }
 .cube-group.drop .drop-slot { border-style: solid; }
+/* …and a white light circles behind its slats, as on the real cube; faster under the card (app.js, syncSpin). */
+@property --swirl { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+.dragging-session .cube-group[data-cube]:not(.away) .band { visibility: hidden; }
+.dragging-session .cube-group[data-cube]:not(.away) .bands::after {
+  content: ''; position: absolute; inset: 0; animation: swirl 1.5s linear infinite;
+  background: conic-gradient(from var(--swirl), transparent 40%, rgba(255, 255, 255, .95));
+}
+@keyframes swirl { to { --swirl: 360deg; } }
 /* A card in hand: every cube that can take it is lit up. */
 .dragging-session .cube-group[data-cube]:not(.away, .drop, :has(.card.dragging)) { background: color-mix(in srgb, var(--drop) 40%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dashed) 40%, transparent); }
 
@@ -775,7 +783,7 @@ body.inactive .nav-item[aria-current="page"] .nav-badge { color: var(--ink2); }
   .setup-cube .stage { width: 200px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .s-thinking, .s-waiting, .s-error, .signal path, .dot.pulse, .dot.search::before, .band.s-idle::after { animation: none !important; }
+  .s-thinking, .s-waiting, .s-error, .signal path, .dot.pulse, .dot.search::before, .band.s-idle::after, .cube-group .bands::after { animation: none !important; }
   .cube-group, .tray { transition: none !important; }
   .leave-track { display: none; }
   .dot.search::before { --orbit: 1; }

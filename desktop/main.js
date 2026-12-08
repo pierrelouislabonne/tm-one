@@ -242,7 +242,7 @@ function createWindow() {
   // Closing hides: the app stays in the menu bar.
   win.on('close', (e) => { if (!quitting) { e.preventDefault(); win.hide(); } });
   // The window's test light only lasts while someone looks at it, on the cube and in the menu bar.
-  win.on('hide', () => { fleet.preview(null, null); updateTray(); });
+  win.on('hide', () => { fleet.preview(null, null); fleet.spin(false); updateTray(); });
   win.on('show', () => { if (previewed) fleet.preview(previewed.id, previewed.state); updateTray(); });
   // A menu bar app has no Dock icon, except while its window is open (so Cmd-Tab finds it).
   if (process.platform === 'darwin' && app.dock) {
@@ -455,6 +455,8 @@ function setupActions() {
     publish();
     return status.setup;
   });
+  // A session being dragged: the cubes' lights circle, faster on the one under it.
+  ipcMain.handle('spin', (_e, on, fast) => fleet.spin(Boolean(on), typeof fast === 'string' ? fast : null));
   // A light on one cube (Try a light, the setup), its sound with it on request; null gives it back.
   ipcMain.handle('preview', (_e, id, state, sound) => {
     const before = previewed;

@@ -500,12 +500,34 @@ document.addEventListener('dragstart', (e) => {
   tiltedGhost(card, e);  // before the card fades: the picture is of it at full strength
   card.classList.add('dragging');
   document.body.classList.add('dragging-session');
+  syncSpin();
 });
+
+/**
+ * While a card is in hand, a light circles on every cube that can take it, faster on the one under
+ * it: on screen (style.css) and on the real cubes. The speed is changed where the turn is.
+ */
+let spun = null;  // what the app was last told
+function syncSpin() {
+  let fast = null;
+  for (const group of document.querySelectorAll('.cube-group[data-cube]')) {
+    const over = Boolean(dragging) && group.classList.contains('drop');
+    if (over) fast = group.dataset.cube;
+    for (const a of group.querySelector('.bands').getAnimations({ subtree: true })) {
+      if (a.animationName === 'swirl') a.updatePlaybackRate(over ? 3 : 1);
+    }
+  }
+  const key = JSON.stringify([Boolean(dragging), fast]);
+  if (key === spun || (spun === null && !dragging)) return;
+  spun = key;
+  tm.spin(Boolean(dragging), fast);
+}
 /** The drag is over: nothing keeps showing it. */
 function endDrag() {
   dragging = null;
   document.body.classList.remove('dragging-session');
   for (const n of document.querySelectorAll('.dragging, .drop')) n.classList.remove('dragging', 'drop');
+  syncSpin();
 }
 document.addEventListener('dragend', () => {
   endDrag();
@@ -521,10 +543,11 @@ document.addEventListener('dragover', (e) => {
   e.dataTransfer.dropEffect = 'move';
   for (const n of document.querySelectorAll('.drop')) if (n !== target) n.classList.remove('drop');
   target.classList.add('drop');
+  syncSpin();
 });
 document.addEventListener('dragleave', (e) => {
   const target = dropTarget(e);
-  if (target && !target.contains(e.relatedTarget)) target.classList.remove('drop');
+  if (target && !target.contains(e.relatedTarget)) { target.classList.remove('drop'); syncSpin(); }
 });
 document.addEventListener('drop', (e) => {
   const target = dropTarget(e);

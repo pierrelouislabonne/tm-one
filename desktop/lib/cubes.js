@@ -121,6 +121,7 @@ class Fleet extends EventEmitter {
     this.boards = [];              // the boards plugged in (usb.js)
     this.display = null;
     this.previews = new Map();     // cube id → the state the window shows on it instead of its display
+    this.spinning = null;          // { fast: cube id | null } while the window drags a session
     this.announced = new Set();    // the updates already offered ('<cube>:<from>><to>')
     this.flashing = false;         // writing a firmware: nothing else may touch that port
     this.newcomer = null;
@@ -174,6 +175,17 @@ class Fleet extends EventEmitter {
       const d = this.deviceOf(x);
       if (d) d.link.preview(state || null);
     }
+  }
+
+  /** A light circles on every cube, faster on `fast`: a session is being dragged. on false stops it. */
+  spin(on, fast = null) {
+    this.spinning = on ? { fast } : null;
+    for (const d of this.devices.values()) if (d.id && !d.conflict) d.link.spin(this.spinFor(d.id));
+  }
+
+  spinFor(id) {
+    if (!this.spinning) return null;
+    return this.spinning.fast === id ? 'fast' : 'slow';
   }
 
   // ---------------------------------------------------------------- the registry, from the window
@@ -467,6 +479,7 @@ class Fleet extends EventEmitter {
     }
     d.link.show(this.displayFor(id));
     if (this.previews.has(id)) d.link.preview(this.previews.get(id));
+    if (this.spinning) d.link.spin(this.spinFor(id));
     this.emit('ready', id);
     if (d.via === 'usb') this.pairOverUsb(d);
     this.syncRadio();

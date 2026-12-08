@@ -538,6 +538,35 @@ test('link: the setup lights the cube on its own, then gives it back to the agen
   assert.equal(l.line(), 'show idle\nled idle\n', 'no preview left after quitting');
 });
 
+test('link: spins while a session is dragged, over the display, on firmware that knows how', async () => {
+  const port = fakePort({ hello: 'tm-one 1 0.7.0', id: 'f412fa001122' });
+  const l = new link.Link({ open: async () => port, keepalive: 30 });
+  l.show({ bands: ['thinking'], global: 'thinking' });
+  await l.attach('/dev/cu.usbmodem1');
+  await wait(10);
+  l.spin('slow');
+  l.spin('fast');
+  assert.deepEqual(port.written.slice(-2), ['spin slow\n', 'spin fast\n']);
+  const sent = port.written.length;
+  l.show({ bands: ['waiting'], global: 'waiting' });  // not shown over the spin
+  assert.equal(port.written.length, sent);
+  await wait(50);  // the keepalive repeats it
+  assert.ok(port.written.length > sent);
+  assert.ok(port.written.slice(sent).every((w) => w === 'spin fast\n'));
+  l.spin(null);
+  assert.equal(port.written.at(-1), 'show waiting\nled waiting\n');
+  await l.close();
+
+  const old = fakePort({ hello: 'tm-one 1 0.6.0', id: 'f412fa001122' });
+  const o = new link.Link({ open: async () => old });
+  await o.attach('/dev/cu.usbmodem1');
+  await wait(10);
+  const before = old.written.length;
+  o.spin('slow');
+  assert.equal(old.written.length, before, 'older firmware keeps its display');
+  await o.close();
+});
+
 test('link: pairs the cube over USB, and tells a firmware without Bluetooth', async () => {
   const secret = '0f'.repeat(16);
   const port = fakePort();
@@ -1016,6 +1045,18 @@ function fleetRig({ ports = {}, bundled = null, confirm, flash = async () => {},
 
 const cubeIn = (r, id) => r.fleet.status.cubes.find((c) => c.id === id);
 const lines = (port) => port.written.join('');
+
+test('cubes: every cube spins while a session is dragged, faster under it', async () => {
+  const r = fleetRig({ ports: { [board(1).path]: { hello: 'tm-one 1 0.7.0', id: A }, [board(2).path]: { hello: 'tm-one 1 0.7.0', id: B } } });
+  r.plug([board(1), board(2)], true);
+  await wait(30);
+  r.fleet.spin(true);
+  r.fleet.spin(true, B);
+  assert.match(lines(r.last(board(1).path)), /spin slow\n$/);
+  assert.match(lines(r.last(board(2).path)), /spin slow\nspin fast\n$/);
+  r.fleet.spin(false);
+  assert.match(lines(r.last(board(2).path)), /show idle\nled idle\n$/);
+});
 
 test('cubes: two cubes plugged in, each with its name, the display for the sessions on it, and its sound', async () => {
   const r = fleetRig({ ports: { [board(1).path]: { hello: 'tm-one 1 0.6.0', id: A }, [board(2).path]: { hello: 'tm-one 1 0.6.0', id: B } } });

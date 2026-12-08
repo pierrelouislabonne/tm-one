@@ -2,7 +2,7 @@
 /**
  * Talks to the cube (PROTOCOL.md, "USB serial"). One text line per message.
  *
- *   app → cube   hello | id | show <state> [<state>…] | led <state> | sound chime|ding | bye
+ *   app → cube   hello | id | show <state> [<state>…] | led <state> | spin slow|fast | sound chime|ding | bye
  *                pair <secret>                 (USB only: the cube may then be driven over Bluetooth)
  *   cube → app   tm-one <protocol> <version>   (answer to hello) | id <12 hex> (answer to id)
  *                paired (answer to pair)
@@ -29,12 +29,18 @@ const { newer } = require('./updates');
 const PROTOCOL = 1;  // the lines of PROTOCOL.md, "USB serial", that this app speaks
 const ERROR_SINCE = '0.5.0';  // the first firmware that shows `error` (firmware/tm-one/tm-one.ino)
 const ID_SINCE = '0.6.0';     // the first firmware that tells its id
+const SPIN_SINCE = '0.7.0';   // the first firmware that spins
 
 const knownVersion = (v) => /^\d+\.\d+\.\d+$/.test(String(v));
 
 /** Whether the cube running `version` tells which cube it is (`id`). */
 function tellsId(version) {
   return knownVersion(version) && !newer(ID_SINCE, version);
+}
+
+/** Whether the cube running `version` knows `spin`. */
+function spins(version) {
+  return knownVersion(version) && !newer(SPIN_SINCE, version);
 }
 
 /** A state as the cube running `version` (from its answer to hello) can show it. */
@@ -116,6 +122,7 @@ class Link {
     this.timers = [];
     this.display = null;   // what the hub wants shown
     this.override = null;  // the window's test light, shown instead (preview)
+    this.spinning = null;  // 'slow' | 'fast': a session being dragged in the window, over both (spin)
     this.status = { state: 'off' };
   }
 
@@ -217,8 +224,16 @@ class Link {
     if (this.ready) this.write(this.line());
   }
 
+  /** A light circling on the cube, 'slow' or 'fast'; null gives the display back. Older firmware keeps it. */
+  spin(speed) {
+    const before = this.line();
+    this.spinning = speed;
+    if (this.ready && this.line() !== before) this.write(this.line());
+  }
+
   /** What the cube should show now, as its firmware can show it. */
   line() {
+    if (this.spinning && spins(this.status.version)) return `spin ${this.spinning}\n`;
     const shown = this.override ? { bands: [this.override], global: this.override } : this.display;
     return displayLines(shown, this.status.version);
   }
@@ -304,4 +319,4 @@ class Link {
   }
 }
 
-module.exports = { Link, PROTOCOL, ERROR_SINCE, ID_SINCE, BYE, showLine, ledLine, displayLines, forFirmware, tellsId, soundLine, parseHello, parseId, devicePath };
+module.exports = { Link, PROTOCOL, ERROR_SINCE, ID_SINCE, SPIN_SINCE, BYE, showLine, ledLine, displayLines, forFirmware, tellsId, soundLine, parseHello, parseId, devicePath };

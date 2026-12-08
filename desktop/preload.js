@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld('tmOne', {
   // The first-run setup: its progress ({ done, cube }), the light it puts on the cube, open at login.
   saveSetup: (patch) => ipcRenderer.invoke('setup', patch),
   preview: (id, state, sound) => ipcRenderer.invoke('preview', id, state, sound),  // a light on one cube; null gives it back
+  spin: (on, fast) => ipcRenderer.invoke('spin', on, fast),  // while a session is dragged; fast: the cube under it
   setLogin: (on) => ipcRenderer.invoke('login', on),
   // Debug (lib/debug.js), from a clone: its groups (null when off), and a box ticked or unticked.
   debug: () => ipcRenderer.invoke('debug'),

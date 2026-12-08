@@ -1,5 +1,5 @@
 /*
- * TM-ONE firmware, USB and Bluetooth (v0.6).
+ * TM-ONE firmware, USB and Bluetooth (v0.7).
  *
  * Board: Seeed XIAO ESP32-S3. Receives the display from the desktop app, over USB serial or over
  * Bluetooth Low Energy (PROTOCOL.md, "USB serial" and "Bluetooth"), and shows it on an 8×8 WS2812
@@ -9,6 +9,7 @@
  *                id                         → "id <12 hex digits>": this cube, among several
  *                show <state> [<state>…]    1 to 4 bands: idle | done | thinking | waiting | error
  *                led <state>                the board's own LED: the state the app picked
+ *                spin slow | spin fast      a session is being dragged: a white light circles, until "show"
  *                sound chime | sound ding
  *                bye                        the app is leaving: back to the white dot
  *   USB only     pair <secret>              the app that may drive the cube over Bluetooth → "paired"
@@ -51,7 +52,7 @@ const bool STATUS_LED_ACTIVE_LOW = true;
 
 // ------------------------------------------------------------------ protocol
 const int PROTOCOL = 1;
-const char *VERSION = "0.6.0";  // 0.5.0: error (desktop/lib/link.js, ERROR_SINCE). 0.5.1: smooth breathing. 0.6.0: id
+const char *VERSION = "0.7.0";  // 0.5.0: error (desktop/lib/link.js, ERROR_SINCE). 0.5.1: smooth breathing. 0.6.0: id. 0.7.0: spin
 const uint32_t STALE_MS = 30000;
 const uint8_t MAX_BANDS = 4;
 
@@ -77,6 +78,7 @@ State bands[MAX_BANDS] = { IDLE };
 uint8_t bandCount = 1;
 State led = IDLE;  // the board's own LED ("led" line)
 uint32_t lastMessage = 0;  // the app's last valid line; 0 when it isn't talking: the white dot
+uint16_t spinMs = 0;       // the "spin" line: one turn's duration; 0 when not spinning
 
 // Wiring test ("test" line): lights 1 LED through D0, 2 through D1 … 11 through D10, 3 s each,
 // until the next "show" line. The number of lit LEDs tells which pin the matrix is on.
@@ -173,6 +175,25 @@ void renderDot(uint32_t now) {
     }
   matrix.show();
   statusLed(lastMessage ? level(led, now) : 0);  // the board LED still follows the app's "led" line
+}
+
+// A white light circling the middle, its tail fading behind it. The turn is added up frame by
+// frame, so that it doesn't jump when its speed changes.
+void renderSpin(uint32_t now) {
+  static float turn = 0;
+  static uint32_t last = 0;
+  turn = fmodf(turn + (float)(now - last) / spinMs, 1.0f);
+  last = now;
+  for (uint8_t y = 0; y < MATRIX_H; y++)
+    for (uint8_t x = 0; x < MATRIX_W; x++) {
+      float a = atan2f(y - (MATRIX_H - 1) / 2.0f, x - (MATRIX_W - 1) / 2.0f) / (2 * PI);  // -0.5 to 0.5
+      float behind = fmodf(turn - a + 2.0f, 1.0f);  // how far behind the head, in turns
+      float k = max(0.0f, 1.0f - behind / 0.6f);
+      float v = 160 * k * k;
+      put(pixel(x, y), v, v, v);
+    }
+  matrix.show();
+  statusLed(level(led, now));
 }
 
 void statusLed(float k) {
@@ -505,6 +526,12 @@ void handle(char *line, Source from) {
     testSince = millis();
     return;
   }
+  if (!strcmp(line, "spin slow") || !strcmp(line, "spin fast")) {
+    stopTest();
+    spinMs = !strcmp(line, "spin fast") ? 500 : 1500;
+    lastMessage = millis();
+    return;
+  }
   if (!strncmp(line, "show ", 5)) {
     stopTest();
     State next[MAX_BANDS];
@@ -515,6 +542,7 @@ void handle(char *line, Source from) {
       next[n++] = (State)s;
     }
     if (!n) return;
+    spinMs = 0;
     memcpy(bands, next, sizeof(next));
     bandCount = n;
     led = next[0];  // until the "led" line that follows: right with a single band, for apps that never send it
@@ -532,7 +560,7 @@ void handle(char *line, Source from) {
   if (!strcmp(line, "sound ding")) { play(DING, 1); lastMessage = millis(); return; }
   if (!strcmp(line, "bye")) {  // the app is quitting: back to the white dot, no 30 s wait
     stopTest();
-    bands[0] = IDLE; bandCount = 1; led = IDLE; lastMessage = 0;
+    bands[0] = IDLE; bandCount = 1; led = IDLE; lastMessage = 0; spinMs = 0;
     return;
   }
 }
@@ -575,12 +603,13 @@ void loop() {
   uint32_t now = millis();
   if (peer.connected && !peer.authed && now - peer.since > AUTH_MS) dropPeer();
   if (lastMessage && now - lastMessage > STALE_MS) {
-    bands[0] = IDLE; bandCount = 1; led = IDLE; lastMessage = 0;
+    bands[0] = IDLE; bandCount = 1; led = IDLE; lastMessage = 0; spinMs = 0;
   }
   updateSound(now);
   if (now - lastFrame >= 5) {  // 200 frames per second, for the dithering (a frame takes about 2 ms)
     lastFrame = now;
     if (testing) renderTest(now);
+    else if (spinMs) renderSpin(now);
     else if (nothingToShow()) renderDot(now);
     else render(now);
   }
