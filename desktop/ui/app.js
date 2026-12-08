@@ -325,7 +325,7 @@ function cubeGroup(s, c, sessions) {
     !on && c.leaves && mine.length ? leaveTimer(c.leaves) : null,
     el('div', { className: 'cards', dataset: { dropCube: c.id } },
       ...mine.map(sessionCard),
-      el('div', { className: 'drop-slot', 'aria-hidden': 'true', textContent: 'Drop to add' })));
+      el('div', { className: 'drop-slot', 'aria-hidden': 'true', textContent: 'Drop a session' })));
 }
 
 /** Something plugged in that isn't a cube TM-ONE can drive yet: what it is, and the one thing to do. */
@@ -505,12 +505,17 @@ document.addEventListener('dragstart', (e) => {
   e.dataTransfer.effectAllowed = 'move';
   tiltedGhost(card, e);  // before the card fades: the picture is of it at full strength
   card.classList.add('dragging');
-  document.body.classList.add('dragging-session');
+  // Next frame: the slots it shows move the cards, which cancels a drag that is only starting.
+  requestAnimationFrame(() => { if (dragging) document.body.classList.add('dragging-session'); });
 });
-document.addEventListener('dragend', () => {
+/** The drag is over: nothing keeps showing it. */
+function endDrag() {
   dragging = null;
   document.body.classList.remove('dragging-session');
   for (const n of document.querySelectorAll('.dragging, .drop')) n.classList.remove('dragging', 'drop');
+}
+document.addEventListener('dragend', () => {
+  endDrag();
   if (current) renderCubes(current);
 });
 
@@ -533,8 +538,7 @@ document.addEventListener('drop', (e) => {
   const key = e.dataTransfer.getData(DRAG_TYPE);
   if (!target || !key) return;
   e.preventDefault();
-  target.classList.remove('drop');
-  dragging = null;
+  endDrag();  // here too: the card may be drawn again before its dragend, which then never gets here
   act(tm.assign(key, target.dataset.cube || null));
 });
 
