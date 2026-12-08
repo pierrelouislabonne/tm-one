@@ -1379,11 +1379,14 @@ test('absence: a cube out of reach for a while lets its sessions go, a short gap
   const ready = { link: { state: 'ready' }, board: { path: '/dev/x' } };
   const away = { link: { state: 'off' } };
   assert.deepEqual(a.check([{ id: 'desk', ...ready }], 0), []);
+  assert.equal(a.countdown('desk'), null, 'within reach: no countdown');
   assert.deepEqual(a.check([{ id: 'desk', ...away }], 1000), [], 'just gone');
+  assert.deepEqual(a.countdown('desk'), { at: 21000, of: 20000 });
   assert.deepEqual(a.check([{ id: 'desk', link: { state: 'ready' }, via: 'bluetooth' }], 15000), [], 'back over Bluetooth in time');
   assert.deepEqual(a.check([{ id: 'desk', ...away }], 16000), []);
   assert.deepEqual(a.check([{ id: 'desk', ...away }], 36000), ['desk'], 'gone for 20 s');
   assert.deepEqual(a.check([{ id: 'desk', ...away }], 60000), [], 'reported once');
+  assert.equal(a.countdown('desk'), null, 'already let go');
   assert.deepEqual(a.check([{ id: 'desk', ...ready }], 61000), []);
   assert.deepEqual(a.check([{ id: 'desk', ...away, flash: { state: 'flashing' } }], 62000), [], 'being updated');
   assert.deepEqual(a.check([{ id: 'desk', ...away, flash: { state: 'flashing' } }], 99000), []);

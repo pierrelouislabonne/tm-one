@@ -447,6 +447,12 @@ body.inactive .nav-item[aria-current="page"] .nav-badge { color: var(--ink2); }
 .group-label .status { font-size: 11px; color: var(--ink2); }
 .group-label .status.t-warn { color: var(--warn-ink); }
 .cube-group .cards { align-self: stretch; display: flex; flex-direction: column; gap: 6px; }
+/* The time left before an unreached cube lets its sessions go. */
+.leave { align-self: stretch; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.leave-text { font-size: 11px; color: var(--warn-ink); font-variant-numeric: tabular-nums; }
+.leave-track { align-self: stretch; height: 3px; border-radius: 2px; overflow: hidden; background: var(--card-edge); }
+.leave-bar { display: block; height: 100%; background: var(--warn-ink); transform-origin: left; animation: drain linear both; }
+@keyframes drain { to { transform: scaleX(0); } }
 
 /* A session, as a card: its state's dot, its name, its agent's mark. Dragged onto a cube to light it. */
 .card {
@@ -731,6 +737,7 @@ button.add-tile:hover { background: var(--hover); }
 @media (prefers-reduced-motion: reduce) {
   .s-thinking, .s-waiting, .s-error, .signal path, .dot.pulse, .dot.search::before, .band.s-idle::after { animation: none !important; }
   .cube-group, .tray { transition: none !important; }
+  .leave-track { display: none; }
   .dot.search::before { --orbit: 1; }
   .signal path { opacity: .8; }
   .switch, .switch .knob, .band { transition: none !important; }

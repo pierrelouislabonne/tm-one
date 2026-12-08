@@ -159,7 +159,10 @@ function since(node, ms, format = '{t}') {
   node.dataset.format = format;
   node.textContent = format.replace('{t}', ago(ms));
 }
+/** The seconds left before `ms`. */
+const left = (ms) => `${Math.max(0, Math.ceil((ms - Date.now()) / 1000))} s`;
 setInterval(() => {
+  for (const n of document.querySelectorAll('[data-until]')) n.textContent = `Unlinks in ${left(Number(n.dataset.until))}`;
   for (const n of document.querySelectorAll('[data-since]')) n.textContent = (n.dataset.format || '{t}').replace('{t}', ago(Number(n.dataset.since)));
 }, 1000);
 
@@ -263,6 +266,16 @@ function sessionCard(x) {
   agentMark(x.agent));
 }
 
+/** A cube out of reach with sessions on it: the time left before they come off it, counted and drawn. */
+function leaveTimer({ at, of }) {
+  const bar = el('span', { className: 'leave-bar' });
+  bar.style.animationDuration = `${of}ms`;
+  bar.style.animationDelay = `${Math.min(0, at - Date.now() - of)}ms`;  // drawn again, it resumes where it was
+  return el('div', { className: 'leave', title: 'Unless the cube is back, its sessions go to Untracked Sessions' },
+    el('span', { className: 'leave-text', textContent: `Unlinks in ${left(at)}`, dataset: { until: String(at) } }),
+    el('span', { className: 'leave-track', 'aria-hidden': 'true' }, bar));
+}
+
 /**
  * One cube, as the design draws it: how it is reached, its tools (its settings, its chime on this
  * computer), the cube on screen in its finish and light, its name and state, the sessions on it.
@@ -288,6 +301,7 @@ function cubeGroup(s, c, sessions) {
     el('div', { className: 'group-label' },
       el('span', { className: 'name', textContent: c.name }),
       el('span', { className: `status${on ? '' : ` t-${v.tone}`}`, title: on ? '' : v.title }, ...tagged(status))),
+    !on && c.leaves && mine.length ? leaveTimer(c.leaves) : null,
     el('div', { className: 'cards', dataset: { dropCube: c.id } },
       ...mine.map(sessionCard),
       el('div', { className: 'drop-slot', 'aria-hidden': 'true', textContent: 'Drop to add' })));

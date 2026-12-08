@@ -576,6 +576,12 @@ class Absence {
     this.since = new Map();   // id → when it went out of reach, or null once reported
   }
 
+  /** When this cube lets its sessions go (`at`, after `of` ms in all), or null: within reach, or already done. */
+  countdown(id) {
+    const since = this.since.get(id);
+    return since === undefined || since === null ? null : { at: since + this.grace, of: this.grace };
+  }
+
   /** The status' cubes, now: the ids out of reach for `grace` ms, each reported once until it is back. */
   check(cubes, now = Date.now()) {
     const gone = [];

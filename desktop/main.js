@@ -75,7 +75,7 @@ function current() {
   }
   return {
     ...s,
-    cubes: (s.cubes || []).map((c) => ({ ...c, connection: view.connection(c) })),
+    cubes: (s.cubes || []).map((c) => ({ ...c, connection: view.connection(c), leaves: absence.countdown(c.id) })),
     boards: (s.boards || []).map((b) => ({ ...b, connection: view.connection(b) })),
     summary: view.summary(s),
   };
@@ -576,7 +576,6 @@ async function updateCube(target) {
   if (quitAfterFlash) app.quit();
 }
 
-/** The cubes the hub lights: the registry's, in its order. */
 /** A cube out of reach for a while: the sessions on it go back to Untracked Sessions. */
 const absence = new Absence();
 function dropAbsent() {
@@ -591,6 +590,7 @@ function dropAbsent() {
   }
 }
 
+/** The cubes the hub lights: the registry's, in its order. */
 function tellHub() {
   if (hub) hub.apply('cubes', { ids: fleet.ids });
 }
@@ -612,9 +612,9 @@ function startCubes(bundled) {
     registryFile: path.join(data, 'cubes.json'), pairingFile: path.join(data, 'cube.json'),
     bundled, confirm: confirmInstall, log: (line) => log(line),
   });
+  fleet.on('change', dropAbsent);  // before publish, which carries the countdown it starts
   fleet.on('change', publish);
-  fleet.on('change', dropAbsent);
-  setInterval(dropAbsent, 5000).unref();
+  setInterval(dropAbsent, 1000).unref();  // on time with the countdown the window shows
   fleet.on('registry', tellHub);
   fleet.on('renamed', followRenamed);
   // A cube answering for the first time opens the window on the setup, even at login.
