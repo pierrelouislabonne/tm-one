@@ -297,8 +297,8 @@ function firmwareNotice(c) {
 }
 
 /**
- * One cube, as the design draws it: how it is reached, its tools (its settings, its chime on this
- * computer), the cube on screen in its finish and light, its name and state, its firmware update, the sessions on it.
+ * One cube, as the design draws it: a line with how it is reached and its tools (its settings, its chime
+ * on this computer), the cube on screen in its finish and light, its name and state, its firmware update, the sessions on it.
  */
 function cubeGroup(s, c, sessions) {
   const light = lightOf(s, c.id);
@@ -307,16 +307,16 @@ function cubeGroup(s, c, sessions) {
   const status = on ? LABELS[light.global] : v.short;
   const mine = sessions.filter((x) => x.cube === c.id);
   return el('section', { className: `cube-group${on ? '' : ' away'}`, dataset: { cube: c.id }, 'aria-label': `${c.name}: ${status}` },
-    viaBadge(c),
-    el('button', {
-      type: 'button', className: `cube-tool gear${popover.id === c.id ? ' open' : ''}`, title: `${c.name} settings`,
-      'aria-label': `${c.name} settings`, 'aria-haspopup': 'dialog', 'aria-expanded': String(popover.id === c.id), dataset: { cubeSettings: c.id },
-    }, drawing('gear')),
-    el('button', {
-      type: 'button', className: `cube-tool sound${c.sound ? ' on' : ''}`, 'aria-pressed': String(Boolean(c.sound)),
-      title: c.sound ? 'A chime on this computer when this cube needs you' : 'No chime on this computer for this cube',
-      'aria-label': `Sound on this computer for ${c.name}`, dataset: { cubeSound: c.id },
-    }, drawing(c.sound ? 'soundOn' : 'soundOff')),
+    el('div', { className: 'cube-head' }, viaBadge(c),
+      el('button', {
+        type: 'button', className: `cube-tool gear${popover.id === c.id ? ' open' : ''}`, title: `${c.name} settings`,
+        'aria-label': `${c.name} settings`, 'aria-haspopup': 'dialog', 'aria-expanded': String(popover.id === c.id), dataset: { cubeSettings: c.id },
+      }, drawing('gear')),
+      el('button', {
+        type: 'button', className: `cube-tool sound${c.sound ? ' on' : ''}`, 'aria-pressed': String(Boolean(c.sound)),
+        title: c.sound ? 'A chime on this computer when this cube needs you' : 'No chime on this computer for this cube',
+        'aria-label': `Sound on this computer for ${c.name}`, dataset: { cubeSound: c.id },
+      }, drawing(c.sound ? 'soundOn' : 'soundOff'))),
     el('div', { className: 'mini' }, cubeFace(c.finish, light.bands, `${c.name}: ${LOOKS[light.global].toLowerCase()}`)),
     el('div', { className: 'group-label' },
       el('span', { className: 'name', textContent: c.name }),
@@ -333,7 +333,7 @@ function boardTile(b) {
   const v = b.connection;
   const action = v.update ? ['updateCube', v.update] : v.retry ? ['retry', 'Try Again'] : null;
   return el('section', { className: 'cube-group board', dataset: { motion: `board:${b.key}` }, 'aria-label': v.short, title: v.detail || '' },
-    viaBadge(b),
+    el('div', { className: 'cube-head' }, viaBadge(b)),
     el('div', { className: 'mini' }, cubeFace('graphite', ['idle'], v.short)),
     el('div', { className: 'group-label' },
       el('span', { className: 'name', textContent: b.board ? b.board.name : 'Over Bluetooth' }),
@@ -579,8 +579,8 @@ function placePopover() {
 window.addEventListener('resize', () => { if (popover.id) placePopover(); });
 
 /**
- * The design's settings (Try a light, Several sessions at once), then the cube's own: its name
- * (saved on Enter or on leaving the field), its finish, how it is reached (with its firmware update
+ * The cube's name (saved on Enter or on leaving the field) and finish, then Try a light and
+ * Several sessions at once, how it is reached (with its firmware update
  * or a way to try again, when there is one), and forgetting it.
  */
 function renderPopover(s) {
@@ -596,6 +596,10 @@ function renderPopover(s) {
   const draft = typing && { value: typing.value, start: typing.selectionStart, end: typing.selectionEnd };
   box.setAttribute('aria-label', `${c.name} settings`);
   box.replaceChildren(
+    el('label', { className: 'pop-title', htmlFor: 'popName', textContent: 'Name' }),
+    el('input', { type: 'text', id: 'popName', className: 'field pop-field', value: c.name, maxLength: 24, spellcheck: false, placeholder: 'Desk, Studio, Kitchen…', dataset: { cubeName: c.id } }),
+    el('div', { className: 'pop-row' }, el('span', { className: 'pop-title', textContent: 'Finish' }), finishPicker(c.finish, c.id)),
+    el('div', { className: 'pop-sep' }),
     el('span', { className: 'pop-title', textContent: 'Try a light' }),
     el('span', { className: 'pop-help', textContent: `Preview a state on ${c.name}.` }),
     el('div', { className: 'pop-try' }, ...['thinking', 'waiting', 'done'].map((st) => el('button', {
@@ -606,10 +610,6 @@ function renderPopover(s) {
     el('span', { className: 'segment pop-segment', role: 'group', 'aria-label': 'Several sessions at once' },
       ...Object.entries(MODES).map(([m, [label]]) => el('button', { type: 'button', 'aria-pressed': String(mode === m), textContent: label, dataset: { cubeMode: c.id, mode: m } }))),
     el('span', { className: 'pop-help', textContent: MODES[mode][1] }),
-    el('div', { className: 'pop-sep' }),
-    el('label', { className: 'pop-title', htmlFor: 'popName', textContent: 'Name' }),
-    el('input', { type: 'text', id: 'popName', className: 'field pop-field', value: c.name, maxLength: 24, spellcheck: false, placeholder: 'Desk, Studio, Kitchen…', dataset: { cubeName: c.id } }),
-    el('div', { className: 'pop-row' }, el('span', { className: 'pop-title', textContent: 'Finish' }), finishPicker(c.finish, c.id)),
     el('div', { className: 'pop-sep' }),
     el('div', { className: 'pop-connection' },
       el('span', { className: `dot ${v.tone}`, 'aria-hidden': 'true' }),
