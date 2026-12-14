@@ -434,8 +434,8 @@ body.inactive .nav-item[aria-current="page"] .nav-badge { color: var(--ink2); }
 /* A firmware to write: an orange dot on the gear. */
 .cube-tool.gear.update { position: relative; }
 .cube-tool.gear.update::after { content: ''; position: absolute; top: -1px; right: -1px; width: 6px; height: 6px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 1.5px var(--window); }
-.cube-tool.sound { color: var(--ink2); }
-.cube-tool.sound.on { background: var(--tool-on); color: var(--ink); }
+.cube-tool.sound, .cube-tool.magnet { color: var(--ink2); }
+.cube-tool.sound.on, .cube-tool.magnet.on { background: var(--tool-on); color: var(--ink); }
 .cube-tool.gear.open { background: var(--open); color: var(--open-ink); }
 .cube-tool .drawing { width: 12px; height: 12px; }
 .cube-tool.sound .drawing { width: 13px; height: 13px; }

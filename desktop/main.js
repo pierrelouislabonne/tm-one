@@ -76,7 +76,7 @@ function current() {
   const busy = Boolean(view.writing(s));
   return {
     ...s,
-    cubes: (s.cubes || []).map((c) => ({ ...c, connection: view.connection(c, { busy }), leaves: absence.countdown(c.id) })),
+    cubes: (s.cubes || []).map((c) => ({ ...c, magnet: Boolean(((s.display && s.display.cubes) || []).find((x) => x.id === c.id)?.magnet), connection: view.connection(c, { busy }), leaves: absence.countdown(c.id) })),
     boards: (s.boards || []).map((b) => ({ ...b, connection: view.connection(b, { busy }) })),
     summary: view.summary(s),
   };
@@ -373,6 +373,7 @@ function retryLink(target) {
 function hubActions() {
   ipcMain.handle('mode', (_e, mode) => hub.apply('mode', { mode }));
   ipcMain.handle('cube-mode', (_e, id, mode) => (simulatedCube(id) ? null : hub.apply('cube-mode', { id: String(id), mode })));
+  ipcMain.handle('cube-magnet', (_e, id, on) => (simulatedCube(id) ? null : hub.apply('cube-magnet', { id: String(id), on: on === true })));
   ipcMain.handle('assign', (_e, key, cube) => assign(String(key), cube ? String(cube) : null));
   ipcMain.handle('session-menu', (_e, key) => sessionMenu(String(key)));
   ipcMain.handle('focus-session', (_e, key) => bringForward(String(key)));
@@ -606,6 +607,7 @@ function followRenamed({ from, to }) {
   const was = (d.cubes || []).find((c) => c.id === from);
   tellHub();
   if (was) hub.apply('cube-mode', { id: to, mode: was.mode });
+  if (was && was.magnet) hub.apply('cube-magnet', { id: to, on: true });
   for (const key of keys) hub.apply('assign', { key, cube: to });
 }
 

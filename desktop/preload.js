@@ -18,6 +18,7 @@ contextBridge.exposeInMainWorld('tmOne', {
   uninstall: () => ipcRenderer.invoke('uninstall'),  // asks first, in a native dialog
   // The settings kept by the local hub. Each returns the new display, or null.
   setMode: (mode) => ipcRenderer.invoke('mode', mode),
+  cubeMagnet: (id, on) => ipcRenderer.invoke('cube-magnet', id, on),  // a cube's magnet: every new session goes on it
   cubeMode: (id, mode) => ipcRenderer.invoke('cube-mode', id, mode),  // one cube's: priority or bands
   assign: (key, cube) => ipcRenderer.invoke('assign', key, cube),  // a session on a cube (its id), or on none (null)
   sessionMenu: (key) => ipcRenderer.invoke('session-menu', key),  // a native menu: its cube, ignore its project, or follow it again

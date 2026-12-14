@@ -219,8 +219,8 @@ test('cubes: a session lights a cube only once put on it, each cube in its own m
   let d = t.display();
   assert.equal(d.global, 'waiting', 'global stays every followed session, cube or not');
   assert.deepEqual(d.cubes, [
-    { id: 'desk', mode: 'priority', global: 'idle', bands: ['idle'] },
-    { id: 'studio', mode: 'priority', global: 'idle', bands: ['idle'] },
+    { id: 'desk', mode: 'priority', magnet: false, global: 'idle', bands: ['idle'] },
+    { id: 'studio', mode: 'priority', magnet: false, global: 'idle', bands: ['idle'] },
   ], 'nothing on a cube until put there');
   assert.ok(d.sessions.every((s) => s.cube === ''));
 
@@ -232,7 +232,7 @@ test('cubes: a session lights a cube only once put on it, each cube in its own m
   assert.equal(d.sessions.find((s) => s.key === 'claude:b').cube, 'desk');
 
   t.setCubeMode('desk', 'bands');
-  assert.deepEqual(t.display().cubes[0], { id: 'desk', mode: 'bands', global: 'waiting', bands: ['waiting', 'thinking'] });
+  assert.deepEqual(t.display().cubes[0], { id: 'desk', mode: 'bands', magnet: false, global: 'waiting', bands: ['waiting', 'thinking'] });
   assert.equal(t.display().mode, 'priority', 'the global mode is left alone');
 
   assert.equal(t.assign('claude:a', 'kitchen'), null, 'a cube the app doesn\'t know');
@@ -301,13 +301,27 @@ test('cubes: each cube rings for the sessions on it', () => {
   assert.deepEqual(heard, [[null, {}]], 'putting a done session on a cube doesn\'t ring');
 });
 
+test('cubes: a magnet puts every new session on its cube, one cube at a time', () => {
+  const t = new TmOne();
+  t.setCubes(['desk', 'studio']);
+  t.hook(ev('UserPromptSubmit', 'old'));
+  t.setCubeMagnet('desk', true);
+  t.setCubeMagnet('studio', true);
+  t.hook(ev('UserPromptSubmit', 'new'));
+  const cube = (k) => t.display().sessions.find((s) => s.key === k).cube;
+  assert.equal(cube('claude:old'), '', 'sessions already there stay put');
+  assert.equal(cube('claude:new'), 'studio', 'the last magnet on wins');
+  assert.deepEqual(t.display().cubes.map((c) => c.magnet), [false, true]);
+  assert.equal(new TmOne(JSON.parse(JSON.stringify(t.exportSettings()))).display().cubes[1].magnet, true, 'kept with the settings');
+});
+
 test('cubes: their modes are saved with the settings, and read back', () => {
   const t = new TmOne();
   t.setCubes(['desk', 'studio']);
   t.setCubeMode('studio', 'bands');
   const saved = t.exportSettings();
-  assert.deepEqual(saved.cubes, { desk: { mode: 'priority' }, studio: { mode: 'bands' } });
+  assert.deepEqual(saved.cubes, { desk: { mode: 'priority', magnet: false }, studio: { mode: 'bands', magnet: false } });
   const again = new TmOne(JSON.parse(JSON.stringify(saved)));
   assert.deepEqual(again.display().cubes.map((c) => [c.id, c.mode]), [['desk', 'priority'], ['studio', 'bands']]);
-  assert.deepEqual(new TmOne({ cubes: { 'Bad Id': {}, ok: null } }).display().cubes, [{ id: 'ok', mode: 'priority', global: 'idle', bands: ['idle'] }]);
+  assert.deepEqual(new TmOne({ cubes: { 'Bad Id': {}, ok: null } }).display().cubes, [{ id: 'ok', mode: 'priority', magnet: false, global: 'idle', bands: ['idle'] }]);
 });

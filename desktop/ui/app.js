@@ -53,6 +53,9 @@ const ICONS = {
  * each with its own place; `line` ones are stroked, the others filled, in the colour of the text.
  */
 const DRAWINGS = {
+  magnet: [15, [
+    { 'fill-rule': 'evenodd', 'clip-rule': 'evenodd', d: 'M10.3285 1.13607C10.1332 0.940809 9.81662 0.940808 9.62136 1.13607C9.42609 1.33133 9.42609 1.64792 9.62136 1.84318L10.2744 2.49619L5.42563 6.13274L4.31805 5.02516C4.12279 4.8299 3.80621 4.8299 3.61095 5.02516C3.41569 5.22042 3.41569 5.537 3.61095 5.73226L5.02516 7.14648L6.08582 8.20714L2.81545 11.4775C2.62019 11.6728 2.62019 11.9894 2.81545 12.1846C3.01072 12.3799 3.3273 12.3799 3.52256 12.1846L6.79293 8.91425L7.85359 9.97491L9.2678 11.3891C9.46306 11.5844 9.77965 11.5844 9.97491 11.3891C10.1702 11.1939 10.1702 10.8773 9.97491 10.682L8.86733 9.57443L12.5039 4.7257L13.1569 5.37871C13.3522 5.57397 13.6687 5.57397 13.864 5.37871C14.0593 5.18345 14.0593 4.86687 13.864 4.6716L12.8033 3.61094L11.3891 2.19673L10.3285 1.13607ZM6.13992 6.84702L10.9887 3.21047L11.7896 4.01142L8.15305 8.86015L6.13992 6.84702Z' },
+  ]],
   gear: [14, [
     { line: true, transform: 'translate(.48 .48)', d: 'M11.34 5.19L13.04 5.53L13.04 7.51L11.34 7.85L10.87 8.98L11.84 10.43L10.43 11.84L8.98 10.87L7.85 11.34L7.51 13.04L5.53 13.04L5.19 11.34L4.06 10.87L2.61 11.84L1.2 10.43L2.17 8.98L1.7 7.85L0 7.51L0 5.53L1.7 5.19L2.17 4.06L1.2 2.61L2.61 1.2L4.06 2.17L5.19 1.7L5.53 0L7.51 0L7.85 1.7L8.98 2.17L10.43 1.2L11.84 2.61L10.87 4.06L11.34 5.19Z' },
     { line: true, transform: 'translate(4.9 4.9)', d: 'M3.6 2.1C3.6 2.928 2.928 3.6 2.1 3.6C1.272 3.6 0.6 2.928 0.6 2.1C0.6 1.272 1.272 0.6 2.1 0.6C2.928 0.6 3.6 1.272 3.6 2.1' },
@@ -321,7 +324,12 @@ function cubeGroup(s, c, sessions) {
         type: 'button', className: `cube-tool sound${c.sound ? ' on' : ''}`, 'aria-pressed': String(Boolean(c.sound)),
         title: c.sound ? 'A chime on this computer when this cube needs you' : 'No chime on this computer for this cube',
         'aria-label': `Sound on this computer for ${c.name}`, dataset: { cubeSound: c.id },
-      }, drawing(c.sound ? 'soundOn' : 'soundOff'))),
+      }, drawing(c.sound ? 'soundOn' : 'soundOff')),
+      el('button', {
+        type: 'button', className: `cube-tool magnet${c.magnet ? ' on' : ''}`, 'aria-pressed': String(Boolean(c.magnet)),
+        title: c.magnet ? 'Every new session goes on this cube' : 'New sessions are not put on this cube',
+        'aria-label': `Put every new session on ${c.name}`, dataset: { cubeMagnet: c.id },
+      }, drawing('magnet'))),
     !on && c.leaves && mine.length ? leaveTimer(c.leaves) : null,
     el('div', { className: 'cards', dataset: { dropCube: c.id } },
       ...mine.map(sessionCard),
@@ -457,7 +465,7 @@ function renderCubes(s) {
 function focusKey(box) {
   const a = document.activeElement;
   if (!a || !box.contains(a)) return null;
-  for (const k of ['session', 'cubeSettings', 'cubeSound', 'updateCube', 'retry', 'addCube']) {
+  for (const k of ['session', 'cubeSettings', 'cubeSound', 'cubeMagnet', 'updateCube', 'retry', 'addCube']) {
     if (k in a.dataset) return `[data-${k.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}="${CSS.escape(a.dataset[k])}"]`;
   }
   return null;
@@ -1507,6 +1515,7 @@ $('home').addEventListener('click', (e) => {
   if ('addCube' in b.dataset) openAdding();
   if (b.dataset.cubeSettings) openPopover(b.dataset.cubeSettings, b);
   if (b.dataset.cubeSound) toggleSound(b.dataset.cubeSound);
+  if (b.dataset.cubeMagnet) { const m = cubeById(current, b.dataset.cubeMagnet); if (m) tm.cubeMagnet(m.id, !m.magnet); }
   if (b.dataset.retry) tm.retryLink(b.dataset.retry);
   if (b.dataset.updateCube) tm.updateCube(b.dataset.updateCube);
   if (b.dataset.cubeMenu) openDropdown(b.dataset.cubeMenu, b);

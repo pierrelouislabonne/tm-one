@@ -119,7 +119,8 @@ class TmOne {
     // The cubes the app knows, in its order, each with its own mode (saved in the settings).
     this.cubes = new Map(Object.entries(options.cubes || {})
       .filter(([id]) => CUBE_ID.test(id))
-      .map(([id, c]) => [id, { mode: c && c.mode === 'bands' ? 'bands' : 'priority' }]));
+      .map(([id, c]) => [id, { mode: c && c.mode === 'bands' ? 'bands' : 'priority', magnet: Boolean(c && c.magnet) }]));
+    this._oneMagnet();
     this.order = 0;
     this.listeners = new Set();
     this.places = options.places || appPlaces(); // folders that are no one's project
@@ -182,6 +183,9 @@ class TmOne {
         since: now, updated: now, rank: this.order++, error: '', tty: '', app: '',
       };
       this.sessions.set(key, s);
+      // A cube with its magnet on takes every new session (unless its folder is ignored).
+      const magnet = [...this.cubes].find(([, c]) => c.magnet);
+      if (magnet && this.isTracked(s)) this.assigned.set(key, magnet[0]);
     }
     if (cwd && cwd !== s.cwd) { s.cwd = cwd; s.project = projectName(cwd, this.places); }
     Object.assign(s, about);
@@ -225,7 +229,7 @@ class TmOne {
     if (!Array.isArray(ids)) return null;
     const before = this.display(now);
     const next = new Map();
-    for (const id of ids) if (CUBE_ID.test(id) && !next.has(id)) next.set(id, this.cubes.get(id) || { mode: 'priority' });
+    for (const id of ids) if (CUBE_ID.test(id) && !next.has(id)) next.set(id, this.cubes.get(id) || { mode: 'priority', magnet: false });
     this.cubes = next;
     for (const [key, id] of this.assigned) if (!next.has(id)) this.assigned.delete(key);
     return this._notify(before, now);
@@ -250,6 +254,19 @@ class TmOne {
     const before = this.display(now);
     this.cubes.get(id).mode = mode;
     return this._notify(before, now);
+  }
+
+  /** A cube's magnet: while on, every new session goes on it. One cube at a time has it. */
+  setCubeMagnet(id, on, now = Date.now()) {
+    if (!this.cubes.has(id) || typeof on !== 'boolean') return null;
+    const before = this.display(now);
+    for (const [other, c] of this.cubes) c.magnet = on && other === id;
+    return this._notify(before, now);
+  }
+
+  _oneMagnet() {
+    let seen = false;
+    for (const c of this.cubes.values()) { if (c.magnet && seen) c.magnet = false; seen = seen || c.magnet; }
   }
 
   setMode(mode, now = Date.now()) {
@@ -300,8 +317,8 @@ class TmOne {
     return {
       mode: this.mode,
       ...this.lights(tracked, this.mode),
-      cubes: [...this.cubes].map(([id, { mode }]) => ({
-        id, mode, ...this.lights(tracked.filter((s) => this.assigned.get(s.key) === id), mode),
+      cubes: [...this.cubes].map(([id, { mode, magnet }]) => ({
+        id, mode, magnet, ...this.lights(tracked.filter((s) => this.assigned.get(s.key) === id), mode),
       })),
       sessions: [...list].sort(byUrgency).map((s) => ({
         key: s.key, agent: s.agent, project: s.project, cwd: s.cwd, state: s.state,

@@ -67,6 +67,11 @@ test('settings: changed by the app, saved, and read back by the next hub', async
   assert.deepEqual(hub.apply('cubes', { ids: ['desk'] }).cubes.map((c) => c.id), ['desk']);
   assert.equal(hub.apply('assign', { key: 'claude:srv1', cube: 'desk' }).sessions.find((s) => s.key === 'claude:srv1').cube, 'desk');
   assert.equal(hub.apply('cube-mode', { id: 'desk', mode: 'bands' }).cubes[0].mode, 'bands');
+  assert.equal(hub.apply('cube-magnet', { id: 'desk', on: true }).cubes[0].magnet, true);
+  hub.tmOne.hook({ session_id: 'fresh', hook_event_name: 'UserPromptSubmit', cwd: '/tmp/fresh' }, 'claude');
+  assert.equal(hub.tmOne.display().sessions.find((s) => s.key === 'claude:fresh').cube, 'desk', 'a new session goes on the magnet cube');
+  assert.equal(hub.apply('cube-magnet', { id: 'kitchen', on: true }), null);
+  assert.equal(hub.apply('cube-magnet', { id: 'desk', on: false }).cubes[0].magnet, false);
   assert.equal(hub.apply('assign', { key: 'claude:srv1', cube: 'kitchen' }), null, 'a cube the app never named');
   assert.equal(hub.apply('cubes', { ids: 'desk' }), null);
   assert.deepEqual(createHub({ dataDir }).tmOne.display().cubes.map((c) => [c.id, c.mode]), [['desk', 'bands']], 'the cubes\' modes are kept');

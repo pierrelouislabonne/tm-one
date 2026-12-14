@@ -78,7 +78,7 @@ Response: `200` with the current display as JSON, or `400` if the state is unkno
 `chime` when a tracked session enters `error` or `waiting`, `ding` when it enters `done`. Each cube plays the sound of the sessions on it (`sound`, below); the app chimes on the computer for the cubes whose sound is on.
 
 ## Settings
-The display mode (`priority` or `bands`), a session switched off, the ignored project folders (by folder prefix), the cubes the app knows and each one's mode: set in the app's window, which runs the hub. They are kept in `~/.tm-one/settings.local.json`, read by `node hub/server.js` too. Which cube a session is on isn't kept: a session lasts no longer than the hub.
+The display mode (`priority` or `bands`), a session switched off, the ignored project folders (by folder prefix), the cubes the app knows, each one's mode and its magnet (while on, every new session goes on that cube; one cube at a time): set in the app's window, which runs the hub. They are kept in `~/.tm-one/settings.local.json`, read by `node hub/server.js` too. Which cube a session is on isn't kept: a session lasts no longer than the hub.
 
 Errors are returned as `{ "error": "<message>" }`.
 
