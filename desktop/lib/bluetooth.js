@@ -157,15 +157,29 @@ function expectLine(port, test, timeout) {
  * computer), 'not-a-cube' (no TM-ONE service), 'timeout', 'closed', or noble's own errors.
  */
 async function connect(peripheral, secret, { timeout = 5000 } = {}) {
-  await peripheral.connectAsync();
+  // A cube that half-answers must not hang the search for good: every step is bounded.
+  const within = (promise, what) => {
+    let timer;
+    const late = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(coded('timeout', `The cube did not ${what}`)), timeout * 2);
+    });
+    return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+  };
+  try {
+    await within(peripheral.connectAsync(), 'connect');
+  } catch (e) {
+    peripheral.disconnectAsync().catch(() => { /* already gone */ });
+    throw e;
+  }
   let port = null;
   try {
-    const { characteristics } = await peripheral.discoverSomeServicesAndCharacteristicsAsync([SERVICE], [RX, TX]);
+    const { characteristics } = await within(
+      peripheral.discoverSomeServicesAndCharacteristicsAsync([SERVICE], [RX, TX]), 'show its service');
     const rx = characteristics.find((c) => compact(c.uuid) === RX);
     const tx = characteristics.find((c) => compact(c.uuid) === TX);
     if (!rx || !tx) throw coded('not-a-cube', 'No TM-ONE service');
     port = new Port(peripheral, rx, tx);
-    await tx.subscribeAsync();
+    await within(tx.subscribeAsync(), 'subscribe');
     const send = (text) => new Promise((resolve, reject) => port.write(text, (e) => (e ? reject(e) : resolve())));
 
     const challenge = expectLine(port, (l) => /^nonce [0-9a-f]{32}$/.test(l) || l === 'unpaired', timeout);
@@ -320,7 +334,9 @@ class Radio {
     if (!this.wanted || this.busy || !this.noble || this.noble.state !== 'poweredOn') return;
     this.searching();
     try {
-      await this.noble.startScanningAsync([SERVICE], false);
+      // Duplicates on: a cube seen once (while busy, skipped or refused) is reported again when it
+      // comes back, e.g. after a power cycle; found() drops the ones it doesn't want.
+      await this.noble.startScanningAsync([SERVICE], true);
     } catch (e) {
       this.log(`bluetooth: scan failed: ${e.message}`);
       if (this.wanted) this.next(this.retryDelay);

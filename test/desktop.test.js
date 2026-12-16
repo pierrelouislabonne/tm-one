@@ -1447,3 +1447,14 @@ test('absence: a cube out of reach for a while lets its sessions go, a short gap
   assert.deepEqual(a.check([{ id: 'desk', ...away, flash: { state: 'flashing' } }], 62000), [], 'being updated');
   assert.deepEqual(a.check([{ id: 'desk', ...away, flash: { state: 'flashing' } }], 99000), []);
 });
+
+test('bluetooth: a cube that never finishes connecting does not hang the search', async () => {
+  let dropped = 0;
+  const peripheral = {
+    id: 'stuck',
+    connectAsync: () => new Promise(() => {}),
+    disconnectAsync: async () => { dropped += 1; },
+  };
+  await assert.rejects(bluetooth.connect(peripheral, 'ab'.repeat(16), { timeout: 20 }), { code: 'timeout' });
+  assert.equal(dropped, 1);
+});
