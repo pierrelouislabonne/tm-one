@@ -225,6 +225,7 @@ class Radio {
     this.wanted = false;
     this.busy = false;     // connecting to a cube
     this.ports = new Map();    // peripheral id → the connection handed over
+    this.mine = new Set();     // peripheral ids that gave a connection once: asked for by id when the adapter is back
     this.skipped = new Set();  // peripheral ids of cubes reached otherwise (USB)
     this.timer = null;
     this.refused = new Map();  // peripheral id → until when it is left alone
@@ -323,6 +324,36 @@ class Radio {
     if (state !== 'poweredOn') return;  // unknown, resetting: wait for the next change
     if (!this.wanted) { this.idle(); return; }
     this.next(0);
+    this.reclaim();
+  }
+
+  /**
+   * A cube we had can stay connected on macOS' side after the adapter dropped (it then stops
+   * advertising, so no search finds it). Connecting to it by id takes it back without a scan.
+   * Bounded: a cube that is really gone just fails, and the search goes on.
+   */
+  async reclaim() {
+    const noble = this.noble;
+    if (!noble || typeof noble.connectAsync !== 'function') return;
+    for (const id of [...this.mine]) {
+      if (!this.wanted || this.busy || noble.state !== 'poweredOn') return;
+      if (this.ports.has(id) || this.skipped.has(id) || (this.refused.get(id) || 0) > Date.now()) continue;
+      let timer;
+      const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('no answer')), this.timeout * 2); });
+      let peripheral;
+      try {
+        peripheral = await Promise.race([noble.connectAsync(id), late]);
+      } catch (e) {
+        this.log(`bluetooth: cube ${id}: not reclaimed by id: ${e.message}`);
+        continue;
+      } finally {
+        clearTimeout(timer);
+      }
+      if (!peripheral) continue;
+      await this.take(peripheral);
+      // Refused, or taken by another path meanwhile: this connection is of no use.
+      if (!this.ports.has(id)) peripheral.disconnectAsync().catch(() => { /* already gone */ });
+    }
   }
 
   next(delay) {
@@ -348,7 +379,13 @@ class Radio {
   }
 
   async found(peripheral) {
-    if (!this.wanted || this.busy || !isCube(peripheral)) return;
+    if (!isCube(peripheral)) return;
+    await this.take(peripheral);
+  }
+
+  /** Connects to a peripheral that is a cube, proves the secret, hands the connection over. */
+  async take(peripheral) {
+    if (!this.wanted || this.busy) return;
     if (this.ports.has(peripheral.id) || this.skipped.has(peripheral.id)) return;
     if ((this.refused.get(peripheral.id) || 0) > Date.now()) return;
     this.busy = true;
@@ -371,6 +408,7 @@ class Radio {
     if (!this.wanted) { port.close(); this.idle(); return; }
     const id = peripheral.id;
     this.ports.set(id, port);
+    this.mine.add(id);
     this.lastRefusal = null;
     this.set({ state: 'connected' });
     port.once('close', () => {
@@ -378,6 +416,7 @@ class Radio {
       if (!this.wanted) { if (!this.busy) this.idle(); return; }
       this.searching();
       this.next(this.retryDelay);
+      this.reclaim();
     });
     this.onPort(port, peripheral);
     // Other cubes may still be missing: look on, until the owner says stop.

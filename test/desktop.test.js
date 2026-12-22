@@ -823,6 +823,30 @@ test('bluetooth: looks for the paired cube, passes over one that isn\'t its own,
   assert.equal(noble.scans, scans, 'no more searching once stopped');
 });
 
+test('bluetooth: takes a cube back by id when the adapter returns, though it no longer advertises', async () => {
+  const secret = 'ab'.repeat(16);
+  const mine = fakeCube({ id: 'mine', secret });
+  const noble = fakeNoble([mine]);
+  noble.connectAsync = async (id) => { assert.equal(id, 'mine'); await mine.connectAsync(); return mine; };
+  const ports = [];
+  const radio = new bluetooth.Radio({ load: () => noble, onPort: (port, p) => ports.push(p.id), retry: 5, timeout: 200 });
+  radio.start(secret);
+  noble.power('poweredOn');
+  await wait(60);
+  assert.deepEqual(ports, ['mine']);
+
+  // The adapter drops: the link goes, and the cube, still connected on the Mac's side, stays silent.
+  noble.startScanningAsync = async () => { noble.scans += 1; noble.scanning = true; };
+  noble.power('poweredOff');
+  mine.disconnectAsync();
+  await wait(20);
+  noble.power('poweredOn');
+  await wait(80);
+  assert.deepEqual(ports, ['mine', 'mine'], 'connected again without seeing it advertise');
+  assert.equal(radio.ports.size, 1);
+  radio.stop();
+});
+
 test('bluetooth: holds a connection to each cube, and leaves alone the ones reached otherwise', async () => {
   const secret = 'ab'.repeat(16);
   const desk = fakeCube({ id: 'desk', secret });
